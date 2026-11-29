@@ -302,6 +302,9 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const flags = applyFlags(form);
   const dryRun = useMutation({ mutationFn: (pl: Plan) => deployApi.diff({ planHash: pl.hash, applyFlags: flags }), onSuccess: setDiff });
   const state = pipelineState({ diff, exists: live.data?.exists, applied: !!applied });
+  // Upgrade locks with concurrencyLock. An LLMService sends the preview
+  // generation as expectRevision; helm sends the diff revision. Install
+  // sends no lock.
   const apply = useMutation({
     mutationFn: () => (state.action === "install" ?
       deployApi.install(plan!.hash, note.trim(), method, flags) :

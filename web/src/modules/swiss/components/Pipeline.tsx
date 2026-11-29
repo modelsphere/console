@@ -128,8 +128,9 @@ export function Pipeline({
   const install = exists === false;
   const method = install ? applyWith : live.data?.backend;
 
-  // Helm sends expectRevision. An LLMService sends expectGeneration from the
-  // diff, falling back to status generation only when the diff omitted it.
+  // Helm sends expectRevision from the diff revision. An LLMService sends
+  // expectRevision from generation, falling back to status generation only
+  // when the diff omitted it. Never the last-success revision.
   const lock = concurrencyLock({ backend: method, diff, live: live.data, rollback: !!rollbackTo });
   const applyM = useMutation({
     mutationFn: () =>

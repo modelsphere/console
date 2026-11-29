@@ -36,6 +36,8 @@ function Body({ target, onClose }: { target: RollbackTarget; onClose: () => void
   const diff = useMutation({ mutationFn: (skip: boolean) => deployApi.diffRevision(namespace, release, revision, flags(skip)) });
   useEffect(() => diff.mutate(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const state = pipelineState({ rollback: true, diff: diff.data ?? null, exists: live.data?.exists, applied: false });
+  // expectRevision is the preview generation on an LLMService and the helm
+  // revision on helm. toRevision stays the history revision.
   const run = useMutation({
     mutationFn: () => deployApi.rollback(namespace, release, revision, concurrencyLock({ backend: live.data?.backend, diff: diff.data, live: live.data, rollback: true }), note.trim(), flags(skipSchema)),
     onSuccess: () => {

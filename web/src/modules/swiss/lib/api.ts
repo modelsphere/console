@@ -641,8 +641,10 @@ export interface DiffResult {
   changed: boolean;
   output: string;
   revision: number;
-  // metadata.generation of an LLMService, and the apply lock. Absent on helm.
-  // Annotation-only changes do not bump it, so they stay outside the lock.
+  // metadata.generation of an LLMService. Send as expectRevision. revision on
+  // an LLMService stays the last successful helm revision and is not this
+  // number. Absent on helm. Annotation-only changes do not bump it, so they
+  // stay outside the lock.
   generation?: number;
   exists: boolean;
 }
@@ -733,9 +735,9 @@ export interface ReleaseStatus {
   namespace: string;
   exists: boolean;
   revision: number;
-  // metadata.generation of an LLMService. Fallback for the apply lock when a
-  // diff omitted generation. Absent on helm. revision on an LLMService is the
-  // last successful helm revision and is not this lock.
+  // metadata.generation of an LLMService. Send as expectRevision when the diff
+  // omitted generation. Absent on helm. revision on an LLMService is the last
+  // successful helm revision and is not this lock.
   generation?: number;
   helmStatus?: string;
   pods: Pod[];
@@ -1055,13 +1057,12 @@ export interface HelmValues {
   overrides: string;
 }
 
-// The concurrency token a diff hands back. Helm locks on expectRevision.
-// An LLMService locks on expectGeneration (metadata.generation). Putting a
-// generation in expectRevision false-conflicts against the last successful
-// helm revision, which is what revision still is.
+// The concurrency token a diff hands back. Both backends send expectRevision.
+// Helm's number is the diff revision. An LLMService's number is generation
+// (metadata.generation), never the last-success revision. Annotation-only
+// changes do not bump metadata.generation, so they stay outside this lock.
 export interface ConcurrencyLock {
   expectRevision?: number;
-  expectGeneration?: number;
 }
 
 // llmsvc when the backend says so, or when the diff carried a generation.
@@ -1076,7 +1077,7 @@ export function concurrencyLock(opts: {
   const llmsvc = opts.backend === "llmsvc" || opts.diff?.generation != null;
   if (llmsvc) {
     const generation = opts.diff?.generation ?? opts.live?.generation;
-    return generation == null ? {} : { expectGeneration: generation };
+    return generation == null ? {} : { expectRevision: generation };
   }
   if (opts.rollback) return { expectRevision: opts.diff?.revision ?? opts.live?.revision ?? 0 };
   if (opts.diff?.revision == null) return {};
@@ -1089,12 +1090,13 @@ export const deployApi = {
   helmValues: (req: PlanRequest) =>
     post<{ helmValues: HelmValues }>("/api/v2/compose?dryRun=true&dumpHelmValues=true", req).then((r) => r.helmValues),
   diff: (req: (PlanRequest | { planHash: string }) & { applyFlags?: ApplyFlags }) => post<DiffResult>("/api/diff", req),
-  // lock is the token the dry run carried back. Helm sends expectRevision.
-  // An LLMService sends expectGeneration. Either is left out when no diff was
-  // run, and the server reads a missing token as asserting nothing.
+  // lock is the token the dry run carried back. Both backends send
+  // expectRevision. Helm's is the diff revision. An LLMService's is
+  // generation. Left out when there is no token; the server reads a missing
+  // token as asserting nothing.
   // forceConflicts defaults to applyFlags.forceConflicts, for a swissd older than applyFlags.
   apply: (planHash: string, lock?: ConcurrencyLock, note?: string, applyFlags?: ApplyFlags, /** @deprecated applyFlags.forceConflicts */ forceConflicts = applyFlags?.forceConflicts) =>
-    post<ApplyResult>("/api/apply", { planHash, expectRevision: lock?.expectRevision, expectGeneration: lock?.expectGeneration, note, forceConflicts, applyFlags }),
+    post<ApplyResult>("/api/apply", { planHash, expectRevision: lock?.expectRevision, note, forceConflicts, applyFlags }),
   install: (planHash: string, note?: string, applyWith?: ApplyWith, applyFlags?: ApplyFlags) =>
     post<ApplyResult>("/api/install", { planHash, note, applyWith, applyFlags }),
   probe: (ns: string, release: string, auth: EntrypointAuth = {}) =>
@@ -1109,18 +1111,20 @@ export const deployApi = {
       `/api/releases/${encodeURIComponent(ns)}/${encodeURIComponent(release)}/chat`,
       req,
     ),
-  // Optional, like every diff here. It carries back the concurrency token it
-  // saw: revision for helm, generation for an LLMService.
+  // Optional, like every diff here. It carries back revision and, on an
+  // LLMService, generation. The lock sent later is expectRevision from one
+  // of those, depending on the backend.
   diffRevision: (ns: string, release: string, toRevision: number, applyFlags?: ApplyFlags) =>
     post<RevisionDiff>(
       `/api/releases/${encodeURIComponent(ns)}/${encodeURIComponent(release)}/revisions/${toRevision}/diff`,
       { applyFlags },
     ),
-  // The token the preview carried back. Helm sends expectRevision. An
-  // LLMService sends expectGeneration and does not send the last-success
-  // revision as that lock. A rollback runs when something is already wrong,
-  // which is when a second operator is most likely to be acting on the same
-  // release, so it refuses rather than overwriting theirs.
+  // The token the preview carried back. Both backends send expectRevision.
+  // Helm's is the helm revision. An LLMService's is generation, not the
+  // last-success revision. toRevision stays the history revision. A rollback
+  // runs when something is already wrong, which is when a second operator is
+  // most likely to be acting on the same release, so it refuses rather than
+  // overwriting theirs.
   rollback: (
     ns: string,
     release: string,
@@ -1131,7 +1135,7 @@ export const deployApi = {
   ) =>
     post<ApplyResult>(
       `/api/releases/${encodeURIComponent(ns)}/${encodeURIComponent(release)}/rollback`,
-      { toRevision, expectRevision: lock.expectRevision, expectGeneration: lock.expectGeneration, note, applyFlags },
+      { toRevision, expectRevision: lock.expectRevision, note, applyFlags },
     ),
   uninstall: (ns: string, release: string) =>
     del<UninstallResult>(`/api/releases/${encodeURIComponent(ns)}/${encodeURIComponent(release)}`),

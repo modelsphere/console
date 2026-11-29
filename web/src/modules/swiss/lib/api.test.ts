@@ -39,9 +39,9 @@ describe("deployApi applyFlags", () => {
     expect(sent[0].body).toEqual({ planHash: "h", expectRevision: 3 });
   });
 
-  it("posts expectGeneration for an LLMService and leaves expectRevision out", async () => {
-    await deployApi.apply("h", { expectGeneration: 7 }, "why");
-    expect(sent[0].body).toEqual({ planHash: "h", expectGeneration: 7, note: "why" });
+  it("posts expectRevision from an LLMService generation", async () => {
+    await deployApi.apply("h", { expectRevision: 7 }, "why");
+    expect(sent[0].body).toEqual({ planHash: "h", expectRevision: 7, note: "why" });
   });
 });
 
@@ -60,9 +60,9 @@ describe("deployApi rollback applyFlags", () => {
     ]);
   });
 
-  it("posts expectGeneration for an LLMService rollback", async () => {
-    await deployApi.rollback("models", "r", 4, { expectGeneration: 8 }, "why");
-    expect(sent[0].body).toEqual({ toRevision: 4, expectGeneration: 8, note: "why" });
+  it("posts expectRevision from an LLMService generation on rollback", async () => {
+    await deployApi.rollback("models", "r", 4, { expectRevision: 8 }, "why");
+    expect(sent[0].body).toEqual({ toRevision: 4, expectRevision: 8, note: "why" });
   });
 });
 
@@ -74,12 +74,12 @@ describe("concurrencyLock", () => {
     { name: "helm rollback falls back to status revision", in: { backend: "helm", rollback: true, live: { revision: 9 } }, want: { expectRevision: 9 } },
     { name: "helm rollback prefers the diff", in: { backend: "helm", rollback: true, diff: { revision: 4 }, live: { revision: 9 } }, want: { expectRevision: 4 } },
     { name: "helm rollback with nothing sends 0", in: { backend: "helm", rollback: true }, want: { expectRevision: 0 } },
-    { name: "llmsvc apply sends generation from the diff", in: { backend: "llmsvc", diff: { revision: 4, generation: 8 }, live: { revision: 4, generation: 1 } }, want: { expectGeneration: 8 } },
-    { name: "llmsvc falls back to status generation when the diff omitted it", in: { backend: "llmsvc", diff: { revision: 4 }, live: { generation: 8 } }, want: { expectGeneration: 8 } },
-    { name: "generation on the diff is the llmsvc lock without a backend", in: { diff: { revision: 4, generation: 8 } }, want: { expectGeneration: 8 } },
-    { name: "llmsvc rollback sends generation", in: { backend: "llmsvc", rollback: true, diff: { revision: 4, generation: 8 }, live: { revision: 4 } }, want: { expectGeneration: 8 } },
+    { name: "llmsvc apply sends generation as expectRevision", in: { backend: "llmsvc", diff: { revision: 4, generation: 8 }, live: { revision: 4, generation: 1 } }, want: { expectRevision: 8 } },
+    { name: "llmsvc falls back to status generation when the diff omitted it", in: { backend: "llmsvc", diff: { revision: 4 }, live: { generation: 8 } }, want: { expectRevision: 8 } },
+    { name: "generation on the diff is the llmsvc lock without a backend", in: { diff: { revision: 4, generation: 8 } }, want: { expectRevision: 8 } },
+    { name: "llmsvc rollback sends generation as expectRevision", in: { backend: "llmsvc", rollback: true, diff: { revision: 4, generation: 8 }, live: { revision: 4 } }, want: { expectRevision: 8 } },
     { name: "llmsvc with no generation asserts nothing", in: { backend: "llmsvc", diff: { revision: 4 }, live: { revision: 4 } }, want: {} },
-    { name: "generation 0 is still the lock", in: { backend: "llmsvc", diff: { revision: 1, generation: 0 } }, want: { expectGeneration: 0 } },
+    { name: "generation 0 is still the lock", in: { backend: "llmsvc", diff: { revision: 1, generation: 0 } }, want: { expectRevision: 0 } },
   ];
   for (const c of cases) {
     it(c.name, () => {
