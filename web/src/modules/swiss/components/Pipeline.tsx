@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, FlaskConical, Layers, Loader2, Rocket, TriangleAlert, Undo2 } from "lucide-react";
-import { api, deployApi, type ApplyFlags, type ApplyResult, type ApplyWith, type DiffResult, type Plan } from "@swiss/lib/api";
+import { api, concurrencyLock, deployApi, type ApplyFlags, type ApplyResult, type ApplyWith, type DiffResult, type Plan } from "@swiss/lib/api";
 import { Badge } from "@swiss/components/ui/badge";
 import { Button } from "@swiss/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@swiss/components/ui/card";
@@ -128,25 +128,16 @@ export function Pipeline({
   const install = exists === false;
   const method = install ? applyWith : live.data?.backend;
 
+  // Helm sends expectRevision. An LLMService sends expectGeneration from the
+  // diff, falling back to status generation only when the diff omitted it.
+  const lock = concurrencyLock({ backend: method, diff, live: live.data, rollback: !!rollbackTo });
   const applyM = useMutation({
     mutationFn: () =>
       rollbackTo
-        ? // A rollback must assert a revision -- it runs when something is
-          // already wrong, which is when a second operator is most likely to be
-          // acting on the same release.
-          deployApi.rollback(
-            namespace,
-            release,
-            rollbackTo,
-            diff?.revision ?? live.data?.revision ?? 0,
-            note.trim(),
-            flags.dryRun,
-          )
+        ? deployApi.rollback(namespace, release, rollbackTo, lock, note.trim(), flags.dryRun)
         : install
           ? deployApi.install(plan!.hash, note.trim(), applyWith, flags.dryRun)
-          : // expectRevision is the optimistic lock the dry run computed. It
-            // always exists here: nothing reaches this call without one.
-            deployApi.apply(plan!.hash, diff?.revision, note.trim(), flags.apply),
+          : deployApi.apply(plan!.hash, lock, note.trim(), flags.apply),
     onSuccess: (r) => {
       onApplied(r);
       onTab("status");

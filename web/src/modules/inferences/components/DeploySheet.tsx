@@ -26,7 +26,7 @@ import {
 } from "@modelsphere/ui";
 import { ArrowRight, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import { useModulePath } from "@/shell";
-import { api, deployApi, type ApplyResult, type ApplyWith, type CatalogModel, type DiffResult, type Plan } from "@swiss/lib/api";
+import { api, concurrencyLock, deployApi, type ApplyResult, type ApplyWith, type CatalogModel, type DiffResult, type Plan } from "@swiss/lib/api";
 import { applyFlags, imageOf, reseed, siteSwitchDefaults, switchDefaults, type Form, type SwitchDefaults } from "@swiss/components/DeploySettings";
 import { EMPTY, formFromPlan, planRequest } from "../deployment-settings";
 import { useImageSlots } from "@swiss/lib/useImageSlots";
@@ -305,7 +305,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const apply = useMutation({
     mutationFn: () => (state.action === "install" ?
       deployApi.install(plan!.hash, note.trim(), method, flags) :
-      deployApi.apply(plan!.hash, diff?.revision, note.trim(), force ? { ...flags, forceConflicts: true } : flags)
+      deployApi.apply(plan!.hash, concurrencyLock({ backend: live.data?.backend, diff, live: live.data }), note.trim(), force ? { ...flags, forceConflicts: true } : flags)
     ),
     onSuccess: (r) => {
       setApplied(r);

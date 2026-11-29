@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription, Button, FloatingField, Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Spinner, Switch } from "@modelsphere/ui";
 import { TriangleAlert } from "lucide-react";
-import { api, deployApi } from "@swiss/lib/api";
+import { api, concurrencyLock, deployApi } from "@swiss/lib/api";
 import { releaseCatalog } from "@swiss/components/CatalogChoice";
 import { useT } from "@/modules/inferences/i18n";
 import { pipelineState } from "@/modules/inferences/deploy-lib";
@@ -37,7 +37,7 @@ function Body({ target, onClose }: { target: RollbackTarget; onClose: () => void
   useEffect(() => diff.mutate(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const state = pipelineState({ rollback: true, diff: diff.data ?? null, exists: live.data?.exists, applied: false });
   const run = useMutation({
-    mutationFn: () => deployApi.rollback(namespace, release, revision, diff.data?.revision ?? live.data?.revision ?? 0, note.trim(), flags(skipSchema)),
+    mutationFn: () => deployApi.rollback(namespace, release, revision, concurrencyLock({ backend: live.data?.backend, diff: diff.data, live: live.data, rollback: true }), note.trim(), flags(skipSchema)),
     onSuccess: () => {
       for (const key of REFRESH) qc.invalidateQueries({ queryKey: key });
       onClose();
