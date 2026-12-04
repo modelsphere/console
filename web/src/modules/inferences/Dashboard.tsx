@@ -186,7 +186,7 @@ function Dashboard({ session }: ModuleOverviewProps) {
             <DeploymentTrend />
             <CapacityGauges nodes={nodes} />
           </div>
-          <section className="min-w-0" aria-label={t("list.title")}>
+          <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card" aria-label={t("list.title")}>
             {list.isPending && (
               <span role="status" className="sr-only">
                 {t("common:status.loading")}

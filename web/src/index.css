@@ -3,13 +3,6 @@
 @import "@fontsource-variable/inter";
 @config "../tailwind.config.ts";
 
-/* The swiss module's status colours: swiss's own (swiss/web/src/index.css),
-   darker than the preset's so they read as text. */
-@theme {
-  --color-warning: oklch(0.62 0.13 75);
-  --color-success: oklch(0.627 0.194 149.214);
-}
-
 /* Colour variables (:root and .dark, OKLCH) come from the @modelsphere/ui preset,
    which carries Rise Global's values. Below: shell chrome only, measured on a
    live Global console. <html data-layout> is written by src/shell/preferences.ts. */
@@ -28,15 +21,13 @@
     --shell-classic-canvas: oklch(0.967 0 0);
   }
 
-  /* Minimal (palette "minimal-gradient"): content sits on the white board, so
-     page and toolbar surfaces are the board's white rather than a grey layer. */
-  :root:root[data-layout="minimal"] {
-    --surface-page: oklch(1 0 0);
-    --surface-toolbar: oklch(1 0 0);
-    --shell-canvas: oklch(0.93 0.01 202);
-    --shell-canvas-image: linear-gradient(180deg, oklch(0.932 0.006 197) 0%, oklch(0.906 0.014 202.4) 20%,
-      oklch(0.909 0.014 202.4) 32%, oklch(0.929 0.012 209.8) 46%, oklch(0.952 0.006 211) 60%,
-      oklch(0.966 0.005 183) 72%, oklch(0.969 0.001 197.1) 82%, oklch(0.964 0.001 106.4) 100%);
+  :root.dark {
+    --shell-foreground: var(--foreground);
+    --shell-classic-canvas: var(--background);
+  }
+  :root[data-layout="minimal"] {
+    --shell-canvas: var(--surface-canvas);
+    --shell-canvas-image: var(--surface-canvas-image);
   }
 }
 

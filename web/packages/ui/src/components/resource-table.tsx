@@ -30,6 +30,7 @@
 
 import * as React from "react"
 import {
+  ChevronLeft,
   ChevronRight,
   ArrowDown,
   ArrowUp,
@@ -57,6 +58,7 @@ import {
 import { ConfirmDialog } from "./confirm-dialog"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
+import { FilterInputContext } from "./ui/input-context"
 import { RefreshButton } from "./refresh-button"
 import { Checkbox } from "./ui/checkbox"
 import {
@@ -75,8 +77,6 @@ import {
   PaginationEllipsis,
   PaginationItem,
   PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
 } from "./ui/pagination"
 import { Skeleton } from "./ui/skeleton"
 import {
@@ -106,6 +106,8 @@ import { useUiT } from "../i18n/index"
 export interface ResourceColumn<T> {
   key: string
   title: React.ReactNode
+  /** 表头含图标或提示时，列显隐菜单使用的纯文本。 */
+  visibilityLabel?: string
   /** 不给就取 `row[key]` */
   render?: (row: T, index: number) => React.ReactNode
   /**
@@ -334,6 +336,8 @@ export interface ResourceTableProps<T> {
   onBatchDone?: (actionKey: string, results: BatchResult[]) => void
 
   rowActions?: RowAction<T>[] | ((row: T) => RowAction<T>[])
+  /** 可视表宽低于此值（CSS px）时解除数据列与操作列的固定。 */
+  unpinBelow?: number
   /** 操作列固定在右边缘。默认 'right'；传 false 关掉 */
   actionsFixed?: "right" | false
   /** 操作列的对齐（表头与内容一致）。默认 'left' —— 操作是次要动作区，
@@ -787,7 +791,8 @@ export function ResourceTable<T extends Record<string, any>>({
   batchActions,
   onBatchDone,
   rowActions,
-  actionsFixed = "right",
+  actionsFixed: preferredActionsFixed = "right",
+  unpinBelow = 0,
   actionsAlign = "left",
   actionsWidth,
   onRowClick,
@@ -975,7 +980,6 @@ export function ResourceTable<T extends Record<string, any>>({
   ])
   const actionsColWidth = actionsWidth ?? (measuredActions || actionsGuess)
 
-  const hasLeftFixed = visibleColumns.some((c) => c.fixed === "left" && c.width)
 
   useScrollEdges(scrollRef, [visibleColumns.length, pageRows.length, selectable, rowActions])
 
@@ -1056,6 +1060,10 @@ export function ResourceTable<T extends Record<string, any>>({
   }, [])
 
 
+  const pinColumns = viewWidth === 0 || viewWidth >= unpinBelow
+  const actionsFixed = pinColumns && preferredActionsFixed
+  const hasLeftFixed = pinColumns && visibleColumns.some((c) => c.fixed === "left" && c.width)
+
   // computeSticky 只对 c.width 已声明的列取宽度(见其 lefts/rights 过滤),
   // 这里的 DEFAULT_COL_WIDTH 兜底在粘性路径上不可达,仅为类型完整保留
   const widthOf = React.useCallback(
@@ -1092,12 +1100,12 @@ export function ResourceTable<T extends Record<string, any>>({
   const sticky = React.useMemo(
     () =>
       computeSticky(
-        visibleColumns,
+        pinColumns ? visibleColumns : [],
         widthOf,
         leadWidth,
         rowActions && actionsFixed === "right" ? actionsColWidth : 0
       ),
-    [visibleColumns, widthOf, leadWidth, rowActions, actionsFixed, actionsColWidth]
+    [visibleColumns, widthOf, leadWidth, rowActions, actionsFixed, actionsColWidth, pinColumns]
   )
 
   // 固定列没给宽度算不出偏移，会静默错位 —— 静默是最难查的那种坏
@@ -1151,7 +1159,6 @@ export function ResourceTable<T extends Record<string, any>>({
     const row = inlineRowRef.current
     const act = inlineActionsRef.current
     if (!row || !act) return
-    const GAP_X = 20 // 与 gap-x-5 一致
     const measure = () => {
       const rowRect = row.getBoundingClientRect()
       const items = Array.from(row.children).filter((el) => el !== act) as HTMLElement[]
@@ -1166,7 +1173,7 @@ export function ResourceTable<T extends Record<string, any>>({
       // 操作区的自然宽度 = 两组子块之和 + 组间 gap-2
       const groups = Array.from(act.children) as HTMLElement[]
       const need = groups.reduce((w, g) => w + g.getBoundingClientRect().width, 0) + 8 * Math.max(0, groups.length - 1)
-      setActionsWrapped(multiRow || lastRight - rowRect.left + GAP_X + need > rowRect.width)
+      setActionsWrapped(multiRow || lastRight - rowRect.left + (parseFloat(getComputedStyle(row).columnGap) || 0) + need > rowRect.width)
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -1234,7 +1241,7 @@ export function ResourceTable<T extends Record<string, any>>({
                       disabled={c.hideable === false}
                       onCheckedChange={(v) => setColumnVisible(c.key, v)}
                     >
-                      {typeof c.title === "string" ? c.title : c.key}
+                      {c.visibilityLabel ?? (typeof c.title === "string" ? c.title : c.key)}
                     </DropdownMenuCheckboxItem>
                   ))}
                 </DropdownMenuContent>
@@ -1279,11 +1286,10 @@ export function ResourceTable<T extends Record<string, any>>({
     <TooltipProvider>
       {/*
         **内容坐在一块板上时**（`data-surface="board"`）：工具栏脱出容器，
-        只有表体保留描边圆角。
+        表体保留圆角。
 
-        默认是「工具栏 + 表体共处一个描边容器」；而板本身已经是容器了，再套一层
-        就是框中框。所以整块去掉外框与底色，让工具栏直接摆在板上，由**表体自己**
-        画那一圈描边。
+        默认是「工具栏 + 表体共处一个容器」；而板本身已经是容器了，再套一层
+        就是框中框。所以整块去掉外框与底色，让工具栏直接摆在板上，表体只保留内容底色。
 
         ── 为什么是 `data-surface` 而不是布局名 ──────────────────────────
         本包是通用设计系统，不认识消费方有哪些布局。`board` 说的是一个**外观事实**，
@@ -1292,7 +1298,7 @@ export function ResourceTable<T extends Record<string, any>>({
       */}
       <div
         className={cn(
-          "overflow-hidden rounded-lg border border-border bg-card",
+          "overflow-hidden rounded-lg bg-card",
           // 铺满：根容器撑满父级并成为竖向 flex 列；工具栏与分页 shrink-0、表体那层 flex-1 滚
           fill && "flex h-full min-h-0 flex-col",
           // ⚠️ **不要改 overflow** —— 这一层的 `overflow-hidden` 裁的是子级溢出
@@ -1343,23 +1349,19 @@ export function ResourceTable<T extends Record<string, any>>({
             // 筛选行与下面的 chip 行、操作行**同属一个工具栏区块**，内部不画分隔线 ——
             // 三条并排的横线会把它切成「三条窄带」，看着碎。分组靠间距，
             // 只有工具栏与表格之间保留一条线。
-            // 各筛选项之间固定 20px（gap-5）—— 用固定值而非 gap-x-8 那种"看着差不多"的档位，
-            // 多行换行时上下两行的水平节奏才一致
+            // 筛选项间距为原来的一半，横向 10px、换行 6px，均随密度缩放。
             className={cn(
-              "flex flex-wrap items-center gap-x-5 gap-y-3 bg-surface-toolbar px-4 pt-3.5 pb-3",
+              "[&_*:has(>[data-slot=filter-input])]:w-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 bg-surface-toolbar px-4 pt-3 pb-3",
               fill && "shrink-0",
-              // ⚠️ 板形态下**不要**再把这里的上内边距归零。宿主已经把页面容器的
-              // `padding-top` 抹掉了（console globals.css「板形态 · 内容区顶部留白」），
-              // 两边都归零 = 工具栏直接贴死顶栏，一点呼吸都没有。
-              // 卡头在上面时同理：那一行已经把上沿的距离出了
-              cardTitle != null && "pt-3",
+              // 卡片形态保留 pt-3；极简板形态由页面容器提供顶部留白。
               // 板上：工具栏不是"另一块表面"，就长在板上 —— 去底色、左右边距归零
               "[[data-surface=board]_&]:bg-transparent",
-              "[[data-surface=board]_&]:px-0"
+              "[[data-surface=board]_&]:px-0",
+              "[[data-surface=board]_&]:pt-0"
             )}
           >
             {scopeNode}
-            {filters}
+            <FilterInputContext.Provider value>{filters}</FilterInputContext.Provider>
           </div>
         )}
 
@@ -1407,40 +1409,25 @@ export function ResourceTable<T extends Record<string, any>>({
         )}
 
         {/* ══ 操作行 ══ */}
-        {/*
-          上边距按「**上面此刻还有没有东西**」分两档，不是按「配没配筛选」分：
-
-            有上文（筛选区展开 / 有 chip 行）→ `pt-1`，两块之间只要一点间隙
-            没上文（都收起了）              → `pt-3.5`，自己承担卡片上沿的留白
-
-          判据必须是 `filtersOpen` 而不是 `hasFilterArea`：筛选区靠 `hidden` 收起，
-          收起后它 display:none、不占任何高度，但 `hasFilterArea`（= 配了筛选）仍为
-          true —— 只看它的话，一收起工具栏就贴死在卡片上沿。
-
-          `pt-3.5` 与筛选区展开时的上边距同值，两种状态下「卡片上沿到第一行控件」
-          的距离才一致，收起/展开时视觉上不会跳。
-        */}
         {hasActionRow && (
           <div
             ref={inlineRowRef}
             data-slot="resource-table-toolbar"
             className={cn(
-              'flex flex-wrap items-center border-b border-border bg-surface-toolbar px-4 pb-3',
+              'flex flex-wrap items-center border-b border-border bg-surface-toolbar px-4 pt-3 pb-3',
               fill && 'shrink-0',
-              // inline：筛选项之间沿用筛选行的 20px 节奏；stacked：操作项之间 8px
-              inlineToolbar ? 'gap-x-5 gap-y-3' : 'gap-2',
+              // inline 与筛选行使用同一间距；stacked 的操作项间距保持 8px
+              inlineToolbar ? '[&_*:has(>[data-slot=filter-input])]:w-auto gap-x-2.5 gap-y-1.5' : 'gap-2',
               // 同上，且**去掉底部那条线** —— 表体自己有框，两者之间靠间距分开
               '[[data-surface=board]_&]:border-b-0',
               '[[data-surface=board]_&]:bg-transparent',
               '[[data-surface=board]_&]:px-0',
-              // 有卡头时工具栏不再承担卡片上沿的留白 —— 卡头已经出了那段距离，再留就空一大截
-              // ⚠️ 板形态不在这里做例外，理由同筛选行上面那条。
-              !inlineToolbar && ((hasFilterArea && filtersOpen) || hasChips) ? 'pt-1' : cardTitle != null ? 'pt-3' : 'pt-3.5'
+              '[[data-surface=board]_&]:pt-0'
             )}
           >
           {/* ══ inline 排布：作用域筛选 + 筛选项在这一行的最左 ══ */}
           {inlineToolbar && scopeNode}
-          {inlineToolbar && filters}
+          {inlineToolbar && <FilterInputContext.Provider value>{filters}</FilterInputContext.Provider>}
           {inlineToolbar && hasChips && onClearFilters && (
             <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-primary" onClick={onClearFilters}>
               {t("shared.clearAll")}
@@ -1455,11 +1442,11 @@ export function ResourceTable<T extends Record<string, any>>({
             className={cn(
               !inlineToolbar && 'contents',
               inlineToolbar && !actionsWrapped && 'ml-auto flex items-center gap-2',
-              // 掉行：独占一行并摊开 —— 创建 / 批量靠左、图标钮靠右
-              inlineToolbar && actionsWrapped && 'flex w-full items-center justify-between gap-2'
+              // 掉行时操作组保持右对齐
+              inlineToolbar && actionsWrapped && 'flex w-full flex-wrap items-center justify-end gap-2'
             )}
           >
-          <div className={cn(inlineToolbar ? 'flex flex-wrap items-center gap-2' : 'contents')}>
+          <div className={cn(inlineToolbar ? 'flex flex-wrap items-center justify-end gap-2' : 'contents')}>
           {toolbarLeft}
 
           {/* ══ 批量动作：常驻在创建按钮旁边 ══
@@ -1593,12 +1580,11 @@ export function ResourceTable<T extends Record<string, any>>({
             containerClassName={cn(
               "group/scroll",
               // 铺满：表体是唯一的滚动层（横竖都在这里滚）。**只收缩不撑开**（min-h-0 + shrink，
-              // 不给 flex-1）：行少时表体只占内容高度，横向滚动条、固定列分隔线、板上的描边框
+              // 不给 flex-1）：行少时表体只占内容高度，横向滚动条与固定列分隔线
               // 都贴着最后一行，多出来的是空白，分页照样钉底（LF 2026-09-07 对照老 console）。
               // 给 flex-1 的话行少时这些都被拉到底，一条数据下面拖着整屏的框。
               fill && "min-h-0 shrink overflow-auto",
-              // 外层容器脱框之后，**由表体自己画那一圈** —— 目标形态是
-              // 「裸工具栏 + 描边表格」，不是「什么框都没有」。
+              // 表体不画外框，保留行分隔线；滚动仍由当前容器承担。
               //
               // 不加上外边距：工具栏最后一行本来就带 `pb-3`，再补一段就成了两倍间距。
               // （初版加了 `mt-3`，实测下来工具栏与表格离得太开，LF 反馈）
@@ -1607,18 +1593,8 @@ export function ResourceTable<T extends Record<string, any>>({
               // `Table` 基类的 `overflow-x-auto`，宽表从此横向滚不动（LF 2026-09-06 抓到）。
               // 圆角裁剪不需要它：`overflow-x-auto` 已让另一轴按 auto 计算，圆角照样裁。
               "[[data-surface=board]_&]:rounded-lg",
-              "[[data-surface=board]_&]:border",
-              "[[data-surface=board]_&]:border-border",
               "[[data-surface=board]_&]:bg-card",
-              // 最后一行不画分隔线 —— `TableRow` 恒带 `border-b`，默认布局下它被外层
-              // 容器的圆角裁掉了看不见；极简下表体自己描边，那条线就贴在容器下边框
-              // 上方露出来，看着像"多了一条"（LF 截图抓到）。
-              "[[data-surface=board]_&]:[&_tbody_tr:last-child]:border-b-0",
-              // ⚠️ **固定列那条要单独抹**：`STICKY_CELL` 给每个粘性单元格自带了一条
-              // `border-b`（它的背景会盖掉 <tr> 的折叠边框，不补的话横向滚动时固定列
-              // 那一段没有分隔线）。只抹 tr 的话，最后一行会在**左右两端的固定列**各
-              // 留下一小截线，中间却没有 —— 比整条线还显眼（LF 2026-09-18 截图抓到）。
-              "[[data-surface=board]_&]:[&_tbody_tr:last-child>td]:border-b-0",
+              "[&_tbody_tr:last-child>td]:border-b-0",
               SCROLLBAR
             )}
             aria-busy={refreshing || undefined}
@@ -2035,18 +2011,16 @@ export function ResourceTable<T extends Record<string, any>>({
         {/* ══ 分页 ══ */}
         {pagination && total > 0 && (
           <div
+            data-slot="resource-table-pagination"
             className={cn(
-              'flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3',
+              'flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4',
               // 铺满：分页钉在底部（根容器是 flex 列，它是最后一个 shrink-0 子项）
               fill && 'shrink-0',
               // 板上没有分隔线，与表体的距离靠留白：上方固定 20px（LF 2026-09-07），
               // 下方不留 —— 页面的 p-4 已经出了底部那一段
               '[[data-surface=board]_&]:pt-5',
               '[[data-surface=board]_&]:pb-0',
-              // 板上：表体自己已经描了一圈框，这条 border-t 就成了**框外孤立的一道线**
-              // （LF 截图抓到）。默认档下它是容器内的分隔线，那时是对的。
-              // 左右内边距一并归零 —— 分页此时和工具栏一样直接摆在板上。
-              '[[data-surface=board]_&]:border-t-0',
+              // 板上分页与工具栏使用同一条左右对齐线。
               '[[data-surface=board]_&]:px-0'
             )}
           >
@@ -2056,7 +2030,7 @@ export function ResourceTable<T extends Record<string, any>>({
                 每页条数原来贴在翻页器左边 —— 一个带边框的方块紧挨着无边框的页码，
                 读起来像翻页器的一部分，但它其实回答的是「怎么分块」不是「翻到哪」。
                 挪到左边与「共 N 条」同组之后，中间那片空白也被填上了。 */}
-            <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs tabular-nums text-muted-foreground/70">
               <span>{t("resourceTable.pagination.total", { n: total })}</span>
               {/* 分页和每页条数在刷新期间也要禁 —— 它们在表格外面，pointer-events-none
                   管不到。放着不禁的话连点翻页会发出多个请求，回来顺序不定，
@@ -2064,7 +2038,7 @@ export function ResourceTable<T extends Record<string, any>>({
               <DataSelect
                   // min-w-[120px] 是 DataSelect 的默认下限，这里覆写掉：
                   // 「10 条/页」只有五个字符，120px 会让它左边空一大块
-                  className="!min-w-0 h-8 w-[104px]"
+                  className="!min-w-0 w-24 py-1 text-xs text-muted-foreground/70 data-[size=default]:h-7 [&_svg]:size-3.5"
                   options={pageSizeOptions.map((s) => ({ value: String(s), label: t("resourceTable.pagination.pageSize", { n: s }) }))}
                   value={String(pageSize)}
                   disabled={refreshing}
@@ -2301,20 +2275,21 @@ function Pager({
   }, [page, last])
 
   return (
-    <Pagination className={cn("mx-0 w-auto", disabled && "pointer-events-none opacity-50")}>
-      <PaginationContent>
+    <Pagination className={cn("ml-auto mr-0 w-auto max-w-full tabular-nums", disabled && "pointer-events-none opacity-50")}>
+      <PaginationContent className="flex-wrap justify-end gap-1">
         <PaginationItem>
-          <PaginationPrevious
-            // 官方默认是 "Previous" —— 在调用处传入 ui 词表的文案，不改 ui/pagination.tsx
-            // 的默认值（与 shadcn 官方逐字节一致，shadcn-diff 在盯）。
-            text={t("shared.prevPage")}
+          <PaginationLink
+            aria-label={t("shared.prevPage")}
+            title={t("shared.prevPage")}
             aria-disabled={disabled || page <= 1}
             className={cn((disabled || page <= 1) && "pointer-events-none opacity-50")}
             onClick={(e) => {
               e.preventDefault()
-              onChange(page - 1)
+              if (!disabled && page > 1) onChange(page - 1)
             }}
-          />
+          >
+            <ChevronLeft aria-hidden className="size-4" />
+          </PaginationLink>
         </PaginationItem>
         {nums.map((n, i) =>
           n === "…" ? (
@@ -2325,9 +2300,10 @@ function Pager({
             <PaginationItem key={n}>
               <PaginationLink
                 isActive={n === page}
+                aria-disabled={disabled}
                 onClick={(e) => {
                   e.preventDefault()
-                  onChange(n)
+                  if (!disabled) onChange(n)
                 }}
               >
                 {n}
@@ -2336,15 +2312,18 @@ function Pager({
           )
         )}
         <PaginationItem>
-          <PaginationNext
-            text={t("shared.nextPage")}
+          <PaginationLink
+            aria-label={t("shared.nextPage")}
+            title={t("shared.nextPage")}
             aria-disabled={disabled || page >= last}
             className={cn((disabled || page >= last) && "pointer-events-none opacity-50")}
             onClick={(e) => {
               e.preventDefault()
-              onChange(page + 1)
+              if (!disabled && page < last) onChange(page + 1)
             }}
-          />
+          >
+            <ChevronRight aria-hidden className="size-4" />
+          </PaginationLink>
         </PaginationItem>
       </PaginationContent>
     </Pagination>

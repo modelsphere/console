@@ -60,7 +60,7 @@ function Body({ target, onClose, onSaved }: { target: FileTarget; onClose: () =>
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{target.title}</SheetTitle>
           <SheetDescription>{target.description}</SheetDescription>

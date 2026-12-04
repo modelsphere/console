@@ -249,6 +249,7 @@ const enUS: typeof zhCN = {
     hint: "Click the arrow at the end of a row to move a single item, or check items and use the button below the column to move several at once.",
   },
   filterSelect: {
+    all: "All",
     clear: "Clear filter: {title}",
   },
   fieldHint: {

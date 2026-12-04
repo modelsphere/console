@@ -80,7 +80,7 @@ export function NewModelSheet({
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{t("newModel.title", { catalog })}</SheetTitle>
           <SheetDescription>{t("newModel.description")}</SheetDescription>

@@ -49,8 +49,7 @@ import { Alert, AlertDescription } from "./ui/alert"
 import { Checkbox } from "./ui/checkbox"
 import { CopyButton } from "./copy-button"
 import { Label } from "./ui/label"
-import { cn } from "../utils"
-import { BATCH_CONFIRM_TOKEN, TypeToConfirm, isConfirmMatched } from "./type-to-confirm"
+import { BATCH_CONFIRM_TOKEN, TypeToConfirm } from "./type-to-confirm"
 import { confirmItemId as itemId, confirmItemName as itemName, isTokenShownInList } from "./confirm-dialog-model"
 import { useUiT } from "../i18n/index"
 
@@ -162,7 +161,8 @@ export function ConfirmDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, token])
 
-  const gated = !!token && !isConfirmMatched(typed, token)
+  // 确认文本必须逐字相同，前后空白也参与匹配。
+  const gated = !!token && typed !== token
   const checked = option?.checked ?? optionChecked
 
   const handleOptionChange = (next: boolean) => {
@@ -201,13 +201,13 @@ export function ConfirmDialog({
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) handleCancel() }}>
       {/* 基类 24rem + 100px（见文件头）。两条 max-w 都写：基类的档位是 data-[size] 变体，
           单写 sm:max-w 会被它的特异度压住 */}
-      <AlertDialogContent className="sm:max-w-[484px] data-[size=default]:sm:max-w-[484px]">
-        <AlertDialogHeader>
-          <AlertDialogTitle className={cn("flex items-center gap-2", destructive && "text-destructive")}>
-            {destructive && <AlertTriangle className="size-5 shrink-0" aria-hidden />}
-            <span>{title}</span>
+      <AlertDialogContent className="w-[calc(100%-2rem)] p-6 sm:max-w-[484px] data-[size=default]:sm:max-w-[484px]">
+        <AlertDialogHeader className="place-items-start gap-2 text-left">
+          <AlertDialogTitle className="flex items-start gap-3 text-lg font-medium leading-6 text-foreground">
+            {destructive && <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />}
+            <span className="min-w-0 break-words">{title}</span>
           </AlertDialogTitle>
-          {description && <AlertDialogDescription className="text-left">{description}</AlertDialogDescription>}
+          {description && <AlertDialogDescription className="text-left text-sm font-normal leading-relaxed break-words">{description}</AlertDialogDescription>}
         </AlertDialogHeader>
 
         {items && items.length > 0 && (
@@ -245,6 +245,8 @@ export function ConfirmDialog({
 
         {token && (
           <TypeToConfirm
+            // 本弹窗采用严格匹配，不显示宽松匹配产生的成功边框与勾选。
+            className={gated ? "[&_input]:border-input [&_.text-success]:invisible" : undefined}
             token={token}
             showToken={!tokenInList}
             label={tokenInList ? t("confirmDialog.typeToConfirm") : undefined}
@@ -261,17 +263,18 @@ export function ConfirmDialog({
           </Alert>
         )}
 
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={handleCancel} disabled={loading}>
+        <AlertDialogFooter className="m-0 gap-3 rounded-none border-0 bg-transparent p-0 pt-4">
+          <AlertDialogCancel size="lg" className="px-4" onClick={handleCancel} disabled={loading}>
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
+            size="lg"
             onClick={(e) => {
               e.preventDefault()
               void handleConfirm()
             }}
             disabled={loading || gated}
-            className={destructive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : undefined}
+            className={destructive ? "px-4 bg-destructive text-destructive-foreground enabled:hover:bg-destructive/90" : "px-4"}
           >
             {loading ? busyLabel : okLabel}
           </AlertDialogAction>

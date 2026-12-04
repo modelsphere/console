@@ -56,6 +56,8 @@ export { PageBanner } from "./components/page-banner"
 export type { PageBannerProps, PageBannerVariant } from "./components/page-banner"
 export { RefreshButton, REFRESH_INTERVALS } from "./components/refresh-button"
 export type { RefreshButtonProps } from "./components/refresh-button"
+export * from "./components/resource-name-cell"
+export * from "./components/value-text"
 export * from "./components/resource-table"
 export type { RowAction as ResourceRowAction, BatchAction as ResourceBatchAction } from "./components/resource-table"
 
@@ -84,7 +86,7 @@ export type {
   DetailMetaItem,
   DetailNotice,
 } from "./components/detail-header"
-export { PanelTabs } from "./components/panel-tabs"
+export { PanelTabs, PanelTabsVariantContext } from "./components/panel-tabs"
 export type {
   PanelTabsProps,
   PanelTabsItem,
@@ -122,3 +124,7 @@ export { FilterDivider } from "./components/filter-divider"
 export type { FilterDividerProps } from "./components/filter-divider"
 export { FilterSelect } from "./components/filter-select"
 export type { FilterSelectProps, FilterSelectOption } from "./components/filter-select"
+
+export * from "./tokens/primary-theme"
+export * from "./components/segmented-control"
+export { DetailLoadState } from "./components/detail-load-state"

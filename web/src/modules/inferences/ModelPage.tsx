@@ -27,9 +27,10 @@ import type { CatalogModelResource, CatalogVariantResource } from "../../../pack
 import { useResourcePresentations } from "@/extensions/surface";
 import { useModulePath } from "@/shell";
 import { api, type GPUSpec, type ModelVariant, type Node } from "@swiss/lib/api";
-import { comparison, formatUplift, httpLink, reportLink, sharedVersion, variantKind, workloadSummary, type Kind } from "@swiss/lib/catalog";
+import { comparison, httpLink, reportLink, sharedVersion, variantKind, type Kind } from "@swiss/lib/catalog";
 import { gpuModels, vendorLabel } from "@swiss/lib/gpu";
 import { useCatalogChoice } from "@swiss/components/CatalogChoice";
+import { TuningBadge } from "./components/TuningBadge";
 import { useT } from "@/modules/inferences/i18n";
 import { catalogPath, fitness } from "@/modules/inferences/catalog-lib";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
@@ -304,7 +305,7 @@ function VariantCard({
               {t("catalog.deprecated")}
             </Badge>
           )}
-          {kind.optimized && <Badge variant="success">{t("model.optimized")}</Badge>}
+          {(kind.optimized || uplift) && <TuningBadge result={uplift} />}
           {kind.baseline && <Badge variant="outline">{t("model.baseline")}</Badge>}
           <Badge variant="outline">{v.engine}</Badge>
         </span>
@@ -349,11 +350,6 @@ function VariantCard({
           ]}
         />
         <div className="flex flex-wrap items-center gap-2">
-          {uplift?.uplift != null && (
-            <Badge variant="success" title={workloadSummary(uplift)}>
-              {t("catalog.uplift", { pct: formatUplift(uplift.uplift) })}
-            </Badge>
-          )}
           <span className={cn("text-xs", fit ? (fit.ok ? "text-success" : "text-warning") : "text-muted-foreground")}>
             {fit ? t(fit.ok ? "model.fitOk" : "model.fitBad", { n: fit.matching, needed: fit.needed }) : t("model.fitUnknown")}
           </span>

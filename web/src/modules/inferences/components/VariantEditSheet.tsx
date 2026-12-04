@@ -75,7 +75,7 @@ function Body({ target, onClose, onSaved }: { target: VariantEdit; onClose: () =
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{edit ? t("variantWrite.editTitle", { id }) : t("variantWrite.addTitle", { model })}</SheetTitle>
           <SheetDescription>{t("variantWrite.path", { path: variantPath(model, id || "…"), catalog })}</SheetDescription>

@@ -85,6 +85,8 @@ export type PanelTabsVariant =
   /** 极简：没有容器也没有分界线，只有文字与一段圆头滑块 */
   | "ghost";
 
+export const PanelTabsVariantContext = React.createContext<PanelTabsVariant>("ghost");
+
 export interface PanelTabsItem {
   /** 与 `TabsContent` 的 `value` 对应 */
   value: string;
@@ -271,10 +273,12 @@ function useStuck(ref: React.RefObject<HTMLElement | null>) {
 
 export function PanelTabs({
   items,
-  variant = "ghost",
+  variant: requestedVariant,
   shell = "auto",
   className,
 }: PanelTabsProps) {
+  const defaultVariant = React.useContext(PanelTabsVariantContext);
+  const variant = requestedVariant ?? defaultVariant;
   const indicator = INDICATOR[variant];
   const ref = React.useRef<HTMLDivElement>(null);
   const stuck = useStuck(ref);

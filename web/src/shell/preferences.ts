@@ -1,20 +1,17 @@
-import { useSyncExternalStore } from "react";
+import { usePreferences, updatePreferences, type LayoutType } from "./theme";
 
-// Shell layout, chosen in the preferences panel. A subset of Rise Global's
-// preferences: same localStorage key and schema version, and only
-// `theme.layout` is read or written — every other field is left as found, so a
-// user's choice carries over unchanged when the install is upgraded to Global.
-export type Layout = "mixed-nav" | "classic" | "minimal";
+export type Layout = LayoutType;
 
-// In Global's order. key names the label and hint under shell's
-// preferences.layouts; their zh-CN text is Global's.
 export const LAYOUTS: { value: Layout; key: string }[] = [
   { value: "mixed-nav", key: "mixedNav" },
+  { value: "sidebar-mixed-nav", key: "sidebarTwoColumn" },
+  { value: "vertical-two-column-nav", key: "twoColumn" },
+  { value: "header-mixed-nav", key: "mixedTwoColumn" },
+  { value: "sidebar-header-mixed-nav", key: "sidebarMixedTwoColumn" },
   { value: "classic", key: "classic" },
   { value: "minimal", key: "minimal" },
 ];
 
-// Global's factory default (rise-global lib/preferences/defaults.ts).
 export const DEFAULT_LAYOUT: Layout = "minimal";
 
 export const STORAGE_KEY = "rise-preferences";
@@ -34,8 +31,6 @@ function parse(raw: string | null): Record<string, unknown> {
   }
 }
 
-// readLayout falls back to the default for anything this console does not
-// render, including Global layouts it does not have.
 export function readLayout(storage: Pick<Storage, "getItem">): Layout {
   const theme = parse(storage.getItem(STORAGE_KEY)).theme as Record<string, unknown> | undefined;
   return isLayout(theme?.layout) ? theme.layout : DEFAULT_LAYOUT;
@@ -47,45 +42,10 @@ export function writeLayout(storage: Pick<Storage, "getItem" | "setItem">, layou
   storage.setItem(STORAGE_KEY, JSON.stringify({ ...prefs, v: prefs.v ?? SCHEMA_VERSION, theme: { ...theme, layout } }));
 }
 
-// ── Store ──────────────────────────────────────────────────────────────────
-// Module-level so every consumer sees one value; the <html data-layout> mirror
-// lets CSS scope the per-layout surface tokens (src/index.css).
-
-const listeners = new Set<() => void>();
-let current: Layout = typeof localStorage === "undefined" ? DEFAULT_LAYOUT : readLayout(localStorage);
-
-function apply(layout: Layout) {
-  if (typeof document !== "undefined") document.documentElement.dataset.layout = layout;
+export function useLayout(): Layout {
+  return usePreferences().theme.layout;
 }
-apply(current);
 
 export function setLayout(layout: Layout): void {
-  if (layout === current) return;
-  current = layout;
-  writeLayout(localStorage, layout);
-  apply(layout);
-  listeners.forEach((l) => l());
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  // Another tab changed it: follow.
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== STORAGE_KEY) return;
-    const next = readLayout(localStorage);
-    if (next !== current) {
-      current = next;
-      apply(next);
-      listeners.forEach((l) => l());
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-export function useLayout(): Layout {
-  return useSyncExternalStore(subscribe, () => current, () => DEFAULT_LAYOUT);
+  updatePreferences({ theme: { layout } });
 }

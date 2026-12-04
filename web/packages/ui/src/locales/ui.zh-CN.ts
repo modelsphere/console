@@ -246,6 +246,7 @@ const zhCN = {
     hint: "点行尾箭头搬单个，勾选后用列底按钮批量搬。",
   },
   filterSelect: {
+    all: "全部",
     clear: "清除{title}筛选",
   },
   fieldHint: {

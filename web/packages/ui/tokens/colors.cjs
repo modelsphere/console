@@ -132,8 +132,11 @@ const lightColors = {
   'primary-foreground': N[98],
   secondary: N[96],
   'secondary-foreground': N[9],
+  'badge-foreground': 'var(--foreground)',
   muted: N[96],
-  'muted-foreground': N[45],
+  // 不取 N[45]：#737373 压在 muted / surface-page 上只有 4.3:1，低于 WCAG AA 4.5:1。
+  // 0.52 在 muted、surface-page、白底上分别为 5.05 / 5.01 / 5.51。
+  'muted-foreground': 'oklch(0.52 0 0)',
   accent: N[96],
   'accent-foreground': N[9],
   // 刻意不跟官网：官方是 oklch(0.577 0.245 27.325) = 357.2 100% 45.3%，**饱和度
@@ -155,6 +158,13 @@ const lightColors = {
   'warning-foreground': N[9], // 琥珀底压深字才读得清
   info: 'oklch(0.623 0.188 259.8)', // #3B82F6
   'info-foreground': N[98],
+  // 文字档：上面四个基础色直接当字压在 `X/10` 浅底上只有 2.0~3.3:1。Badge / Alert / Button
+  // 的语义字走这一档（含 Alert 描述的 `/90`，均 ≥4.6:1）；圆点、进度条、实心底仍用基础色。
+  // 同色相、压明度，色度收到 sRGB 色域内。
+  'success-text': 'oklch(0.48 0.085 182.5)', // #036D62
+  'warning-text': 'oklch(0.5 0.107 70.1)', // #895703
+  'info-text': 'oklch(0.5 0.188 259.8)', // #115BCC
+  'destructive-text': 'oklch(0.53 0.208 25.3)', // #C81123
 
   // ── 代码块 / 编辑器（CodeEditor 的 Monaco 主题与 CodeBlock 的 CSS 同源）────
   // 两块代码摆在同一页里，用户分不出哪块是 Monaco、哪块是轻量块，只看得出字体、底色、
@@ -163,7 +173,7 @@ const lightColors = {
   // 取值对齐 VS Code Light+ 的常用五色，压过饱和度一档，压在 Inter 正文旁不刺眼。
   'code-bg': N[100],
   'code-fg': N[4],
-  'code-line-number': N[55],
+  'code-line-number': N[45],
   'code-selection': 'oklch(0.9 0.04 250)',
   'code-comment': 'oklch(0.52 0.12 142)', // 注释 · 绿
   'code-keyword': 'oklch(0.48 0.2 264)', // 关键字 · 蓝
@@ -275,6 +285,7 @@ const darkColors = {
   'primary-foreground': N[9],
   secondary: N[15],
   'secondary-foreground': N[98],
+  'badge-foreground': 'var(--foreground)',
   muted: N[15],
   'muted-foreground': N[63],
   accent: N[15],
@@ -294,11 +305,16 @@ const darkColors = {
   'warning-foreground': N[9],
   info: 'oklch(0.713 0.144 254.6)', // #60A5FA
   'info-foreground': N[9],
+  // 暗色基础色本身已 ≥4.7:1，文字档与基础色同值
+  'success-text': 'oklch(0.785 0.132 182)',
+  'warning-text': 'oklch(0.837 0.164 84.5)',
+  'info-text': 'oklch(0.713 0.144 254.6)',
+  'destructive-text': 'oklch(0.711 0.166 22.2)',
 
   // 代码块 / 编辑器（对齐 VS Code Dark+，见上面 light 的注释）
   'code-bg': N[9],
   'code-fg': N[90],
-  'code-line-number': N[55],
+  'code-line-number': 'oklch(0.62 0 0)', // 在 code-bg(N[9]) 上 4.9:1；N[45] 只有 3.8
   'code-selection': 'oklch(0.4 0.05 250)',
   'code-comment': 'oklch(0.63 0.1 135)',
   'code-keyword': 'oklch(0.68 0.11 245)',
@@ -376,7 +392,8 @@ const softText = {
   foreground: 'oklch(0.341 0 0)', //       #383838
   'card-foreground': 'oklch(0.341 0 0)',
   'popover-foreground': 'oklch(0.341 0 0)',
-  'muted-foreground': 'oklch(0.586 0 0)', // #7C7C7C
+  // 比默认档(0.52)浅一点保留柔和感；#7C7C7C 在白底只有 4.18:1，0.54 在 surface-page 上仍 ≥4.5
+  'muted-foreground': 'oklch(0.54 0 0)', // #6F6F6F
 }
 
 // `N` 也导出 —— `palettes.js` 要按同一张灰阶表取值，两处各写一遍迟早对不上。

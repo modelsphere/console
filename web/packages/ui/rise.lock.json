@@ -1,0 +1,227 @@
+{
+  "repository": "theriseunion/rise-global",
+  "commit": "c1ff1756ea863434bb94a681f903fa5725ac4af8",
+  "examples": {
+    "repository": "theriseunion/rise-global-extension",
+    "commit": "9559622a8b9ea18efe09ce725002c92ebefcc7d9"
+  },
+  "files": [
+    {
+      "source": "tokens/colors.js",
+      "target": "tokens/colors.cjs",
+      "sha256": "af9a8a49165eba920677fbd8ac8e1253373a1ad1b272aba057d5a312df13fe75"
+    },
+    {
+      "source": "tokens/build-semantic-colors.js",
+      "target": "tokens/build-semantic-colors.cjs",
+      "sha256": "19694e930ad7f3d8127df24f21250688458e1097646dc1dd2387415edd8eb2cf"
+    },
+    {
+      "source": "tokens/viz-colors.js",
+      "target": "tokens/viz-colors.cjs",
+      "sha256": "63be7752c7a0fe32f822e804ff465205cfb5097af7b8bf14d5fadb3d4d99b52c"
+    },
+    {
+      "source": "tokens/design-tokens.js",
+      "target": "tokens/design-tokens.cjs",
+      "sha256": "a67f6d9a86e0f398ad90a87c2c289334f3470e2381e5850104b24dc9e1ab6902"
+    },
+    {
+      "source": "tokens/tailwind-preset.js",
+      "target": "tokens/tailwind-preset.cjs",
+      "replacements": [
+        [
+          "require('./colors')",
+          "require('./colors.cjs')"
+        ],
+        [
+          "require('./build-semantic-colors')",
+          "require('./build-semantic-colors.cjs')"
+        ],
+        [
+          "require('./viz-colors')",
+          "require('./viz-colors.cjs')"
+        ],
+        [
+          "require('./design-tokens')",
+          "require('./design-tokens.cjs')"
+        ]
+      ],
+      "sha256": "d0dea8dbc405e27ed59f04b66bbac9ce52798cf3a2c12b9f9f63221d4039e2cf"
+    },
+    {
+      "source": "tokens/palettes.js",
+      "target": "tokens/palettes.cjs",
+      "replacements": [
+        [
+          "require('./colors.js')",
+          "require('./colors.cjs')"
+        ]
+      ],
+      "sha256": "a12fd85386ded61477027814798a07ff3b5458e9c5011b6d4640522bd75511ee"
+    },
+    {
+      "source": "src/components/ui/button.tsx",
+      "target": "src/components/ui/button.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../../utils\""
+        ]
+      ],
+      "sha256": "7d98b2891d42162e5c9092e9c8557a06c3a77463bc78b17cb007b6acfc5f0fcd"
+    },
+    {
+      "source": "src/components/ui/badge.tsx",
+      "target": "src/components/ui/badge.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../../utils\""
+        ]
+      ],
+      "sha256": "2aa342c308a03149f2395e3580c9e1532346c95f3969a55e81d054f41f8394c5"
+    },
+    {
+      "source": "src/components/page-banner.tsx",
+      "target": "src/components/page-banner.tsx",
+      "replacements": [
+        [
+          "from \"../i18n/index.ts\"",
+          "from \"../i18n/index\""
+        ],
+        [
+          "export interface PageBannerProps {",
+          "export interface PageBannerProps {\n  collapsible?: boolean"
+        ],
+        [
+          "  inheritNavigation = true,",
+          "  inheritNavigation = true,\n  collapsible = true,"
+        ],
+        [
+          "{!!description && (",
+          "{collapsible && !!description && ("
+        ]
+      ],
+      "sha256": "7c7faa039c196983df9c51b2959bd27d73e2d0b0419e7fd72906d184f45df162"
+    },
+    {
+      "source": "src/components/ui/table.tsx",
+      "target": "src/components/ui/table.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../../utils\""
+        ]
+      ],
+      "sha256": "3bec3fd233ee017f4d0e8d66779ebc8e3f3a7512f08b41f96081d9e4bab9a964"
+    },
+    {
+      "source": "src/components/resource-name-cell.tsx",
+      "target": "src/components/resource-name-cell.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../utils\""
+        ]
+      ],
+      "sha256": "741842ffec039a76032a5128ac14d4cb0e01796bd37e9728afec00cee7870d2b"
+    },
+    {
+      "source": "src/components/value-text.tsx",
+      "target": "src/components/value-text.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../utils\""
+        ],
+        [
+          "from \"#hooks/use-copy\"",
+          "from \"../hooks/use-copy\""
+        ],
+        [
+          "from \"../i18n/index.ts\"",
+          "from \"../i18n/index\""
+        ]
+      ],
+      "sha256": "2c9436b86345ecfa4ea3211a2017e46a32f1b5f3d6fedfc73b75f501ef71e01a"
+    },
+    {
+      "source": "src/components/value-text-model.ts",
+      "target": "src/components/value-text-model.ts",
+      "replacements": [
+        [
+          "from \"../utils/index.ts\"",
+          "from \"../utils\""
+        ]
+      ],
+      "sha256": "47d965d4bf909cccb8deb7c40740d8c7021ff457ef6756c98c3ab96128591ac2"
+    },
+    {
+      "source": "src/components/ui/input.tsx",
+      "target": "src/components/ui/input.tsx",
+      "replacements": [
+        [
+          "from \"#utils\"",
+          "from \"../../utils\""
+        ]
+      ],
+      "sha256": "565cc11770b8dbd4d8ba1bfaf7bb30dfe1c7fe0742da663160777683e31ddf89"
+    },
+    {
+      "source": "src/components/ui/input-context.ts",
+      "target": "src/components/ui/input-context.ts",
+      "sha256": "061bd580020a68cf40f3ddf38e2bed0d3fd3288d10a7e23333839fad91efd2c8"
+    },
+    {
+      "source": "src/components/filter-select.tsx",
+      "target": "src/components/filter-select.tsx",
+      "replacements": [
+        [
+          "from \"../i18n/index.ts\"",
+          "from \"../i18n/index\""
+        ],
+        [
+          "  loadMoreError?: boolean\n",
+          ""
+        ],
+        [
+          "  loadMoreError,\n",
+          ""
+        ],
+        [
+          "      loadMoreError={loadMoreError}\n",
+          ""
+        ]
+      ],
+      "sha256": "4e81341ed95e6f69c89ae4ddc01dfcaee8c4d814a962604e68b6a03f7a3f36a1"
+    },
+    {
+      "source": "src/components/segmented-control.tsx",
+      "target": "src/components/segmented-control.tsx",
+      "sha256": "f2b016cee3c4637729c8c68dc1861b23996bb9658c1b18d966fa4db7ed503de3"
+    },
+    {
+      "source": "src/tokens/primary-theme.ts",
+      "target": "src/tokens/primary-theme.ts",
+      "replacements": [
+        [
+          "const { darkColors, lightColors } = require(\"../../tokens/colors.js\") as {\n  lightColors: Record<string, string>\n  darkColors: Record<string, string>\n}",
+          "import { darkColors, lightColors } from \"../../tokens/colors.cjs\""
+        ]
+      ],
+      "sha256": "9d4055765bb53227b73ff669757d6d1503f9949a01f8eab1ed1f2873fc3caf5d"
+    },
+    {
+      "source": "src/components/confirm-dialog.tsx",
+      "target": "src/components/confirm-dialog.tsx",
+      "replacements": [
+        [
+          "\"../i18n/index.ts\"",
+          "\"../i18n/index\""
+        ]
+      ],
+      "sha256": "d0b27dfea8c862527fe96e8a2e3ff930bc7596326e0ef5d201417eae281acd70"
+    }
+  ]
+}

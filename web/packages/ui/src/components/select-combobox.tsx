@@ -105,6 +105,7 @@ export interface SelectComboboxProps<T extends SelectComboboxOption = SelectComb
   className?: string
   /** 选项加载中（远程模式由父方控制；也用于滚动分页的请求间隙）。 */
   loading?: boolean
+  openWhileLoading?: boolean
   /** 滚动分页：是否还有下一页。 */
   hasMore?: boolean
   /** 显示搜索框。小型固定枚举可关掉（纯样式下拉）。默认 true。 */
@@ -166,6 +167,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
   className,
   renderTrigger,
   loading = false,
+  openWhileLoading,
   hasMore = false,
   searchable = true,
   disabled = false,
@@ -309,7 +311,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     本来就开着、列表里已经有内容，禁用触发器会把开着的浮层顶掉。
   */
   const initialLoading = loading && options.length === 0
-  const triggerDisabled = disabled || initialLoading
+  const triggerDisabled = disabled || (initialLoading && !openWhileLoading)
 
   return (
     <ComboboxPrimitive.Root

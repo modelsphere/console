@@ -31,14 +31,22 @@
 //
 //    当时的修法是套一层 `hsl()`，那是在给格式打补丁。#214 把整套 token 切成
 //    OKLCH 之后 `var(--x)` 本身就是合法颜色，**补丁已撤除，写法回到官方原样**。
+//
+// 3. **`sm` 删掉官方的 `text-[0.8rem]`，字号沿用基类 `text-sm`**（freeland#2878）。
+//    PATTERNS §5.4 字号角色表里按钮属「正文」档 `text-sm`，没有 12.8px 这一档；
+//    `text-*` 由 `--font-size-base` 派生、随密度四档缩放，写死的 `0.8rem` 不跟着变。
 
+"use client"
+
+import { useState } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "../../utils"
 
+// 本地改动：用共享 preset 的 button-press 替换按下位移，提供 92% 缩放和弹簧回弹。
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button button-press relative inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -50,14 +58,14 @@ const buttonVariants = cva(
         ghost:
           "enabled:hover:bg-muted enabled:hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
-          "bg-destructive/10 text-destructive enabled:hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
+          "bg-destructive/10 text-destructive-text enabled:hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 enabled:hover:underline",
       },
       size: {
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         icon: "size-8",
         "icon-xs":
@@ -78,16 +86,46 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  disabled,
+  onPointerDown,
+  onPointerUp,
+  onPointerCancel,
+  onPointerLeave,
+  onBlur,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  // 触屏浏览器的 :active 不一致；只补充按压状态，点击仍由 Base UI 处理。
+  const [pointerPressed, setPointerPressed] = useState(false)
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-press-active={pointerPressed && !disabled ? "" : undefined}
+      disabled={disabled}
       // 本地改动 2：暴露 data-variant。彩色主题下 outline / secondary 的悬停态要染主色，
       // 那条规则在宿主 globals.css（按 `data-primary-tone` 判定），只能靠属性选中变体。
       data-variant={variant ?? "default"}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        if (!disabled && event.button === 0 && !event.defaultPrevented) setPointerPressed(true)
+      }}
+      onPointerUp={(event) => {
+        setPointerPressed(false)
+        onPointerUp?.(event)
+      }}
+      onPointerCancel={(event) => {
+        setPointerPressed(false)
+        onPointerCancel?.(event)
+      }}
+      onPointerLeave={(event) => {
+        setPointerPressed(false)
+        onPointerLeave?.(event)
+      }}
+      onBlur={(event) => {
+        setPointerPressed(false)
+        onBlur?.(event)
+      }}
     />
   )
 }
