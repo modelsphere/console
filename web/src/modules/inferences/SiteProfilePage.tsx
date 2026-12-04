@@ -18,7 +18,8 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Skeleton,
+  LoadingBlock,
+  LoadingOverlay,
   Table,
   TableBody,
   TableCell,
@@ -60,9 +61,9 @@ export function SiteProfilePage() {
         icon={<SlidersHorizontal className="size-5" />}
         actions={start && <Button onClick={() => setEditing(true)}>{t("profile.edit")}</Button>}
       />
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto bg-surface-page p-4">
+      <div className="relative min-h-0 flex-1 space-y-4 overflow-auto bg-surface-page p-4">
         {profile.isPending ? (
-          <Skeleton className="h-64 w-full" />
+          <LoadingBlock className="flex-1" />
         ) : profile.error ? (
           <Alert variant="destructive">
             <TriangleAlert />
@@ -83,6 +84,7 @@ export function SiteProfilePage() {
             {d?.profile && <ProfileView p={d.profile} />}
           </>
         )}
+        <LoadingOverlay loading={profile.isRefetching} className="top-0" />
       </div>
       {editing && d && start && <EditSheet profile={start} yaml={d.yaml ?? ""} onClose={() => setEditing(false)} />}
     </div>

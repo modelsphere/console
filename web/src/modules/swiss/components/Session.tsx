@@ -39,7 +39,7 @@ export function markSetUp(qc: QueryClient) {
 // and a site with no profile yet goes to the setup page before anything else --
 // there is nothing to show until swissd knows what this cluster looks like.
 // setupRedirect says which pages setup is for.
-export function Gate({ children }: { children: React.ReactNode }) {
+export function Gate({ children, pending = <Loading what="the session" /> }: { children: React.ReactNode; pending?: React.ReactNode }) {
   const session = useSessionQuery();
   const { pathname } = useLocation();
   const qc = useQueryClient();
@@ -51,7 +51,7 @@ export function Gate({ children }: { children: React.ReactNode }) {
     return () => onUnauthorized(null);
   }, [qc]);
 
-  if (session.isPending) return <Loading what="the session" />;
+  if (session.isPending) return pending;
   if (session.error) return <ErrorState what="the session" error={session.error} />;
 
   // Under console there is no swiss login: console gets in with swissd's front-proxy key.

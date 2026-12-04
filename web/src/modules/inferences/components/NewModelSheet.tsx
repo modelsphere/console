@@ -14,7 +14,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Spinner,
+  LoadingBlock,
 } from "@modelsphere/ui";
 import { CircleCheck } from "lucide-react";
 import { useT } from "@/modules/inferences/i18n";
@@ -87,9 +87,7 @@ export function NewModelSheet({
         </SheetHeader>
         <SheetBody className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
           {loading ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             <>
               {write.error && <WriteErrorAlert error={write.error} />}

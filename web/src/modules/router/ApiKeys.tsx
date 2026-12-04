@@ -40,7 +40,7 @@ const MAX_MODEL_BADGES = 3;
 export function ApiKeys() {
   const t = useT();
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["router", "apikeys"], queryFn: api.listKeys });
+  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["router", "apikeys"], queryFn: api.listKeys });
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<ApiKey | null>(null);
@@ -109,7 +109,7 @@ export function ApiKeys() {
           height="fill"
           toolbarLayout="inline"
           data={rows}
-          loading={isLoading}
+          loading={isFetching}
           error={error}
           onRetry={() => void refetch()}
           rowKey="id"

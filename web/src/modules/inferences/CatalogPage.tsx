@@ -18,7 +18,8 @@ import {
   FilterSelect,
   Input,
   PageBanner,
-  Spinner,
+  LoadingBlock,
+  LoadingOverlay,
   Toggle,
   cn,
 } from "@modelsphere/ui";
@@ -165,11 +166,10 @@ export function CatalogPage() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto p-4">
+          <div className="relative min-h-0 flex-1 overflow-auto p-4">
+            <LoadingOverlay loading={catalog.isRefetching} className="top-0" />
             {choice.isPending || catalog.isPending && !!choice.selected ? (
-              <div className="flex justify-center py-16">
-                <Spinner size="lg" />
-              </div>
+              <LoadingBlock className="bg-transparent" />
             ) : choice.error || catalog.error ? (
               <Alert variant="destructive">
                 <TriangleAlert />

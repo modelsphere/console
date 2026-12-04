@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, DataSelect, FieldHint, Switch, cn } from "@modelsphere/ui";
+import { LoadingBlock, Button, DataSelect, FieldHint, Switch, cn } from "@modelsphere/ui";
 import { Download, RefreshCw } from "lucide-react";
 import { CopyButton } from "@/shell";
 import { usePollOptions } from "@swiss/lib/polling";
@@ -55,7 +55,7 @@ export function Logs({ namespace, release, statusPods, initialPod }: { namespace
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [log.data]);
 
-  if (list.isPending) return <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>;
+  if (list.isPending) return <LoadingBlock className="min-h-16 bg-transparent" />;
   if (!pods.length && !list.error) return <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{t("logs.noPods")}</p>;
 
   const text = log.data ?? "";

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, ResourceTable, type ResourceColumn } from "@modelsphere/ui";
+import { LoadingBlock, Badge, ResourceTable, type ResourceColumn } from "@modelsphere/ui";
 import type { ReactNode } from "react";
 import { formatDateTime, useModulePath } from "@/shell";
 import { api, type Run } from "@swiss/lib/api";
@@ -103,7 +103,7 @@ export function RunsTable({
       showRefresh={!!showService}
       onRefresh={() => void runs.refetch()}
       data={runs.data?.runs ?? []}
-      loading={runs.isPending}
+      loading={runs.isFetching}
       error={runs.error}
       onRetry={() => void runs.refetch()}
       rowKey="id"
@@ -117,7 +117,7 @@ export function RunsTable({
 function RunOutput({ id }: { id: number }) {
   const t = useT();
   const run = useQuery({ queryKey: ["run", id], queryFn: () => api.run(id) });
-  if (run.isPending) return <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>;
+  if (run.isPending) return <LoadingBlock className="min-h-16 bg-transparent" />;
   if (run.error) return <p className="text-sm text-destructive">{run.error.message}</p>;
   return (
     <div className="space-y-1">

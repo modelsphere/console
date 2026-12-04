@@ -1,7 +1,7 @@
 import { DetailHeader } from "./detail-header";
 import { EmptyState, type EmptyStateProps } from "./empty-state";
 import { PanelTabs, type PanelTabsItem } from "./panel-tabs";
-import { Skeleton } from "./ui/skeleton";
+import { LoadingBlock } from "./loading-block";
 import { Tabs, TabsContent } from "./ui/tabs";
 
 interface DetailLoadStateProps {
@@ -25,7 +25,7 @@ export function DetailLoadState({ title, backLabel, onBack, tabs, tab, onTabChan
         <TabsContent value={tab} className="flex flex-1 flex-col p-0">
           {situation
             ? <EmptyState situation={situation} description={message} onRetry={onRetry} className="flex-1" />
-            : <Skeleton className="h-32 w-full" />}
+            : <LoadingBlock className="flex-1" />}
         </TabsContent>
       </Tabs>
     </div>

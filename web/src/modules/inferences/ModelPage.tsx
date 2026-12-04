@@ -17,7 +17,8 @@ import {
   PanelTabs,
   PropertyList,
   SectionCard,
-  Skeleton,
+  LoadingBlock,
+  LoadingOverlay,
   Tabs,
   TabsContent,
   cn,
@@ -104,12 +105,13 @@ export function ModelPage() {
 
   const back = () => navigate(p(catalogPath(choice.selected)));
   const page = (body: React.ReactNode) => (
-    <div className="h-full overflow-auto bg-surface-page">
+    <div className="relative h-full overflow-auto bg-surface-page">
+      <LoadingOverlay loading={model.isRefetching} className="top-0" />
       <div className="flex flex-col gap-4 p-4">{body}</div>
     </div>
   );
 
-  if (model.isPending || choice.isPending) return page(<Skeleton className="h-40 w-full" />);
+  if (model.isPending || choice.isPending) return <LoadingBlock />;
   if (model.error || !model.data || !modelResource) {
     return page(
       <Alert variant="destructive">

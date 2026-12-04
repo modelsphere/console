@@ -154,7 +154,7 @@ export function InferenceList() {
           unpinBelow={640}
           mode="remote"
           data={rows}
-          loading={list.isPending}
+          loading={list.isFetching}
           error={list.error}
           onRetry={() => void list.refetch()}
           rowKey="key"

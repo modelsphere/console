@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@modelsphere/ui";
+import { Button, LoadingBlock } from "@modelsphere/ui";
 import { api, type Capabilities } from "@/shell/api";
 import { useAuth } from "@/shell/auth";
 import { useT } from "@/shell/i18n";
@@ -55,8 +55,8 @@ export function CapabilityGuard({ capability, write = false, children }: { capab
   const state = useCapabilities();
   const t = useT("shell");
   let message: string;
-  if (state.loading) message = t("capability.loading");
-  else if (state.failed) message = t("capability.failed");
+  if (state.loading) return <LoadingBlock />;
+  if (state.failed) message = t("capability.failed");
   else if (!state.data?.[capability]?.configured) message = t("capability.unconfigured");
   else if (!state.data[capability].canRead || (write && !state.data[capability].canWrite)) message = t("capability.forbidden");
   else return children;

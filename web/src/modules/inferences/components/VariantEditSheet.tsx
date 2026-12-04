@@ -15,7 +15,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Spinner,
+  LoadingBlock,
 } from "@modelsphere/ui";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useModulePath } from "@/shell";
@@ -84,9 +84,7 @@ function Body({ target, onClose, onSaved }: { target: VariantEdit; onClose: () =
           {source.error ? (
             <WriteErrorAlert error={source.error} />
           ) : !source.data ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             <>
               {write.error && <WriteErrorAlert error={write.error} onReload={edit ? reload : undefined} />}

@@ -61,6 +61,12 @@ import { Button, Input, PageBanner, ResourceTable } from "@modelsphere/ui";
 - The shared search input expands on focus and respects the system’s reduced-motion preference. The page manages the query, available and selected filters, and clear action. [Filter input](../../web/packages/ui/src/components/ui/input.tsx)
 - Apply the plugin’s configured prefix to its own layout classes. For example, the model service plugin uses `fleet:flex` for `flex`. Host components such as `ResourceTable` and `Input` accept the same props in either context.
 
+### Loading states
+
+The shell centers `LoadingBlock` while discovering plugins, resolving the session, or loading a route. Use the same component in the available content area while fetching a detail record. It renders the theme-colored indicator with a localized accessible name. Omit visible loading text for page waits.
+
+When refreshing content that is already visible, place `LoadingOverlay` in a positioned container. For a `ResourceTable`, pass the fetching state and keep the existing rows during pagination. The table handles initial row skeletons and the refresh progress bar. Section and chart skeletons belong to their own containers. Keep action-specific progress on the button or task that started it.
+
 ## 4. Keep business logic with its owner
 
 Start by listing a component’s props. If a title, value, visual state, slots, and callbacks describe its behavior, reuse a shared component or extract presentation shared by multiple callers into `@modelsphere/ui`. Keep resource interpretation, API calls, permission checks, route construction, and parent–child matching in the plugin or Console feature module that owns them.

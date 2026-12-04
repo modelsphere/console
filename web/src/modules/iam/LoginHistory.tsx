@@ -9,7 +9,7 @@ import { useT } from "@/modules/iam/i18n";
 export function LoginHistory() {
   const t = useT();
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["loginrecords"], queryFn: () => api.listLoginRecords() });
+  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["loginrecords"], queryFn: () => api.listLoginRecords() });
   const [search, setSearch] = useState("");
 
   const query = search.trim().toLowerCase();
@@ -58,7 +58,7 @@ export function LoginHistory() {
           height="fill"
           toolbarLayout="inline"
           data={rows}
-          loading={isLoading}
+          loading={isFetching}
           error={error}
           onRetry={() => void refetch()}
           rowKey="name"

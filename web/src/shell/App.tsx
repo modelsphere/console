@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { LoadingBlock } from "@modelsphere/ui";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/shell/auth";
@@ -17,7 +19,7 @@ function RequireAuth({ modules }: { modules: ConsoleModule[] }) {
   const { me, loading } = useAuth();
   const location = useLocation();
   const { data } = useCapabilities();
-  if (loading) return null;
+  if (loading) return <LoadingBlock className="min-h-svh" />;
   if (!me) return <Navigate to="/login" replace />;
   if (me.requirePasswordReset && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />;
@@ -73,8 +75,8 @@ export function App({ modules, pluginErrors = [] }: { modules: ConsoleModule[]; 
                         path={pagePath(m, p)}
                         element={
                           <ModuleProvider module={m} basePath={p.basePath}>
-                            <div className={m.frame === "flush" ? "h-full" : "p-6"}>
-                              <ModulePageContent module={m} page={p} />
+                            <div className={m.frame === "flush" ? "h-full" : "h-full p-6"}>
+                              <Suspense fallback={<LoadingBlock />}><ModulePageContent module={m} page={p} /></Suspense>
                             </div>
                           </ModuleProvider>
                         }

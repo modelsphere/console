@@ -120,7 +120,7 @@ export function NodesPage() {
         <ResourceTable<Node>
           toolbarLayout="inline"
           data={shown}
-          loading={nodes.isPending}
+          loading={nodes.isFetching}
           error={nodes.error}
           onRetry={() => void nodes.refetch()}
           rowKey="Name"

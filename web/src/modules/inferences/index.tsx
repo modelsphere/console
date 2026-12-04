@@ -1,7 +1,7 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import { Activity, Bot, Library, Server, SlidersHorizontal } from "lucide-react";
 import type { ConsoleModule } from "@/shell";
-import { useT } from "@/modules/inferences/i18n";
+import "./i18n";
 import { SwissScope } from "@/modules/inferences/components/SwissScope";
 import { InferencesOverview } from "@/modules/inferences/Dashboard";
 
@@ -14,15 +14,8 @@ const SiteProfilePage = lazy(() => import("@/modules/inferences/SiteProfilePage"
 const SetupPage = lazy(() => import("@/modules/inferences/SetupPage").then((m) => ({ default: m.SetupPage })));
 const InferenceDetail = lazy(() => import("@/modules/inferences/InferenceDetail").then((m) => ({ default: m.InferenceDetail })));
 
-function Loading() {
-  const t = useT();
-  return <div className="p-6 text-sm text-muted-foreground">{t("common:status.loading")}</div>;
-}
-
 const page = (node: ReactNode) => (
-  <Suspense fallback={<Loading />}>
-    <SwissScope>{node}</SwissScope>
-  </Suspense>
+  <SwissScope>{node}</SwissScope>
 );
 
 // swissd in Rise Global's layout, beside the swiss module; it reuses swiss's
