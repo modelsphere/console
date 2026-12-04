@@ -1,4 +1,4 @@
-/** Registers shared design tokens and emits their light and dark CSS variables. */
+/** Emit base color variables before their .dark overrides so dark mode wins at equal specificity. */
 
 const {
   radius,

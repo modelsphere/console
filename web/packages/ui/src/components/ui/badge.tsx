@@ -1,4 +1,4 @@
-// Use outline for neutral attributes and semantic variants for labels that convey an outcome.
+// Use outline for neutral attributes, semantic badges for outcomes, and StatusIndicator for runtime status.
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"

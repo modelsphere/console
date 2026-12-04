@@ -70,6 +70,7 @@ function Sheet({
   ...props
 }: SheetPrimitive.Root.Props & SheetGuardProps) {
   const t = useUiT()
+  // Untyped callers can also opt into dismissal with disablePointerDismissal={false}. A dirty form still uses its guard.
   const canDismiss = !!dismissible || disablePointerDismissal === false
   const guarded = dirty !== undefined
   // Warn in development when an untyped caller omits both guard options.

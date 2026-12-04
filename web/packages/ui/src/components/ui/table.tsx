@@ -65,6 +65,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
+        // Consumers style expanded rows explicitly. A disclosure inside a cell has its own aria-expanded state.
         "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
         "[&>td]:h-16",
         className

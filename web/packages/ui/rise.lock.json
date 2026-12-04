@@ -91,14 +91,14 @@
           "require('./design-tokens.cjs')"
         ]
       ],
-      "sha256": "51c5b100c30cfc3add84a4bb99a4cc62e55e8fc48b904c7012aabc6f18cebed7",
+      "sha256": "3c9aa03a8a0d2d8f0bf544e0a3b440a384066ab6214d2d8e9b20316875090756",
       "commentSourceSha256": "2076757b2dbefec16f942a2d2f8c5efcaea19c823b49c9f68a3463c05e508582",
       "commentEdits": {
         "53": "/** Map camelCase cockpit keys to kebab-case --cockpit-* variables. */",
         "146": "",
         "154": "",
         "173": "            // Preserve the hit area while the button scales down.",
-        "1-30": "/** Registers shared design tokens and emits their light and dark CSS variables. */",
+        "1-30": "/** Emit base color variables before their .dark overrides so dark mode wins at equal specificity. */",
         "72-82": "",
         "85-90": "    /** Indeterminate progress for table refreshes that keep existing rows visible. */",
         "122-129": "",
@@ -152,11 +152,11 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "71eba2d011a28b6f3e26ab62f749cf7973ee555615951876b7d1d3b94ebfb583",
+      "sha256": "b8a817e0a002e0c3328546a63d6f5ef12a7171046683027994682f36c326e30e",
       "commentSourceSha256": "708c334700037b43f3a66572744ef82aab761190d19dff5684f13019159ceddf",
       "commentEdits": {
         "38": "        // Use the same tinted background and semantic foreground as the destructive variant.",
-        "1-20": "// Use outline for neutral attributes and semantic variants for labels that convey an outcome."
+        "1-20": "// Use outline for neutral attributes, semantic badges for outcomes, and StatusIndicator for runtime status."
       }
     },
     {
@@ -218,11 +218,11 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "60ffd01158a736c79c77fe1c1586c5d60b94a602fa60e2b3ddf0032fa704daca",
+      "sha256": "aab986b60973621289286e20b565515d40540780c0f7b0ed0ee54e574959ad16",
       "commentSourceSha256": "fa82b4e3f29e6ec19aeda9840257e67ec3c3985cc41b43ed39c701fea0e97eda",
       "commentEdits": {
         "5-21": "/** containerRef and containerClassName target the scroll wrapper. className targets the table. */",
-        "84-94": "",
+        "84-94": "        // Consumers style expanded rows explicitly. A disclosure inside a cell has its own aria-expanded state.",
         "96-97": "",
         "111-112": "        // Keep header labels at regular weight even inside a bold header cell."
       }

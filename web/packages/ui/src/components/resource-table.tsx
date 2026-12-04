@@ -1,6 +1,6 @@
 "use client"
 
-// Static tables sort and paginate locally. Remote tables receive the filtered, sorted page from the caller.
+// Callers fetch and filter rows in both modes and own any URL synchronization.
 
 import * as React from "react"
 import {
@@ -78,7 +78,7 @@ export interface ResourceColumn<T> {
   title: React.ReactNode
   /** Text for the column picker when the header is a React node. */
   visibilityLabel?: string
-  /** Defaults to row[key] when no renderer is supplied. */
+  /** Defaults to row[key]. Custom renderers with nested layouts handle their own text truncation. */
   render?: (row: T, index: number) => React.ReactNode
   /**
    * Width in pixels at the default density. The table scales it with --spacing. Required for pinned columns
@@ -430,7 +430,6 @@ function computeSticky<T>(
   return out
 }
 
-/** Keep row backgrounds opaque so inherited sticky-cell backgrounds cover the content scrolling underneath. */
 const EXPAND_BTN = cn(
   "flex size-7 items-center justify-center rounded-md",
   "text-muted-foreground/60 transition-colors",
@@ -442,6 +441,7 @@ const EXPAND_BTN = cn(
 /** Size of the expand chevron in pixels. */
 const EXPAND_ICON = "size-3.5 transition-transform duration-150 ease-out"
 
+/** Pinned cells inherit the row background, which must stay opaque over scrolling content. */
 const ROW_BG = cn(
   "bg-card",
   "hover:bg-muted",
@@ -1139,6 +1139,7 @@ export function ResourceTable<T extends Record<string, any>>({
               "group/scroll",
               // Let short tables shrink so the horizontal scrollbar stays next to the last row.
               fill && "min-h-0 shrink overflow-auto",
+              // Keep horizontal scrolling enabled when rounding the board surface.
               "[[data-surface=board]_&]:rounded-lg",
               "[[data-surface=board]_&]:bg-card",
               "[&_tbody_tr:last-child>td]:border-b-0",
@@ -1623,6 +1624,7 @@ function RowActionCell<T>({
               const d = a.disabled?.(row)
               const reason = typeof d === "string" && d ? d : undefined
               const reasonId = `${reasonUid}-${a.key}-reason`
+              // Disabled menu items ignore pointer events. The presentational wrapper exposes the hover reason.
               return (
                 <span
                   key={a.key}

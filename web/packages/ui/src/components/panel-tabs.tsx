@@ -156,6 +156,7 @@ function useStuck(ref: React.RefObject<HTMLElement | null>) {
   return stuck;
 }
 
+/** Place below the detail header, inside the same Tabs root as its TabsContent panels. */
 export function PanelTabs({
   items,
   variant: requestedVariant,
