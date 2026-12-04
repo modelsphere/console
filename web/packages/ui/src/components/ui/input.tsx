@@ -22,7 +22,6 @@ function OldInput({ className, type, ...props }: React.ComponentProps<"input">) 
 
 
 export type InputProps = React.ComponentProps<"input"> & {
-  /** 列表筛选区默认启用；其他场景可显式控制。 */
   expandable?: boolean
 }
 

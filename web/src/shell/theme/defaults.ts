@@ -8,16 +8,16 @@ const DEFAULT_THEME = BUILT_IN_THEMES.find((t) => t.key === DEFAULT_THEME_KEY)!
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: {
     mode: 'light',
-    primary: 'blue', // 出厂档：蓝色（tokens 的 #2563EB，= shadcn 官方 blue）
+    primary: 'blue',
     primaryCustom: buildPrimaryTheme(DEFAULT_THEME.swatch),
     primaryCustomHex: DEFAULT_THEME.swatch,
-    semiDarkHeader: true, // 顶栏本来就是深色
-    semiDarkSidebar: false, // 侧栏本来是浅色
-    semiDarkSidebarSub: false, // 同上;且只在双列布局 + 深色侧边栏时才有意义
-    layout: 'minimal', // 出厂档：极简（LF 2026-09-07）
-    palette: 'minimal-gradient', // 出厂档：渐变（LF 2026-09-11；别的布局下按 effectivePalette 回默认）
-    radius: 0.5, // = tokens spacing.ts 的 radiusBase
-    density: 'default', // = 现状：--spacing 0.25rem + text-sm 14px，零视觉变化
+    semiDarkHeader: true,
+    semiDarkSidebar: false,
+    semiDarkSidebarSub: false,
+    layout: 'minimal',
+    palette: 'minimal-gradient',
+    radius: 0.5,
+    density: 'default',
     colorWeak: false,
     grayscale: false,
     pageBannerEnabled: true,
@@ -27,10 +27,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   },
   sidebar: {
     collapsed: false,
-    width: 212, // 设置页原型的默认宽度；已保存的个人宽度保持不变。
-    collapsedWidth: 64, // = w-16
+    width: 212,
+    collapsedWidth: 64,
     collapsedShowTitle: false,
-    accordion: true, // = 原先写死的「同时只展开一个组」
+    accordion: true,
   },
   widget: {
     themeToggle: 'hidden',

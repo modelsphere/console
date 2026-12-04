@@ -2,7 +2,7 @@
 
 ## Comments
 
-- Minimal. Only where the *why* cannot be read off the code.
+- Write source comments in English. Keep only non-obvious behavior, public API contracts, and compatibility constraints.
 - No narrative paragraphs above functions, no package essays, no restating the next line.
 - Rationale belongs in `docs/swiss-design.md`, not in source. Code goes stale silently; the doc can be edited.
 

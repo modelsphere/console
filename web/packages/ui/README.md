@@ -46,7 +46,7 @@ npm run typecheck
 npm test
 ```
 
-Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. Files marked `omitNarrativeComments` also omit upstream prose blocks during sync. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
+Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. Sync omits upstream prose and preserves license notices, type annotations and tool directives. Use the lockfile replacements for short English notes on public API behavior. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
 
 | Pattern | Rise example in the pinned extension repository | Console page |
 |---|---|---|

@@ -6,15 +6,11 @@ import { ChevronRight } from "lucide-react";
 import { activeGroupKey, activeNavItem, flattenNavItems, type NavGroup, type NavItem } from "./module";
 import { navLabel, useT } from "./i18n";
 
-// Global's menu item. On the minimal board it is 14px/500 with 10px vertical
-// padding (BOARD_MENU_ITEM); elsewhere regular weight with 8px.
 const ITEM_BASE = "flex items-center gap-3 rounded-lg px-3 text-sm transition-colors";
 const itemSize = (board: boolean) => (board ? "py-2.5 font-medium" : "py-2");
 const ITEM_IDLE = "text-foreground/80 hover:bg-accent hover:text-foreground";
 const ITEM_ACTIVE = "bg-primary/10 text-primary";
 
-// Accordion like Global's sidebar: one group open at a time, starting with the
-// group that holds the current page.
 export function Sidebar({ groups, collapsed, board = false, accordion = true, collapsedShowTitle = false, flattenOnCollapse = false }: { groups: NavGroup[]; collapsed: boolean; board?: boolean; accordion?: boolean; collapsedShowTitle?: boolean; flattenOnCollapse?: boolean }) {
   const { pathname } = useLocation();
   const activeGroup = activeGroupKey(groups, pathname);
@@ -33,7 +29,6 @@ export function Sidebar({ groups, collapsed, board = false, accordion = true, co
       return next;
     });
   };
-  // Navigating into another module (a link, the back button) opens its group.
   useEffect(() => {
     if (activeGroup) setOpen(activeGroup);
   }, [activeGroup]);

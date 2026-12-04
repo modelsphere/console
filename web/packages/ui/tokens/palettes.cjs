@@ -1,20 +1,17 @@
 const { N } = require('./colors.cjs')
 
-const SLATE_96 = 'oklch(0.968 0.007 247.9)' // 浅灰底：画布、轨道、hover
-const SLATE_93 = 'oklch(0.929 0.013 255.5)' // 边框档：比上面深一档
+const SLATE_96 = 'oklch(0.968 0.007 247.9)'
+const SLATE_93 = 'oklch(0.929 0.013 255.5)'
 
 const minimal = {
   light: {
-    // 画布（板外面那圈）+ 侧栏坐的底。极简下**只有这一层是灰的**。
     '--surface-canvas': SLATE_96,
-    // 外壳板：顶栏 + 内容区合成的那一块，纯白。
     '--surface-shell': N[100],
     '--surface-page': N[100],
     '--surface-toolbar': N[100],
     '--surface-section': 'oklch(0.985 0.003 247.9)',
     '--muted': SLATE_96,
     '--accent': SLATE_96,
-    // 边框跟着偏冷一档，否则纯灰的线压在冷灰底上会显脏
     '--border': SLATE_93,
     '--input': SLATE_93,
     '--sidebar': N[100],
@@ -26,7 +23,6 @@ const minimal = {
     '--surface-shell': N[9],
     '--surface-page': N[9],
     '--surface-toolbar': N[9],
-    // 介于 page(0.145) 与 shell(0.205) 之间，比默认档的暗色 section 更贴近板。
     '--surface-section': 'oklch(0.18 0 0)',
   },
 }

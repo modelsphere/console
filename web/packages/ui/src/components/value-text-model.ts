@@ -11,11 +11,8 @@ export interface ValuePresentationInput {
 }
 
 export interface ValuePresentation {
-  /** 替代 value 显示的文本（打码点或裁剪后的字符串）。 */
   shown: string
-  /** 超出容器宽度时尾部加省略号；为 false 时折行显示全文。 */
   ellipsis: boolean
-  /** 悬停看到的完整值；打码未揭示时绝不能给。 */
   title?: string
 }
 
@@ -26,7 +23,6 @@ export function interactiveValueClassName(base: string, valueClassName?: string)
   return cn(base, "text-primary", valueClassName, HOVER_BASE)
 }
 
-/** 中/首截断：CSS 做不到，只能裁字符串。 */
 export function truncateText(text: string, mode: TruncateMode, at: number): string {
   if (mode !== "middle" && mode !== "start") return text
   if (text.length <= at) return text

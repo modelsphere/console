@@ -50,7 +50,6 @@ const itemVariants = cva(
           "h-9 px-3 rounded-md border border-input bg-background text-foreground/80",
           "hover:border-primary/50 hover:text-foreground",
           "data-checked:border-primary data-checked:bg-primary/5 data-checked:text-primary",
-          // 同 pill：选中项 hover 不能被 hover:text-foreground 抢成黑字
           "data-checked:hover:text-primary data-checked:hover:border-primary",
         ],
         tabs: [
@@ -65,39 +64,26 @@ const itemVariants = cva(
   }
 )
 
-/** 分段控件的单个选项。 */
 export interface SegmentedOption {
-  /** 选中时提交的值。必填且需在一组内唯一。 */
   value: string
-  /** 选项显示内容，可传节点（如带徽标的文字）。 */
   label: React.ReactNode
-  /** 显示在 label 左侧的图标节点。 */
   icon?: React.ReactNode
-  /** tabs 形态名称后的附加内容（如统计数量）。 */
   badge?: React.ReactNode
-  /** 为异步计数保留固定宽度；未知数量留空，长数字截断并保留完整值。 */
   reserveBadgeSpace?: boolean
-  /** 禁用该选项：不可点击、方向键跳过。 */
   disabled?: boolean
-  /** 图标悬停或选项键盘聚焦时显示；业务内容由调用方提供。 */
   hint?: { content: React.ReactNode; icon: React.ReactNode; contentClassName?: string }
 }
 
 export interface SegmentedControlProps
   extends Omit<RadioGroupPrimitive.Props, "children">,
     VariantProps<typeof rootVariants> {
-  /** 选项数组。渲染顺序即数组顺序；常直接来自接口返回。 */
   options: SegmentedOption[]
-  /** 用户点击选项时通知，包含当前已选项；不改变 onValueChange 的值变更语义。 */
   onValueClick?: (value: string) => void
-  /** pill / tabs 滑动形态的左侧标签，与选项共用外框。 */
   leadingLabel?: React.ReactNode
-  /** 关闭组件内置滑块，供 PageTabs 等自行绘制滑块的容器使用。 */
   slidingIndicator?: boolean
 }
 
 
-/** Keep one radio focus target; only the hint icon participates in pointer hover. */
 function SegmentedRadio({ hint, children, trailing, ...props }: React.ComponentProps<typeof RadioPrimitive.Root> & { hint?: SegmentedOption['hint']; trailing?: React.ReactNode }) {
   const [open, setOpen] = React.useState(false)
   const triggerId = React.useId()
@@ -121,7 +107,6 @@ function SegmentedRadio({ hint, children, trailing, ...props }: React.ComponentP
 
 interface TabIndicator { left: number; top: number; width: number; height: number; value: string }
 
-/** Shared indicator follows the actual tab bounds, including aliases, wrapping and density changes. */
 function SlidingTabs({ className, options, leadingLabel, variant = 'pill', slidingIndicator = true, onValueClick, ...props }: SegmentedControlProps) {
   const root = React.useRef<HTMLDivElement>(null)
   const [indicator, setIndicator] = React.useState<TabIndicator | null>(null)

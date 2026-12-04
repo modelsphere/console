@@ -10,26 +10,17 @@ import { interactiveValueClassName, resolveValuePresentation, type TruncateMode 
 export type { TruncateMode }
 
 export interface ValueTextProps {
-  /** 要展示（也是被复制）的值。 */
   value: string
-  /** 展示文本，默认等于 value —— 用于「显示别名、复制原值」。 */
+  /** Display override; copying always uses value. */
   display?: React.ReactNode
-  /** 等宽字体。ID / 命令 / 密钥建议开。 */
   mono?: boolean
   truncate?: TruncateMode
-  /** 中/首截断保留的字符数上限。默认 32。 */
   truncateAt?: number
-  /** 显示复制按钮。 */
   copyable?: boolean
-  /** 打码显示（密钥场景），配一个眼睛按钮揭示。 */
   masked?: boolean
-  /** 点击值本身（内部跳转等）。与 href 二选一。 */
   onClick?: () => void
-  /** 跳转链接。与 onClick 二选一。 */
   href?: string
-  /** 外链：新窗打开并显示外链图标。 */
   external?: boolean
-  /** 值本身的类名（不含尾部按钮）。 */
   valueClassName?: string
   className?: string
 }
@@ -76,7 +67,6 @@ export function ValueText({
     <button
       type="button"
       onClick={(e) => {
-        // 表格行常挂整行点击，值的点击不应触发它
         e.stopPropagation()
         onClick()
       }}

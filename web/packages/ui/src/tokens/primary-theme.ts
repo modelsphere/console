@@ -1,20 +1,14 @@
-// 色值层是 CommonJS（与 tailwind.config.js 共用同一份文件）。
 import { darkColors, lightColors } from "../../tokens/colors.cjs"
 
-/** 一个主色在明暗两态下的完整取值。均为 **OKLCH 字面量**，与其余 token 同格式。 */
 export interface PrimaryTheme {
-  /** 浅色模式的 `--primary` */
   light: string
-  /** 暗色模式的 `--primary` */
   dark: string
-  /** 浅色模式的 `--primary-foreground` */
   fgLight: string
-  /** 暗色模式的 `--primary-foreground` */
   fgDark: string
 }
 
-const FG_ON_DARK_COLOR = lightColors["primary-foreground"] // 近白，压在深色主色上
-const FG_ON_LIGHT_COLOR = darkColors["primary-foreground"] // 近黑，压在亮色主色上
+const FG_ON_DARK_COLOR = lightColors["primary-foreground"]
+const FG_ON_LIGHT_COLOR = darkColors["primary-foreground"]
 
 const WHITE_CONTRAST_FLOOR = 3.5
 
@@ -26,12 +20,10 @@ function parseHex(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-/** sRGB 通道 → 线性光。gamma 解码，OKLab 与 WCAG 亮度都要先做这一步。 */
 const toLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
 
 const round = (x: number, n: number) => {
   const v = Number(x.toFixed(n))
-  // `-0` 会原样打进 CSS（`oklch(0.5 0 -0)`），虽然合法但读起来像出了错。
   return Object.is(v, -0) ? 0 : v
 }
 
@@ -52,7 +44,6 @@ export function hexToOklch(hex: string): string {
   return `oklch(${round(L, 3)} ${round(C, 3)} ${round(H, 1)})`
 }
 
-/** sRGB 相对亮度（WCAG 定义），用于选前景色。**与 token 格式无关**，算的是 sRGB。 */
 function relativeLuminance(hex: string): number {
   const rgb = parseHex(hex)
   if (!rgb) return 0
@@ -60,7 +51,6 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** 该主色上应该用近白还是近黑前景。 */
 function pickForeground(hex: string): string {
   const contrastWithWhite = 1.05 / (relativeLuminance(hex) + 0.05)
   return contrastWithWhite < WHITE_CONTRAST_FLOOR ? FG_ON_LIGHT_COLOR : FG_ON_DARK_COLOR
