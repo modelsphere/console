@@ -50,7 +50,7 @@ const { buildSemanticColors } = require('./build-semantic-colors.cjs')
 const cssVars = (tokens) =>
   Object.fromEntries(Object.entries(tokens).map(([k, v]) => [`--${k}`, v]))
 
-/** cockpit 用驼峰键，转 kebab 并加 `--cockpit-` 前缀（消费方写 `var(--cockpit-border)`）。 */
+/** Map camelCase cockpit keys to kebab-case --cockpit-* variables. */
 const cockpitVars = (tokens) =>
   Object.fromEntries(
     Object.entries(tokens).map(([k, v]) => [
@@ -213,8 +213,7 @@ const localPreset = {
           '--text-xl': 'calc(var(--font-size-base) * 1.25)',
           '--text-2xl': 'calc(var(--font-size-base) * 1.5)',
           '--text-3xl': 'calc(var(--font-size-base) * 1.875)',
-          // 行高同样要派生：字号变大而行高不动，大档下文字会挤成一坨。
-          // 用无单位倍数，这样它本身就是相对字号的。
+          // Use unitless line heights so line boxes scale with the configured font size.
           '--text-xs--line-height': 'calc(1 / 0.75)',
           '--text-sm--line-height': 'calc(1.25 / 0.875)',
           '--text-base--line-height': 'calc(1.5 / 1)',
@@ -240,11 +239,9 @@ const localPreset = {
           '--radius-lg': 'var(--radius)',
           '--radius-xl': 'calc(var(--radius) + 4px)',
           '--font-size-base': fontSizeBase,
-          // 真等宽的字栈也给一个变量：宿主 globals.css 与 Monaco 的 fontFamily option
-          // 读它，别再各写一遍 'JetBrains Mono, SF Mono, …'
+          // Share the monospace stack between host styles and the editor.
           '--font-code': fontFamily.code.join(', '),
-          // 块级代码的字号与行高：Monaco 的 fontSize / lineHeight option 与 CodeBlock 的 CSS
-          // 都读它，两块代码才是一套。不跟密度档缩放（代码是长时间盯着读的，字号是习惯不是版式）。
+          // Code font size and line height are shared with Monaco and independent of interface density.
           '--code-font-size': '13px',
           '--code-line-height': '20px',
           ...cssVars(lightColors),
@@ -256,9 +253,7 @@ const localPreset = {
           ...cockpitVars(darkCockpitColors),
           ...topologyVars(darkTopologyColors),
         },
-        // 彩色主题（宿主打 `data-primary-tone=colored`）下浅色正文换柔和阶，
-        // 值与理由见 colors.js 的 softText。`:not(.dark)`：暗色不动；子树里挂的
-        // `.dark`（深色侧栏）会在自己元素上重声明 foreground，本来就不受这条影响。
+        // Apply softer text only to the light root when the host has selected a colored primary theme.
         ':root[data-primary-tone=colored]:not(.dark)': cssVars(softText),
       })
 
@@ -267,8 +262,7 @@ const localPreset = {
         // 这里补 Inter 的消歧特性。放 base 层而不是改工具类：工具类只出 font-family，
         // 这条只加 font-feature-settings，两者不打架。
         '.font-mono': { 'font-feature-settings': '"ss02", "zero", "tnum"' },
-        // 真等宽关掉连字：日志里的 -> / != 连成一个字形会误导（看着像箭头，复制出来是两个字符）。
-        // Monaco 自己默认也不开连字，这里让 LogViewer / YAML 文本域与之一致。
+        // Disable ligatures in monospace text to keep operators such as -> and != distinct in logs.
         '.font-code': { 'font-feature-settings': '"liga" 0, "calt" 0' },
         '*': { 'border-color': 'var(--border)' },
         body: {

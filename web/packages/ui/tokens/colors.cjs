@@ -45,7 +45,7 @@
  * 文字上看不出，大面积背景才察觉；随迁移推进自动消失。
  */
 
-/** 官方 neutral 基调的灰阶（oklch L → HSL，chroma 全为 0 故 H/S 均为 0） */
+/** Neutral grayscale in OKLCH, with zero chroma. */
 const N = {
   100: 'oklch(1 0 0)', //     #FFFFFF
   98: 'oklch(0.985 0 0)', //  #FAFAFA · neutral-50
@@ -122,10 +122,7 @@ const lightColors = {
   'card-foreground': N[4],
   popover: N[100],
   'popover-foreground': N[4],
-  // tooltip：深色只读浮层，**不跟主色走**（AntD / EP 默认也是深底）。此前直接用 foreground
-  // （neutral-950 纯黑），蓝色主题下像一块黑主色；降到 neutral-700，身份不变、肉眼可辨地
-  // 不再是黑（neutral-800 试过，与纯黑差别看不出来，LF 2026-09-07）。暗色下对称：
-  // near-white 降到 neutral-300。
+  // Tooltip foreground and background remain independent of the primary color.
   tooltip: N[37],
   'tooltip-foreground': N[98],
   primary: BRAND.light,
@@ -149,7 +146,7 @@ const lightColors = {
   // 我们主色是蓝，焦点环跟着主色才对，故沿用品牌蓝。
   ring: BRAND.light,
 
-  // ── 状态色（我们独有，官方无）────────────────────────────────────────
+  // Semantic status colors
   success: 'oklch(0.704 0.123 182.5)', // #14B8A6
   'success-foreground': N[98],
   warning: 'oklch(0.769 0.165 70.1)', // #F59E0B
@@ -199,25 +196,22 @@ const lightColors = {
   'chart-3': 'oklch(0.769 0.165 70.1)', // #F59E0B amber-500
   'chart-4': 'oklch(0.606 0.219 292.7)', // #8B5CF6 violet-500
   'chart-5': 'oklch(0.715 0.126 215.1)', // #06B6D4 cyan-500
-  // chart-6..10 只给显式 `topN`（最多 10）的 Top-N 实体趋势图用。取 600 色阶、比前五深一档，
-  // 靠明度拉开与色相相近的前五（蓝–天蓝、青–天蓝）。10 色两两 OKLab 距离 ≥ 0.06 由 theme.test.ts 守住。
+  // Reserve chart-6 through chart-10 for explicit Top-N charts with up to ten categories.
   'chart-6': 'oklch(0.592 0.218 0.6)', // #DB2777 pink-600
   'chart-7': 'oklch(0.591 0.257 322.9)', // #C026D3 fuchsia-600
   'chart-8': 'oklch(0.646 0.194 41.1)', // #EA580C orange-600
   'chart-9': 'oklch(0.648 0.175 131.7)', // #65A30D lime-600
   'chart-10': 'oklch(0.588 0.139 242.0)', // #0284C7 sky-600
-  // Top-N 聚合的「其它」—— shadcn 没有这个概念（它不做聚合），是我们的扩展。
-  // 必须是中性色：它代表「剩下那些」，给任何一个色相都会被读成一个具体类别。
+  // Neutral color for aggregated categories in Top-N charts.
   'chart-others': N[63], // #A1A1A1
 
 
-  // ── chrome（浅色页上的深色顶栏/侧栏）——与明暗无关，两档同值 ──────────────
-  // 由 useShellTheme 在「浅色页 + 深色 chrome」时把 --sidebar 指到这里。
+  // Chrome colors for the dark header and sidebar on light pages. Both modes share these values.
   chrome: NAVY,
   'chrome-accent': NAVY_HOVER,
   'chrome-foreground': N[98],
 
-  // ── sidebar 浅色档：近白，与官方一致 ────────────────────────────────────
+  // Light sidebar surface
   sidebar: N[98],
   'sidebar-foreground': N[9],
   'sidebar-primary': BRAND.light,
@@ -227,28 +221,15 @@ const lightColors = {
   'sidebar-border': N[90],
   'sidebar-ring': BRAND.light,
 
-  // ── Surface scale（我们独有的层次语言，官方无）──────────────────────────
-  // 「灰底 + 白卡浮起」是 Edge Console 的核心视觉语言：
-  //   page（内容区底，最暗）< section < toolbar < card（浮起，最亮）
-  // 原值是 slate 系（H=210~220, S=33~50%），随本次基调统一去色 → 纯中性灰，
-  // 相对明度关系逐档保持不变（95.7 / 97.1 / 98.4 / 100）。
+  // Light surfaces progress from page to section to toolbar. Borders and text use separate tokens.
   'surface-page': 'oklch(0.967 0 0)',
   'surface-toolbar': 'oklch(0.988 0 0)',
   'surface-section': 'oklch(0.978 0 0)',
   'surface-dialog-header': 'oklch(0.991 0 0)',
   'surface-monitor': 'oklch(0.969 0 0)',
-  // 画布 —— **板外面那一圈底**。默认布局下没有"板"，它与 `surface-page` 同值，
-  // 视觉上看不出这是两个 token；极简布局把两者拉开：画布浅灰、内容区随板变白。
-  //
-  // 为什么必须分家：页面代码写的是 `bg-surface-page`（内容区底），而 AppShell 的
-  // 最外层也要一个底色。共用一个 token 时，极简下把它调白 → 板浮不起来；
-  // 调灰 → 板里又铺了一层灰。两个诉求在同一个变量上不可能同时满足。
+  // Outer canvas behind the shell board. Layouts without a board use the page background.
   'surface-canvas': 'oklch(0.967 0 0)',
-  // 外壳板 —— 「顶栏 + 内容区合成的那一块」。`card`（卡片）语义对不上：
-  // 卡片是内容里的一个块，外壳板是**装内容的那个容器**。
-  //
-  // 默认档下没有"外壳板"这个形态，取与 card 同值 —— 消费它的地方在默认布局里
-  // 退化成白，不会出错。极简布局（freeland#210）把它和 page 拉开，那时它才真的是一块板。
+  // Shell board behind the header and page content. Cards nested inside it still use the card token.
   'surface-shell': N[100],
   // 禁用面 —— **不属于上面那条明暗层次**（page < section < toolbar < card 讲的是
   // 「浮起多高」），它表达的是状态：这块不给动。所以方向相反 —— 比 `muted`(N96) 更深。
@@ -270,7 +251,7 @@ const lightColors = {
 const darkColors = {
   background: N[4],
   foreground: N[98],
-  // 卡片比页面底亮 = 浮起（官方 neutral 暗色本就如此，与我们原先的层次模型一致）
+  // Cards are lighter than the page in dark mode.
   card: N[9],
   'card-foreground': N[98],
   popover: N[9],
@@ -306,7 +287,7 @@ const darkColors = {
   'info-text': 'oklch(0.713 0.144 254.6)',
   'destructive-text': 'oklch(0.711 0.166 22.2)',
 
-  // 代码块 / 编辑器（对齐 VS Code Dark+，见上面 light 的注释）
+  // Code block and editor colors for dark mode.
   'code-bg': N[9],
   'code-fg': N[90],
   'code-line-number': 'oklch(0.62 0 0)',
@@ -337,8 +318,7 @@ const darkColors = {
   'chart-others': N[45], // #737373
 
 
-  // ── chrome（浅色页上的深色顶栏/侧栏）——与明暗无关，两档同值 ──────────────
-  // 由 useShellTheme 在「浅色页 + 深色 chrome」时把 --sidebar 指到这里。
+  // Chrome colors shared across light and dark modes.
   chrome: NAVY,
   'chrome-accent': NAVY_HOVER,
   'chrome-foreground': N[98],
@@ -355,8 +335,7 @@ const darkColors = {
   'sidebar-border': N[15],
   'sidebar-ring': BRAND.dark,
 
-  // 镜像浅色的相对层次：page < section < toolbar < card
-  // 浅色 95.7 < 97.1 < 98.4 < 100  ／  暗色 6 < 9 < 11 < 13(card=9.1)
+  // Mirror the light surface hierarchy in dark mode: page, section, then toolbar.
   'surface-page': 'oklch(0.17 0 0)',
   'surface-toolbar': 'oklch(0.227 0 0)',
   'surface-section': 'oklch(0.204 0 0)',
@@ -390,5 +369,5 @@ const softText = {
   'muted-foreground': 'oklch(0.54 0 0)', // #6F6F6F
 }
 
-// `N` 也导出 —— `palettes.js` 要按同一张灰阶表取值，两处各写一遍迟早对不上。
+// Export the neutral scale so palettes can use the same steps.
 module.exports = { lightColors, darkColors, softText, N }

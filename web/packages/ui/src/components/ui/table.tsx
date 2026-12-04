@@ -3,7 +3,7 @@ import * as React from "react"
 import { cn } from "../../utils"
 
 /**
- * 本仓适配：把**滚动容器**暴露出去（`containerRef` / `containerClassName`）。
+ * Forward containerRef and containerClassName to the horizontal scroll container.
  *
  * 生成版把 `<table>` 包在一个 `overflow-x-auto` 的 div 里，但不给外部任何句柄 ——
  * 于是消费方无法监听横向滚动，也无法给滚动条设样式。而横向滚动的可发现性

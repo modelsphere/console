@@ -1,17 +1,12 @@
 "use client"
 /**
- * 页头（PageBanner）—— 页面顶部的「这是什么」：图标 + 标题 + 描述 + 操作区。
+ * Optional icon, title, description and actions at the top of a page.
  *
- * - `flush`：贴边 —— 上左右无间距，只有下边框。
- * - `card`：浮起 —— 四边留白 + 边框 + 圆角。圆角用 `rounded-lg`（= `--radius`），
- *   **自动跟偏好设置的圆角**，组件不写死数值。
+ * Flush uses only a bottom border. Card adds a border, padding and the configured corner radius.
  * - Plain is the default. Auto follows the host banner style.
- *   **与布局完全解耦**，任何布局下都可切换。纯 CSS 响应
- *   `<html data-page-banner-style>`（偏好契约 `applyDomContract` 写入），
- *   不读 store、SSR 不闪。
+ * Auto reads data-page-banner-style from the host through CSS, including during server rendering.
  *
- * ── 全局开关 ────────────────────────────────────────────────────────────
- * 偏好设置「启用页头」关掉时，console 往 `<html>` 写 `data-page-banner="off"`，
+ * The host hides the page header with data-page-banner="off".
  * Plain banners keep actions available when the page header is hidden.
  *
  * When collapsible is enabled, hover or focus reveals the description toggle.
@@ -45,7 +40,7 @@ export function usePageMenuTitle(): string | undefined {
 }
 
 export interface PageBannerProps {
-  /** 有描述时是否显示「收起描述」按钮 */
+  /** Show the description toggle when a description is present. */
   collapsible?: boolean
   /** Fallback when the host does not supply a navigation title. */
   title: React.ReactNode
@@ -54,13 +49,13 @@ export interface PageBannerProps {
   parentTitle?: React.ReactNode
   /** When enabled, the navigation title takes precedence over title. */
   inheritNavigation?: boolean
-  /** 描述：这个页面管什么、能干什么。给第一次来的人看，可被折叠按钮收起 */
+  /** Optional description that can be collapsed independently of the title. */
   description?: React.ReactNode
-  /** 标题左侧图标（尺寸由调用方给，常用 size-5） */
+  /** Icon to the left of the title. The caller sets its size. */
   icon?: React.ReactNode
-  /** 传入即显示返回箭头 */
+  /** Providing a callback displays the back button. */
   onBack?: () => void
-  /** 右侧操作区 */
+  /** Actions shown on the right. */
   actions?: React.ReactNode
   variant?: PageBannerVariant
   className?: string
@@ -75,18 +70,14 @@ export interface PageBannerProps {
  *
  * auto：跟偏好设置的「页头风格」走（`<html data-page-banner-style>`，与布局无关）。
  */
-/*
- * ⚠️ 类名必须以**完整字符串**写死，不能用模板串拼前缀 —— Tailwind 是静态文本扫描，
- * `${CLS}bg-surface-page` 这种拼出来的类它看不见，整组样式静默不生成
- * （2026-09-02 实测踩过：浮起形态整个失效，页面上毫无报错）。
- */
-/** 外层衬底：浮起时灰底 + 四边留白（下方不留 —— 与内容区灰底相接，间距由内容区自己的 p-4 出） */
+/* Tailwind scans complete class names. Keep each variant a literal so its CSS is generated. */
+/** The raised wrapper leaves bottom spacing to the content area. */
 const WRAP_CARD = "bg-surface-page px-4 pt-4"
 const WRAP_AUTO =
   "[[data-page-banner-style=classic]_&]:bg-surface-page " +
   "[[data-page-banner-style=classic]_&]:px-4 " +
   "[[data-page-banner-style=classic]_&]:pt-4"
-/** 内层卡片：贴边 = 下边框；浮起 = 四边框 + 圆角（rounded-lg 绑 --radius，跟偏好圆角） */
+/** Flush uses a bottom border. Raised cards use a full border and the configured radius. */
 const INNER_FLUSH = "border-b border-border"
 const INNER_CARD = "rounded-lg border border-border"
 /**
@@ -166,7 +157,7 @@ export function PageBanner({
             <ChevronLeft className="size-4" />
           </Button>
         )}
-        {/* 偏好「图标」关掉 = 全站收起（console 写 data-page-banner-icon="off"，默认就是 off） */}
+        {/* Hide the icon when the host disables page banner icons. */}
         {icon && (
           <span className={cn("shrink-0 self-center text-foreground [[data-page-banner-icon=off]_&]:hidden", keepActions && "[[data-page-banner=off]_&]:hidden")}>
             {icon}
@@ -182,7 +173,7 @@ export function PageBanner({
             {titleSuffix && <span data-slot="page-banner-title-suffix" className="text-sm font-normal text-muted-foreground">{titleSuffix}</span>}
           </h1>
           {showDescription && (
-            /* 偏好「显示说明」关掉 = 全站收起（console 写 data-page-banner-desc="off"） */
+            /* The host can hide descriptions across all pages. */
             <p data-slot="page-banner-description" className={cn("text-muted-foreground [[data-page-banner-desc=off]_&]:hidden", plain ? "mt-2 text-xs leading-normal" : "mt-2 text-interface leading-relaxed")}>
               {description}
             </p>
@@ -203,7 +194,7 @@ export function PageBanner({
           className={cn(
             "absolute top-0 right-0 size-7 text-muted-foreground/60 hover:text-foreground",
             "opacity-0 transition-opacity group-hover/page-banner:opacity-100 group-focus-within/page-banner:opacity-100",
-            // 全局说明关掉时按钮也藏：说明都没了，展开/收起无意义
+            // Hide the toggle when descriptions are disabled globally.
             "[[data-page-banner-desc=off]_&]:hidden",
             keepActions && "[[data-page-banner=off]_&]:hidden",
             // hover 底色的圆角：右上贴合浮起卡片的圆角，左下切出弧度，其余直角

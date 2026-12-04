@@ -9,14 +9,29 @@
     {
       "source": "tokens/colors.js",
       "target": "tokens/colors.cjs",
-      "sha256": "ae3f1d614f011aa290a7f955978a9fb7ed6c7a7485c5359994c380155af5904b",
+      "sha256": "ecc4735c8eb66d9873d7637e6ccf0a30c43151e2d18ff4a8986c23849b02a812",
       "commentSourceSha256": "af9a8a49165eba920677fbd8ac8e1253373a1ad1b272aba057d5a312df13fe75",
       "commentEdits": {
+        "48": "/** Neutral grayscale in OKLCH, with zero chroma. */",
+        "154": "  // Semantic status colors",
+        "224": "  // Light sidebar surface",
+        "277": "  // Cards are lighter than the page in dark mode.",
         "308": "",
+        "314": "  // Code block and editor colors for dark mode.",
         "317": "  'code-line-number': 'oklch(0.62 0 0)',",
         "395": "",
+        "399": "// Export the neutral scale so palettes can use the same steps.",
         "137-138": "",
-        "161-163": "  // Use the text variants for labels on tinted status backgrounds."
+        "161-163": "  // Use the text variants for labels on tinted status backgrounds.",
+        "363-364": "  // Mirror the light surface hierarchy in dark mode: page, section, then toolbar.",
+        "345-346": "  // Chrome colors shared across light and dark modes.",
+        "251-255": "  // Shell board behind the header and page content. Cards nested inside it still use the card token.",
+        "244-249": "  // Outer canvas behind the shell board. Layouts without a board use the page background.",
+        "234-238": "  // Light surfaces progress from page to section to toolbar. Borders and text use separate tokens.",
+        "218-219": "  // Chrome colors for the dark header and sidebar on light pages. Both modes share these values.",
+        "213-214": "  // Neutral color for aggregated categories in Top-N charts.",
+        "206-207": "  // Reserve chart-6 through chart-10 for explicit Top-N charts with up to ten categories.",
+        "125-128": "  // Tooltip foreground and background remain independent of the primary color."
       }
     },
     {
@@ -55,13 +70,19 @@
           "require('./design-tokens.cjs')"
         ]
       ],
-      "sha256": "6974d6bf05a350d9b37d4f07dc7ffcd1778700c911a369b5b9d84ac5546ab77d",
+      "sha256": "0134891acfd940372896307679572c820443125bd2022fb1e5df7fce71f3fc9e",
       "commentSourceSha256": "2076757b2dbefec16f942a2d2f8c5efcaea19c823b49c9f68a3463c05e508582",
       "commentEdits": {
+        "53": "/** Map camelCase cockpit keys to kebab-case --cockpit-* variables. */",
         "146": "",
         "154": "",
         "173": "            // Preserve the hit area while the button scales down.",
-        "163-164": ""
+        "163-164": "",
+        "274-275": "        // Disable ligatures in monospace text to keep operators such as -> and != distinct in logs.",
+        "263-265": "        // Apply softer text only to the light root when the host has selected a colored primary theme.",
+        "250-251": "          // Code font size and line height are shared with Monaco and independent of interface density.",
+        "247-248": "          // Share the monospace stack between host styles and the editor.",
+        "220-221": "          // Use unitless line heights so line boxes scale with the configured font size."
       }
     },
     {
@@ -85,12 +106,13 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "e9e7715daeda39766890ba2ecc630a8d29d74a9021cdc721c39e34115914ae0c",
+      "sha256": "00be1a2628c1be855fa2faf06bd6865036c878988dbf5a7722477555d5c00b98",
       "commentSourceSha256": "d4de8880f64e119198d8f9d0667ceb7b7c10cb3b53c9b9f54e0d942a3b0b1b26",
       "commentEdits": {
         "47": "",
         "97": "  // Touch handlers set the pressed state; Base UI handles the click.",
-        "34-37": ""
+        "34-37": "",
+        "104-105": "      // Expose the variant so theme styles can target outline and secondary buttons."
       }
     },
     {
@@ -102,10 +124,11 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "747964865cb8d6bc48209a67815b1e97137861ba249c73b7b6956b6e6446c55b",
+      "sha256": "9d96bdfd9c58c9158504e3115eb063f6b3c22e0ea1e8d283c8f5dea06704d2a0",
       "commentSourceSha256": "708c334700037b43f3a66572744ef82aab761190d19dff5684f13019159ceddf",
       "commentEdits": {
         "7": "//    Semantic badge text uses the matching foreground token on a tinted background.",
+        "38": "        // Use the same tinted background and semantic foreground as the destructive variant.",
         "15-17": ""
       }
     },
@@ -119,7 +142,7 @@
         ],
         [
           "export interface PageBannerProps {",
-          "export interface PageBannerProps {\n  /** 有描述时是否显示「收起描述」按钮 */\n  collapsible?: boolean"
+          "export interface PageBannerProps {\n  /** Show the description toggle when a description is present. */\n  collapsible?: boolean"
         ],
         [
           "  inheritNavigation = true,",
@@ -130,9 +153,10 @@
           "{collapsible && !!description && ("
         ]
       ],
-      "sha256": "eb4accd33548e11a17f503ab95b4ebb842081bf33a45577c33c2879a6e179767",
+      "sha256": "b88c012418d7cf4fd18ef5f72b1fd68989023bfac655f4016a0341bda3a5ec74",
       "commentSourceSha256": "ae051f365d185ee6be0338ce477d3c3f8262f1dba1c148e41db6105f4ed3fbf7",
       "commentEdits": {
+        "3": " * Optional icon, title, description and actions at the top of a page.",
         "5": "",
         "17": " * Plain banners keep actions available when the page header is hidden.",
         "40": "",
@@ -140,10 +164,23 @@
         "54": "  /** Appended to the resolved title. */",
         "56": "",
         "58": "  /** When enabled, the navigation title takes precedence over title. */",
+        "60": "  /** Optional description that can be collapsed independently of the title. */",
+        "62": "  /** Icon to the left of the title. The caller sets its size. */",
+        "64": "  /** Providing a callback displays the back button. */",
+        "66": "  /** Actions shown on the right. */",
         "68": "",
+        "87": "/** The raised wrapper leaves bottom spacing to the content area. */",
+        "93": "/** Flush uses a bottom border. Raised cards use a full border and the configured radius. */",
         "142": "",
+        "173": "        {/* Hide the icon when the host disables page banner icons. */}",
+        "189": "            /* The host can hide descriptions across all pages. */",
+        "210": "            // Hide the toggle when descriptions are disabled globally.",
         "9-10": " * - Plain is the default. Auto follows the host banner style.",
-        "19-20": " * When collapsible is enabled, hover or focus reveals the description toggle."
+        "19-20": " * When collapsible is enabled, hover or focus reveals the description toggle.",
+        "82-86": "/* Tailwind scans complete class names. Keep each variant a literal so its CSS is generated. */",
+        "15-16": " * The host hides the page header with data-page-banner=\"off\".",
+        "11-13": " * Auto reads data-page-banner-style from the host through CSS, including during server rendering.",
+        "6-8": " * Flush uses only a bottom border. Card adds a border, padding and the configured corner radius."
       }
     },
     {
@@ -155,9 +192,10 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "ed418f8e0d08961d554839bc3c0d08252e5ce077589df3ab778025d91e0a3c5d",
+      "sha256": "f2598bf1d967c2b7c4d85231a73ff40067541c86a34ecf21ab2aec256b44e2fd",
       "commentSourceSha256": "fa82b4e3f29e6ec19aeda9840257e67ec3c3985cc41b43ed39c701fea0e97eda",
       "commentEdits": {
+        "6": " * Forward containerRef and containerClassName to the horizontal scroll container.",
         "17-20": "",
         "96-97": "",
         "111-112": "        // Keep header labels at regular weight even inside a bold header cell."
@@ -253,20 +291,31 @@
           ""
         ]
       ],
-      "sha256": "264bd6a9357748af8a32a4424f0382dd6a268ffec38c76a164144c677e606926",
+      "sha256": "917dbd138875e2c1daf9cf582e4890f608a09ec487f7789fb307cb4fff10afc1",
       "commentSourceSha256": "a4cfbb075fa56d2db61ec8f85d5333a78abf9d567c62818b4dd01174ce45c1ca",
       "commentEdits": {
+        "3": "// Filter chip for resource lists. Selected values appear beside the filter title.",
         "11": "//   FilterSelect shows all items when a clearable filter has no selection.",
         "22": "// The trigger grows to fit the selected values.",
         "39": "// Forward popup props and the ref to the trigger; keep clear buttons outside it.",
+        "51": "  /** Filter dimension displayed on the chip and used in the search placeholder. */",
         "54": "  /** The option label still supplies search text and the accessible name. */",
         "56": "",
+        "58": "  /** Single-selection value. Use values for multiple selections. */",
+        "61": "  /** Enable multiple selections. */",
         "86": "  /** Clearable filters show “All” when empty. Defaults to true. */",
         "88": "",
         "90": "",
         "93": "  /** Return matching options and retain selected options so their labels remain available. */",
+        "153": "      // Select All defaults on for multiple selection. Single-select ignores it.",
         "197": "",
-        "247": ""
+        "209": "              {/* Show up to maxDisplay values. Each visible value can be removed independently in multi-select mode. */}",
+        "247": "",
+        "163-164": "      // Size the popup to its options independently of the trigger chip.",
+        "149-150": "      // FilterSelect disables search by default, overriding the combobox default.",
+        "79-80": "  /**\n   * Show Select All for multiple selections (enabled by default). Single-select ignores this option.",
+        "72-73": "  /**\n   * Show a search field inside the popup. Defaults to false.",
+        "65-66": "  /**\n   * Maximum number of selected values shown individually. Defaults to one; additional values appear as +N."
       }
     },
     {
@@ -296,11 +345,34 @@
           "\"../i18n/index\""
         ]
       ],
-      "sha256": "6b3c6672b9e207512eb9547f94c63ef5aaccf5f05ef7a701b2774675ea55bc11",
+      "sha256": "46fe1f39acfdf35fef18c7f8c9f44179d2798039f5c0d170ae4bac531420346b",
       "commentSourceSha256": "aa3f001dada2a47ae7e3a9a3ceecdc1c8d1996fc12564878d09a8075ce55ac3b",
       "commentEdits": {
+        "56": "/** A display name or a name paired with a separate confirmation ID. */",
+        "64": "  /** Controlled checkbox value. */",
+        "66": "  /** Initial value for an uncontrolled checkbox. Use either this or checked. */",
+        "81": "  /** Defaults to destructive for recognized destructive actions, otherwise default. */",
+        "83": "  /** Items affected by the action. Pass a one-element list for a single item. Omit to hide the list. */",
+        "85": "  /** Override the heading derived from the action verb. */",
+        "92": "  /** Optional checkbox, for example to include related resources. */",
+        "94": "  /** Error to display after onConfirm rejects. Set by the caller. */",
+        "97": "  /** Defaults to a localized confirmation label including the action when supplied. */",
+        "99": "  /** Defaults to the localized Cancel label. */",
+        "101": "  /** Defaults to a localized progress label for the action or a generic processing label. */",
+        "103": "  /** Resolving closes the dialog. Rejecting keeps it open. */",
+        "108": "/** These action verbs default to the destructive tone. */",
+        "109": "// These Chinese verbs are identifiers. Callers supplying a translated action should set tone explicitly.",
+        "155": "  // Reset the confirmation text and uncontrolled checkbox each time the dialog opens.",
         "164": "  // Confirmation is case-sensitive and includes leading and trailing whitespace.",
-        "248": ""
+        "183": "      // Keep the dialog open on failure so the caller can display the error.",
+        "248": "",
+        "202-203": "      {/* Override both width selectors because the base width is scoped to the size variant. */}",
+        "112-115": "/** Resolve the exact text to type. An empty token disables typed confirmation. */",
+        "87-90": "  /**\n   * Use true for the default token, a string for an exact token, or false to disable typing. Destructive\n   * actions with items default to the item ID (or name) for one item and \"delete\" for a batch.\n   */",
+        "76-79": "  /** Action verb used to derive localized labels, the default tone and the confirmation requirement. */",
+        "25-28": "// The dialog closes when onConfirm resolves. Reject or rethrow on failure and pass the error via the\n// error prop so it stays visible.",
+        "18-23": "// For a single item pass { name, id } to display its name and verify its ID. Multiple items use the\n// batch token unless confirm supplies another string. If the displayed name already matches the token,\n// the copy control appears on the item itself.",
+        "12-16": "// The action verb supplies default labels and tone. Recognized destructive verbs also enable typed\n// confirmation when items are present. Override individual props as needed, or omit action for a simple\n// confirmation."
       }
     }
   ]

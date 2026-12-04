@@ -96,8 +96,7 @@ function Button({
       data-slot="button"
       data-press-active={pointerPressed && !disabled ? "" : undefined}
       disabled={disabled}
-      // 本地改动 2：暴露 data-variant。彩色主题下 outline / secondary 的悬停态要染主色，
-      // 那条规则在宿主 globals.css（按 `data-primary-tone` 判定），只能靠属性选中变体。
+      // Expose the variant so theme styles can target outline and secondary buttons.
       data-variant={variant ?? "default"}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}

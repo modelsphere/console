@@ -49,16 +49,7 @@ import { XIcon } from "lucide-react"
 import { useUiT } from "../../i18n/index"
 
 /**
- * 抽屉。
- *
- * ⚠️ **默认（`dismissible` 不传）：关闭路径只有两条 —— 右上角的 X、footer 的「取消」。**
- * 点遮罩、按 Esc 都不关。这一档给**新建 / 创建 / 编辑 / 修改类**抽屉：里面装的是填到
- * 一半的表单，误点空白、随手按 Esc 就整份丢掉，没有确认、没有撤销 —— 代价与「点了取消」
- * 一样，但用户并没有表达要放弃。所以表单类传 `dirty`：**没改过四个出口都直接关**
- * （没改就不该拦，拦了是给用户添堵），改过了四个出口都先问一句。
- *
- * **`dismissible`：其它类抽屉**（只读查看、对比、日志、选择器这类，关掉不丢任何东西）
- * 显式传它，Esc 与点遮罩都放开（LF 2026-09-07 定；见 `design/PATTERNS.md` 4.8）。
+ * A form sheet accepts dirty. With no edits it closes immediately; otherwise Escape, outside presses, the close button and footer cancellation go through discard confirmation. Pass dismissible for read-only sheets such as logs or comparisons.
  *
  * **两者必须二选一，没有默认。** 曾经「什么都不传」= 拦掉 Esc / 点遮罩并提示，那是
  * 迁移期给存量抽屉留的档（freeland#311 / #327，2026-09-11 全部迁完后删）。留着的代价是
@@ -69,35 +60,26 @@ import { useUiT } from "../../i18n/index"
  * 里无条件 cancel），等于坏的；现在统一走 `dismissible`，那个 prop 显式传 false 时视同 dismissible。
  */
 /* ------------------------------------------------------------------ */
-/* 关闭守卫                                                             */
+/* Close guard */
 /* ------------------------------------------------------------------ */
 
 /**
- * 四个出口一个闸门。
- *
- * Esc / 点遮罩 / 焦点移出走 Base UI 的 `onOpenChange`，右上角 X 也走它；**但 footer 的
- * 「取消」是页面自己的按钮**，它直接调页面的 setState，根本不经过 Base UI。不把它接到
- * 同一个闸门上，就会出现「Esc 问一句、取消直接关」两套语义 —— 那比不做守卫更糟。
- *
- * 所以 `Sheet` 往下给一个 `requestClose()`，页面的取消按钮改调它。
+ * Route Escape, outside presses, the close button and footer cancellation through the same guard. Footer
+ * controls call requestClose because they do not dispatch a primitive close event.
  */
 interface SheetCloseGate {
   requestClose: () => void
-  /** 当前是否有未保存的改动。给调用方做别的判断用（很少需要） */
+  /** Whether the sheet contains unsaved changes. */
   dirty: boolean
 }
 
 const SheetGateContext = React.createContext<SheetCloseGate | null>(null)
 
-/**
- * 拿这个抽屉的关闭闸门。**footer 的「取消」一律调 `requestClose()`**，
- * 不要直接 `onOpenChange(false)` —— 那样会绕过脏检查。
- */
+/** Footer cancel controls must call requestClose so unsaved changes are checked. */
 export function useSheetClose(): SheetCloseGate {
   const ctx = React.useContext(SheetGateContext)
   if (!ctx) {
-    // 不抛错（免得一处误用炸掉整页），但**必须喊出来** —— 静默退化成一个
-    // 「点了没反应」的取消按钮，是最难查的那种失败：看不出错，只是关不掉。
+    // Warn in development and return a no-op guard when the hook is used outside a sheet.
     if (process.env.NODE_ENV !== "production") {
       console.warn(
         "[Sheet] useSheetClose / SheetCancelButton 用在了 <Sheet> 外面，拿不到关闭闸门 —— " +
@@ -110,31 +92,19 @@ export function useSheetClose(): SheetCloseGate {
 }
 
 /**
- * 抽屉**必须显式表态**是哪一类（PATTERNS 4.8）—— 二选一，类型上互斥：
- *
- * | 传什么 | 哪一类 | 行为 |
- * |---|---|---|
- * | `dirty`（`useDirty` 算） | 表单类 | `false` 四个出口直接关；`true` 先问「有修改，确认关闭吗」 |
- * | `dismissible` | 其它类（只读查看 / 对比 / 日志 / 选择器 / 确认） | 四个出口直接关 |
- *
- * 什么都不传在 console 侧是编译错误；插件仓 CI 不跑 tsc，由 verify-page 的
- * `sheet-missing-guard` 规则拦。运行时再补一句 dev 警告兜底。
- *
+ * Forms must provide dirty; other sheets must set dismissible. Clean forms close immediately, while dirty
+ * forms ask before discarding changes. The two options are mutually exclusive.
  */
 type SheetGuardProps =
   | {
-      /** 表单有没有被改过（`useDirty` 算）。`false` 直接关，`true` 先问一句。 */
+      /** Whether the form has changed. Request confirmation before closing a dirty form. */
       dirty: boolean
       dismissible?: never
-      /**
-       * 用户选了「放弃修改并关闭」之后。**在这里把表单重置回打开时的样子**
-       * （`useDirty` 的基线就是那份）—— 组件够不着页面的 state，
-       * 不重置的话下次打开还带着上次放弃掉的输入。
-       */
+      /** Reset the form to its opening state after the user confirms discard. The caller owns that state. */
       onDiscard?: () => void
     }
   | {
-      /** 非表单类抽屉：Esc 与点遮罩可关，关掉不丢任何东西。 */
+      /** For non-form sheets that can close on Escape or an outside press without losing data. */
       dismissible: true
       dirty?: never
       onDiscard?: never
@@ -151,25 +121,20 @@ function Sheet({
   const t = useUiT()
   const canDismiss = !!dismissible || disablePointerDismissal === false
   const guarded = dirty !== undefined
-  // 什么都没传：类型拦不住的地方（插件仓无 tsc）在 dev 里喊一声。行为上仍走旧分支 ——
-  // 默认成「随手关」会静默丢数据，默认成「必问」会每次关都弹窗，两个都比喊一声糟。
+  // Warn in development when an untyped caller omits both guard options.
   React.useEffect(() => {
     if (process.env.NODE_ENV === "production") return
     if (guarded || dismissible) return
     console.warn("[Sheet] 抽屉没表态是哪一类：表单类传 dirty、其它类传 dismissible（PATTERNS 4.8）。现在按旧行为走（Esc / 遮罩被拦）。")
   }, [guarded, dismissible])
   const [confirming, setConfirming] = React.useState(false)
-  // onOpenChange 走 ref：确认框的回调里要用它，但它不该让 requestClose 每次渲染都换身份
+  // Keep requestClose stable while using the latest onOpenChange callback.
   const onOpenChangeRef = React.useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
 
   /**
-   * 被确认框拦下的那次关闭的 `details`。确认之后**原样重放**给调用方 ——
-   * 它是由 Esc / 点遮罩 / X 触发的真事件，伪造一个形状相近的对象会在调用方
-   * 读 `details` 的其它字段时露馅（早先那版就是这么写的）。
-   *
-   * footer 的「取消」没有事件源，这里是 `null`，调用方拿到 `undefined`；
-   * 那些只看第一个参数的调用方（绝大多数）不受影响。
+   * Replay the original close-event details after confirmation. Footer cancellation has no primitive event,
+   * so its details are undefined.
    */
   const pendingDetails = React.useRef<unknown>(null)
 
@@ -193,27 +158,20 @@ function Sheet({
     () => ({ requestClose, dirty: !!dirty }),
     [requestClose, dirty],
   )
-  // 提示渲染在 Root 旁边而不是当 children 塞进去：Base UI 的 children 允许是 render 函数，
-  // 拼接后类型对不上；而提示本来就是挂在 body 上的 portal，和 Root 不需要父子关系。
+  // Mount the portaled confirmation beside Root so its children prop can still be a render function.
   return (
     <SheetGateContext.Provider value={gate}>
     <SheetPrimitive.Root
       data-slot="sheet"
       {...props}
-      /*
-        挡点击外部。Base UI 的 prop 名是反的（disable*），默认 false = 允许关闭。
-
-        **守卫模式下必须放开**：拦在这里的话，点遮罩的事件根本到不了下面的
-        `onOpenChange`，闸门收不到、既不关也不弹确认框 —— 表现就是「点空白没反应」
-        （LF 2026-09-10 截图抓到）。放开之后由闸门统一决定关还是问。
-      */
+      /* Let outside presses reach the close guard. Disabling pointer dismissal at the primitive would bypass it. */
       disablePointerDismissal={guarded ? false : !canDismiss}
       onOpenChange={(open, details) => {
-        // ── 新逻辑（传了 dirty）──────────────────────────────────────────
+        // Form close guard
         if (guarded && !open) {
-          // 确认框开着时按 Esc：只关确认框，不能穿透关掉抽屉，也别再弹一次
+          // Escape dismisses an open confirmation without also closing the sheet.
           if (confirming) { details.cancel(); return }
-          // 焦点移出是无意的（切个窗口、点了浮层），不算「试图关闭」，一律不响应
+          // Ignore focus leaving the sheet; it is not an explicit close request.
           if (details.reason === "focus-out") { details.cancel(); return }
           if (dirty) { details.cancel(); pendingDetails.current = details; setConfirming(true); return }
           onOpenChange?.(open, details)
@@ -235,7 +193,7 @@ function Sheet({
         description={t("sheet.discard.description")}
         cancelLabel={t("sheet.discard.keepEditing")}
         confirmLabel={t("sheet.discard.confirm")}
-        // 丢的是用户敲进去的东西 —— 破坏性动作（PATTERNS 4.8 第 3 条）
+        // Use a destructive confirmation when discarding edits.
         tone="destructive"
         onCancel={() => setConfirming(false)}
         onConfirm={() => { onDiscard?.(); close() }}
@@ -254,12 +212,8 @@ function SheetClose({ ...props }: SheetPrimitive.Close.Props) {
 }
 
 /**
- * footer 的「取消」。**表单类抽屉一律用它，不要自己写 `onClick={() => onOpenChange(false)}`** ——
- * 那样会绕过脏检查，出现「Esc 问一句、取消直接关」两套语义。
- *
- * 为什么是一个组件而不是让页面调 `useSheetClose()`：闸门的 context 由 `Sheet` 提供，
- * 而页面的 hooks 跑在渲染出 `<Sheet>` 的那个组件体里 —— 在那儿调 `useSheetClose()`
- * 拿不到 context（provider 还没渲染）。做成组件，取用点自然落在 `Sheet` 里面。
+ * Footer cancel button for guarded sheets. Uses requestClose so it follows the same discard policy as the
+ * header close button.
  */
 function SheetCancelButton({
   children,
@@ -293,13 +247,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 }
 
 /**
- * 宽度档位。
- *
- * ── 判据：内容形状 ────────────────────────────────────────────────────────
- * `sm` 给一个字段或一个决定；`md` 给一栏内容，也是默认档；`2xl` 给左右对照、
- * 可编辑 YAML、6 列以上表格等按列计算宽度的内容；`full` 只给三栏流水线。
- * 表单与详情都按这个判据选档，不因「可编辑 / 只读」或「表单 / 详情」直接升档。
- * 详情先按 PATTERNS 4.2 选择详情页或抽屉；选中抽屉后才使用这里的宽度档位。
+ * Width presets depend on content. Use sm for a single decision, md for a form, 2xl for comparisons or wide content, and full for a three-panel workflow. Choose a route when the detail view needs its own URL.
  *
  * ── 官方的默认 384px 已从基类摘走 ────────────────────────────────────────
  * 它现在只长在 `auto` 档上（见文件头第 5 条）。留在基类上时它会压过所有档位，
@@ -307,10 +255,10 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
  * 全档带 `max-w-full` 兜底，窄窗口不横向溢出。
  */
 const SHEET_SIZE = {
-  /** 480px · **一个字段、一个决定**：扩缩容、改一个值、确认 */
+  /** 480px for a single setting or decision. */
   sm: "w-[480px] max-w-full",
   /**
-   * 600px · **一栏内容**。**默认档，也是绝大多数表单的唯一档**。
+   * Single panel, 600px. The default for most forms.
    *
    * 单列、两列都在这一档 —— 列数是**内容的排布**，不是抽屉的形态，不该靠换宽度来实现。
    * 两列时每列约 268px（600 − 左右内边距 40 − 列间距 24，再对半），
@@ -332,7 +280,7 @@ const SHEET_SIZE = {
    */
   lg: "w-1/2 min-w-[min(720px,100vw)] max-w-[min(1000px,100vw)]",
   /**
-   * 75%，min 900 · **两栏**：左右对照（版本对比、表单 + 代码并排）。
+   * Side-by-side panels: 75% of the viewport with a 900px minimum capped at the viewport width.
    *
    * 一栏但嵌了**按列算宽度的内容**（可编辑 YAML、6+ 列表格）也走这一档 ——
    * 代码是按列算的，与栏数、与可不可编辑都无关。
@@ -346,7 +294,7 @@ const SHEET_SIZE = {
    */
   "2xl": "w-3/4 min-w-[min(900px,100vw)] max-w-full",
   /**
-   * 视口宽 − 侧边栏 · **三栏流水线**：选 → 看 → 配。
+   * Three-panel workflow: viewport width minus the sidebar.
    *
    * 只留侧栏可见是有意的：抽屉相对独立页的价值就是「没离开这个地方」，
    * 侧栏还在，用户知道自己仍在哪个模块里，关掉就回列表。全遮住就该用独立页了。
@@ -359,16 +307,15 @@ const SHEET_SIZE = {
    */
   full: "w-[calc(100vw-var(--sidebar-width,16rem))] max-w-full",
   /**
-   * 官方原样（≥640px 视口下 384px）。确实要自定义宽度时走这个，别去 className 里写死。
-   *
-   * `w-3/4` 与 `sm:max-w-sm` 本来长在基类上，**已一并挪到这里** —— 见文件头第 5 条。
+   * Use auto for custom widths. Its default is three quarters of the viewport, capped at 384px from the
+   * small breakpoint.
    */
   auto: "w-3/4 sm:max-w-sm",
 } as const
 
 export type SheetSize = keyof typeof SHEET_SIZE
 
-/** 写死宽度的检测：`w-` / `min-w-` / `max-w-` 开头，含 sm: 之类的变体前缀 */
+/** Match explicit width, min-width and max-width utilities, including responsive variants. */
 const WIDTH_UTIL = /(^|\s)([a-z-]+:)*(min-|max-)?w-/
 
 function SheetContent({
@@ -381,31 +328,10 @@ function SheetContent({
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   /**
-   * 宽度档位。**默认 `md`**，不是官方的 384px。
-   *
-   * 判据是**有几个并排的功能分区（栏）** —— 栏数在开发时是立刻知道的事实，
-   * 内容宽度要估。绝大多数抽屉是一栏或三栏。
-   *
-   * | 形态 | 档 | 宽度 | 什么时候 |
-   * |---|---|---|---|
-   * | 一栏 | `sm` | 480 | 一个字段、一个决定 |
-   * | | `md` | 600 | **一栏内容**；表单单列、两列都在这一档 |
-   * | | ~~`lg`~~ | — | 🧊 已退役，两列改在 `md` 里排 |
-   * | 两栏 | `2xl` | 75%，min 900 | 左右对照：版本对比、表单 + 代码并排 |
-   * | 三栏 | `full` | 视口 − 侧栏 | 流水线：选 → 看 → 配 |
-   * | — | `auto` | 384（官方原样） | 确实要自定义 |
-   *
-   * **例外**：一栏里嵌了按列算宽度的内容（可编辑 YAML、6+ 列表格）直接升 `2xl`，
-   * 与栏数无关 —— 一栏的宽度跨度本来就大（480→1000），单靠栏数定不住。
-   *
-   * **详情用抽屉还是详情页**（2026-09-12 起两种都允许，PATTERNS 4.2）：
-   * 要 URL（分享 / 刷新 / 回退）就必须是详情页 —— 抽屉没有 URL，这件事补不上；
-   * 内容装得下、看完往往顺手改一下就用抽屉。只想瞄一眼用行展开。
-   * 同一种资源**别同时做两套**，两个入口必然漂移。
-   *
-   * 判据全文见 `design/PATTERNS.md` 第 4 节。
-   *
-   * `side="top" / "bottom"` 时忽略 —— 那两个方向的尺寸是高度，规范没定义档位。
+   * Width preset for side sheets; ignored for top and bottom placement. Use sm (480px) for one setting, md
+   * (default, 600px) for a single panel, 2xl for comparisons, editable YAML or wide tables, and full for
+   * three-panel workflows. Full reserves the sidebar width; all presets fit the viewport. Use auto for a
+   * custom width. Prefer a detail route when users need a shareable URL or browser history.
    */
   size?: SheetSize
   showCloseButton?: boolean
@@ -421,8 +347,7 @@ function SheetContent({
   if (
     process.env.NODE_ENV !== "production" &&
     horizontal &&
-    // `auto` 是**显式的**自定义档：传它就等于声明「这里我要自己给宽度」，
-    // 再喊一遍就成了噪音 —— 那会逼人用别的歪招绕过警告。
+    // The auto preset explicitly permits width overrides.
     size !== "auto" &&
     typeof className === "string" &&
     WIDTH_UTIL.test(className)
@@ -464,8 +389,7 @@ function SheetContent({
         data-side={side}
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem]",
-          // 档位排在官方基类之后、className 之前：既能盖掉 sm:max-w-sm，
-          // 又不剥夺调用方最后覆写的权利（那条路配 size="auto" 走）
+          // Apply the preset after the base styles and before caller overrides.
           horizontal && SHEET_SIZE[size],
           className
         )}
@@ -497,9 +421,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      // `pr-12` 是本地补丁：关闭按钮是 `absolute top-3 right-3` 的 28px 方块，
-      // 官方 header 没给它留位 —— 任何在 header 右侧放东西的抽屉（模式切换、
-      // 次要操作）都会被 X 压住。左对齐的标题不受影响，所以默认留出这一格更安全。
+      // Reserve header space for the absolutely positioned close button.
       className={cn("flex flex-col gap-0.5 p-4 pr-12", className)}
       {...props}
     />
@@ -507,29 +429,15 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 /**
- * 可滚动的正文区。**长表单必须用它**。
- *
- * 官方 `SheetContent` 只有 `flex flex-col gap-4` —— header / footer / 内容全在
- * 同一个 flex 流里，没有任何一段是可滚的，内容一长就直接溢出视口，底部的
- * 「取消 / 提交」跟着被推出屏幕外。而抽屉在本仓是**标准表单的默认形态**
- * （见 PATTERNS.md 4.1），长表单是常态不是例外。
- *
- * 结构：header 固定 → body 滚 → footer 固定（`SheetFooter` 自带 `mt-auto`）。
- *
- * 做成独立子组件而不是让 `SheetContent` 自动包住 children：后者要猜哪一段是
- * 正文，猜错就是不可预测的布局，也破坏了这一族的组合式 API。
+ * Scrollable sheet body for long forms. Wrap the content between the header and footer to keep the actions
+ * visible. The body supplies its own horizontal padding.
  */
 function SheetBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-body"
-      // `min-h-0` 不能省：flex 子项默认 `min-height: auto`，不压到 0 的话
-      // 它会被内容撑开而不是滚动 —— 表现是 overflow-y-auto 完全不起作用。
-      //
-      // `content-start` 同样不能省：本体是 `flex-1`（撑满抽屉高度），调用方普遍在
-      // 上面加 `grid gap-5` 排字段，而 grid 的 `align-content` 默认 `stretch` ——
-      // 内容不够高时**多余高度被平均分给每一行**，表现是字段之间拉开巨大空隙、
-      // 末尾的说明块被抻成一个空盒子。块级 / 非换行 flex 布局下这个类无副作用。
+      // Allow the flex child to shrink so overflow scrolls within the body instead of pushing the footer
+      // offscreen.
       className={cn("min-h-0 flex-1 content-start overflow-y-auto px-4", className)}
       {...props}
     />

@@ -32,7 +32,7 @@ const badgeVariants = cva(
           "bg-secondary text-badge-foreground/80 font-normal [a]:hover:bg-secondary/80",
         destructive:
           "bg-destructive/10 text-destructive-text focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
-        // 本仓补的三档，与上面 destructive 同一个公式（见文件头 1）
+        // Use the same tinted background and semantic foreground as the destructive variant.
         success:
           "bg-success/10 text-success-text dark:bg-success/20 [a]:hover:bg-success/20",
         warning:

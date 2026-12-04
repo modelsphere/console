@@ -1,11 +1,7 @@
 "use client"
 
 /**
- * combobox 引擎 —— `Select` 门面（select.tsx）的数据型下拉实现体。
- *
- * ⚠️ 本组件**不再从包入口导出**：公共 API 只有门面 `Select`（一行用）与
- * `SelectRoot` 积木（深度定制）。门面在出现 searchable / multiple / onSearch /
- * onLoadMore / clearable / loading 任一数据型 props 时路由到这里。
+ * Internal data picker used by Select for searchable, multiple, remote, clearable and loading modes. Consumers use Select or compose SelectRoot primitives for a custom control.
  *
  * **底座是 Base UI 的 Combobox 原语**（早前是 Radix Popover + 手搓
  * 键盘/ARIA）。Portal/碰撞定位、↑↓/Home/End/Enter/Esc、combobox ARIA、高亮跟随滚动
@@ -38,13 +34,11 @@ export interface SelectComboboxOption {
   /** Optional icon rendered on the left of the option (and the selected value). */
   icon?: React.ReactNode
   /**
-   * 副行。写「·」连接的事实串（`Qwen2.5-7B · A100 80G × 2 · 6/6 副本`），不写句子。
-   *
-   * ⚠️ **只在弹层里显示，触发器永远只显示 `label`**。触发器高度是固定的，
-   * 塞两行会撑破；而且它回答的是「选了哪个」，不需要复述细节。
+   * Secondary option text, visible only in the popup. Separate facts with a middle dot; the trigger shows
+   * only the label.
    */
   description?: string
-  /** 标题右侧的标记（状态 / 版本 / 类型）。同样只在弹层里显示 */
+  /** Badge beside the option label, shown only in the popup. */
   badge?: React.ReactNode
   /** Disable selecting this option. */
   disabled?: boolean
@@ -53,100 +47,86 @@ export interface SelectComboboxOption {
 export interface SelectComboboxProps<T extends SelectComboboxOption = SelectComboboxOption> {
   /** id of the trigger, for `<Label htmlFor>`. */
   id?: string
-  /** 单选值。multiple 时忽略，用 values。 */
+  /** Single-selection value. In multi-select mode use values. */
   value?: string
   onValueChange?: (value: string) => void
-  /** 多选。开启后 trigger 显示已选摘要，点选项不关闭浮层。 */
+  /** Show the selection summary in the trigger and keep the popup open after each selection. */
   multiple?: boolean
-  /** 多选值。 */
+  /** Selected values in multi-select mode. */
   values?: string[]
   onValuesChange?: (values: string[]) => void
   /**
-   * 自定义触发器。**逃生口，不是首选。**
-   *
-   * 默认触发器是一个和 `Input` / `SelectTrigger` 等高的下拉框 —— 那是表单和筛选区里
-   * 的标准形态，99% 的场景不该动它。
-   *
-   * 开这个口子是因为**存在触发器形态完全不同、而面板逻辑一模一样**的情况：
-   * `FilterSelect`（虚线 chip + ⊕，未选中时只占标题宽度）就是一例。让它自己实现
-   * 一遍搜索 / 勾选 / 计数，等于把这份面板复制成两份，迟早漂移。
-   *
-   * 传了它之后**触发器的一切都归调用方**（尺寸、底色、焦点环、清空按钮、
-   * 展开箭头都不再由本组件画）。所以只在"形态真的不一样"时用；
-   * 只是想改个宽度或底色的话，用 `className` / `width`。
+   * Replace the trigger while keeping the standard popup. Forward the popup props and ref to a focusable
+   * element and provide its focus indicator, clear control and disclosure icon. For sizing or color alone,
+   * use width or className.
    */
   renderTrigger?: (state: {
-    /** 当前选中的选项（单选）。 */
+    /** Selected option in single-select mode. */
     selected?: T
-    /** 当前选中的全部选项（多选；单选时是 0 或 1 个）。 */
+    /** All selected options. Contains at most one entry in single-select mode. */
     selectedOptions: T[]
-    /** 浮层开着没有。 */
+    /** Whether the popup is open. */
     open: boolean
-    /** 清空当前选择。 */
+    /** Clear the current selection. */
     clear: () => void
     disabled?: boolean
   }) => React.ReactNode
   /**
-   * 多选时在列表顶部显示全选行（true = 默认文案「全选」，string = 自定义文案）。
-   * 语义诚实原则：勾选框打勾 = 全集已选。远程分页未加载完（hasMore）时全选后
-   * 停留在半选态并旁注「仅全选已加载」——「已加载」即当前可见列表（含过滤后）。
+   * Show Select All in multi-select mode. Pass true for the default label or a string to override it.
+   * Selection applies to visible, loaded options; with more pages available the checkbox stays
+   * indeterminate.
    */
   selectAll?: boolean | string
-  /**
-   * 选项。收 `readonly` —— 页面里的选项常量大多写成 `as const`（元组 + readonly），
-   * 那正是我们希望的写法（值被钉死、能推出联合类型）。收 `T[]` 会逼每个调用点
-   * 写一次 `[...OPTIONS]` 把只读性丢掉，纯粹是类型噪声。
-   */
+  /** Accepts readonly options, including arrays declared with "as const". */
   options: readonly T[]
-  /** 触发器上的维度名，渲染成「`label`: 值」。语义与用法见 `DataSelect` 的同名属性。 */
+  /** Prefix the selected value in the trigger with this label. */
   label?: string
   placeholder?: string
   searchPlaceholder?: string
   className?: string
-  /** 选项加载中（远程模式由父方控制；也用于滚动分页的请求间隙）。 */
+  /** Options are loading, including subsequent pages of remote results. */
   loading?: boolean
   openWhileLoading?: boolean
-  /** 滚动分页：是否还有下一页。 */
+  /** More options are available through onLoadMore. */
   hasMore?: boolean
-  /** 显示搜索框。小型固定枚举可关掉（纯样式下拉）。默认 true。 */
+  /** Show the search field. Defaults to true. */
   searchable?: boolean
   disabled?: boolean
-  /** 本地过滤器；仅在未提供 onSearch（本地模式）时生效。默认 label 不区分大小写包含。 */
+  /** Local filter used without onSearch. By default, matches a case-insensitive substring of the label. */
   filterOption?: (input: string, option: T) => boolean
-  /** 远程搜索回调（内部已防抖）。提供即切换为远程模式，父方负责返回过滤后的 options。 */
+  /** Providing this debounced callback enables remote search. The caller supplies the filtered options. */
   onSearch?: (query: string) => void
-  /** 滚动到底回调（配合 hasMore/loading 组成滚动分页）。 */
+  /** Called when scrolling to the bottom if more options are available and no load is in progress. */
   onLoadMore?: () => void
   renderOption?: (option: T, isSelected: boolean) => React.ReactNode
   /**
-   * 弹层宽度。默认 `anchor`：不窄于触发器，按最长选项撑宽，上限为视口可用宽度，超出才截断。
-   * `content`：不锚触发器，按最长选项撑宽（下限 `min-w-40`、上限 32rem），给宽度随选中值变化的
-   * 芯片触发器（`FilterSelect` / `ScopeFilter`）用 —— 锚上去的话每选一次弹层跟着抖一下。
+   * Anchor (default) is at least as wide as the trigger and grows to fit options within the viewport.
+   * Content sizes independently of the trigger, from min-w-40 up to 32rem.
    */
   popupWidth?: "anchor" | "content"
-  /** 显示清空按钮（单选清成 ''，多选清成 []）。默认 true。 */
-  clearable?: boolean
   /**
-   * 列表本来就空时的标题。默认「暂无可选项」。
-   * @deprecated 用 `emptyTitle` —— 名字与 `ResourceTable` 的空态三件套对齐
+   * Show the clear control by default. Clearing emits an empty string for single selection and an empty
+   * array for multiple selection.
    */
+  clearable?: boolean
+  /** @deprecated Use emptyTitle for the unfiltered empty state. */
   emptyText?: string
-  /** 列表本来就空时的标题。默认「暂无可选项」 */
+  /** Title when no options are available before filtering. */
   emptyTitle?: string
-  /** 补一句为什么空 / 下一步做什么 */
+  /** Description of the unfiltered empty state. */
   emptyDescription?: string
-  /** 空态里的动作，通常是 `Button`。**只在列表本来就空时渲染**，搜不到时不摆 */
+  /** Action shown only when the unfiltered list is empty. */
   emptyAction?: React.ReactNode
-  /** 搜过但没匹配到时的标题。默认「无匹配结果」—— 与上面那档是两件事 */
+  /** Title when a search yields no matches. */
   emptyFilteredTitle?: string
   loadingText?: string
   noMoreText?: string
-  /** 远程搜索防抖毫秒数。默认 300。 */
+  /** Remote search debounce in milliseconds. Defaults to 300. */
   debounceMs?: number
-  /** 浮层打开回调（常用于首次打开才拉数据）。 */
+  /** Called when the popup opens, for example to load options on demand. */
   onOpen?: () => void
   width?: string | number
-  /** 选中对钩位置。与 Radix 引擎的 SelectItem 同名同义，门面统一透传。默认 left。 */
+  /** Position of the selection checkmark. Defaults to left. */
   checkAlign?: "left" | "right"
 }
 
@@ -191,7 +171,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
 }: SelectComboboxProps<T>) {
   const t = useUiT()
   const lng = useUiLocale()
-  // 显式传空串 / null 时不回落默认文案，仅 undefined（调用方未传）才取词表
+  // Only undefined selects the default message. Preserve an explicit empty string or null.
   const placeholderResolved = placeholder === undefined ? t("shared.selectPlaceholder") : placeholder
   const searchPlaceholderResolved = searchPlaceholder === undefined ? t("shared.searchPlaceholder") : searchPlaceholder
   const emptyFilteredTitleResolved = emptyFilteredTitle === undefined ? t("selectCombobox.noMatch") : emptyFilteredTitle
@@ -199,14 +179,9 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
   const noMoreTextResolved = noMoreText === undefined ? t("selectCombobox.noMore") : noMoreText
   const [open, setOpen] = useState(false)
   /*
-    「现在是键盘在走」——只有它为真时，引擎给的 `data-highlighted` 才画底色。
-
-    为什么需要这个开关：弹层一打开，引擎就把高亮落在选中项上（键盘要从那儿接着走）。
-    直接给 `data-highlighted` 画底色，就是「关掉再打开，选中那行凭空多出一块底色」
-    （LF 2026-09-14）。而鼠标那一路不靠它 —— 用 `hover` 画，每一行都吃，包括选中行。
-
-    方向键 / Home / End 打开开关，鼠标一动就关掉：谁最后动，底色就跟谁。
-  */
+   * Keyboard navigation enables the highlighted option background. Pointer movement switches back to hover
+   * styling so reopening the popup does not leave a pointer highlight on the selected item.
+   */
   const [kbdNav, setKbdNav] = useState(false)
   useEffect(() => { if (!open) setKbdNav(false) }, [open])
   const [query, setQuery] = useState("")
@@ -214,7 +189,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
 
   const isRemote = !!onSearch
 
-  // ── 远程搜索防抖 ──
+  // Debounced remote search
   useEffect(() => {
     if (!open || !isRemote) return
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
@@ -227,7 +202,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, open])
 
-  // ── 本地过滤（远程模式下父方已过滤，原样展示）──
+  // Filter locally unless the caller supplies remote search results.
   const displayed = React.useMemo(() => {
     if (!searchable || isRemote || !query.trim()) return options
     const q = query.trim()
@@ -243,7 +218,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     return m
   }, [options])
 
-  // ── 滚动分页 ──
+  // Load the next page on scroll.
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       if (!onLoadMore || !hasMore || loading) return
@@ -258,7 +233,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     [multiple, values, value]
   )
 
-  // ── 全选（仅 multiple）——语义同前：作用域 = 当前可见列表排除 disabled ──
+  // Select All applies to visible, enabled options in multi-select mode.
   const selectableValues = React.useMemo(
     () => displayed.filter((o) => !o.disabled).map((o) => o.value),
     [displayed]
@@ -276,8 +251,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
   }
 
   const clear = (e?: React.MouseEvent) => {
-    // 事件可选：默认触发器里它是 X 按钮的 onClick（要拦冒泡，否则会顺手展开浮层），
-    // 而 `renderTrigger` 的调用方可能在别处调用它、手上没有事件对象。
+    // The built-in clear button stops click propagation; custom triggers may invoke clear without an event.
     e?.stopPropagation()
     if (multiple) onValuesChange?.([])
     else onValueChange?.("")
@@ -290,7 +264,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     else setQuery("")
   }
 
-  // ── trigger 展示文案 ──
+  // Trigger label
   const selectedOption = byValue.get(value)
   const triggerText = multiple
     ? values.length === 0
@@ -303,13 +277,9 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
   const showClear = clearable && hasSelection && !disabled
 
   /*
-    **首次拉候选时不让点开** —— 点开只看到一句「加载中…」，是一次没有意义的交互；
-    框里的转圈已经把「在等」说清楚了。加载完无论有没有候选都放开：没有候选是要
-    让人点开看空态的（`SelectEmpty` 可能挂着「去创建」按钮）。
-
-    只认**首次**：`loading` 还兼着滚动分页（onLoadMore/hasMore/loading），那时浮层
-    本来就开着、列表里已经有内容，禁用触发器会把开着的浮层顶掉。
-  */
+   * Unless openWhileLoading is enabled, block opening while the first page loads. Keep an open popup usable
+   * during pagination, and allow opening an empty result after loading completes.
+   */
   const initialLoading = loading && options.length === 0
   const triggerDisabled = disabled || (initialLoading && !openWhileLoading)
 
@@ -319,7 +289,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
       onOpenChange={handleOpenChange}
       multiple={multiple as never /* Base UI 的 Multiple 泛型与联合受控值不好合一，值由下方受控分支给 */}
       items={displayed.map((o) => o.value)}
-      // 过滤自算（displayed），原语内置过滤关掉 —— filterOption 要拿完整 option 对象
+      // The displayed list is already filtered; turn off the primitive's filter.
       filter={null}
       value={(multiple ? values : value || null) as never}
       onValueChange={(v: unknown) => {
@@ -338,8 +308,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
         disabled={triggerDisabled}
         render={
           renderTrigger ? (
-            // 调用方接管整个触发器 —— 它必须自己渲染成一个可聚焦元素，
-            // Base UI 的 Trigger 会把交互属性合并上去。
+            // Custom triggers must forward the primitive's props and ref to a focusable element.
             (renderTrigger({
               selected: selectedOption,
               selectedOptions: options.filter((o) =>
@@ -385,15 +354,13 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                 "flex flex-1 items-center gap-1.5 truncate text-left",
                 !hasSelection && "text-muted-foreground"
               )}
-              // 加载中让位给外层那句「正在加载数据」—— 内层 title 会盖掉外层，
-              // 而此刻触发器上显示的还是 placeholder，重复它没有信息量
+              // While loading, let the outer tooltip describe the pending request.
               title={!initialLoading && typeof triggerText === "string" ? triggerText : undefined}
             >
               {!multiple && selectedOption?.icon && (
                 <span className="inline-flex shrink-0">{selectedOption.icon}</span>
               )}
-              {/* 维度名只在有值时出现：没选时 placeholder 自己就说明了是什么。
-                  外层 span 在无选中时整体转次级色，这里不必再判一次。 */}
+              {/* Prefix only selected values with the field label. An empty trigger uses its placeholder. */}
               {label && hasSelection ? (
                 <span className="shrink-0 text-muted-foreground">{label}:</span>
               ) : null}
@@ -434,15 +401,9 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
             }}
             onPointerMove={() => setKbdNav((v) => (v ? false : v))}
             /*
-              默认档：下限 = 触发器宽（--anchor-width），按最长选项撑宽，上限 = 视口可用宽度
-              （--available-width，均由 Positioner 注入）。选项文字是 `truncate`，max-content 就是全文宽，
-              所以放得下就完整显示，放不下才截断。碰撞翻转由原语负责。
-
-              `content` 档**不锚触发器宽度**：那些触发器（FilterSelect / ScopeFilter 的芯片）
-              的宽度随选中的值变 —— 锚上去的话，选一个「Hugging Face」浮层就跟着变宽一截，
-              取消再缩回去，每选一次抖一下。浮层该按自己的内容定宽。
-              下限走固定的 `min-w-40`，与 DropdownMenu 那次同样的取舍（见该文件的本地补丁注释）。
-            */
+             * Anchor mode grows from the trigger width to fit the longest option within the available viewport.
+             * Content mode sizes independently of the trigger and constrains long labels.
+             */
             //
             // 动画与 `SelectContent` **逐字对齐**：同一个 `DataSelect` 门面，
             // 加不加 searchable 走的引擎不同，弹层却不该一个有淡入缩放、一个"啪"地出现
@@ -466,8 +427,8 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
             )}
 
             {multiple && selectAll && displayed.length > 0 && (
-              // 放在滚动区之外：列表再长全选行也不滚走。勾选框语义：
-              // ✓ = 全集已选（只有 !hasMore 才可能）；▬ = 选了一部分/仅已加载。
+              // Keep Select All outside the scroll area. Its checkbox distinguishes full, partial and loaded-only
+              // selections.
               <div
                 role="checkbox"
                 aria-checked={
@@ -530,16 +491,11 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                       // 包括选中行**；键盘走 `data-highlighted`，且只在键盘真的在走时才画。
                       "hover:bg-accent",
                       kbdNav && "data-highlighted:bg-accent",
-                      // 禁用行**不吃悬停底色**：`pointer-events-none` 一刀切掉指针事件，
-                      // 与 Select 引擎（上游的 `data-disabled:pointer-events-none`）同一套。
-                      // 原来这边只降了透明度、没挡指针，于是禁用行照样亮底色，看着像能点
-                      // （LF 2026-09-14 两张截图对比）。
+                      // Disabled options suppress pointer interaction and keyboard highlight styling.
                       option.disabled && "pointer-events-none opacity-50"
                     )}
                   >
-                    {/* 左钩布局：固定宽度的对钩槽位，未选中也占位 —— 各行文本对齐。
-                        `self-center`：行是 items-start（标题与副行左对齐），但对钩是**整行的状态**，
-                        不属于标题那一行 —— 贴着首行会在两行选项里明显偏上（LF 2026-09-14）。 */}
+                    {/* Reserve the leading checkmark slot even for unselected options so labels align. */}
                     {multiple ? (
                       <Checkbox
                         aria-hidden
@@ -556,8 +512,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                       {renderOption ? (
                         renderOption(option, selected)
                       ) : (
-                        // 两个引擎共用这一件 —— 同一份选项数据，加不加 searchable
-                        // 显示必须一样（原来 Select 那条写死一行，是静默降级）
+                        // Render option content consistently in searchable and non-searchable selects.
                         <SelectOptionContent
                           label={option.label}
                           icon={option.icon}
@@ -579,7 +534,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                 <div className="px-2 py-6 text-center text-sm text-muted-foreground">{loadingTextResolved}</div>
               ) : (
                 <SelectEmpty
-                  // 有搜索词 = 搜过但没匹配到；没搜索词 = 列表本来就空。两件事
+                  // Distinguish an empty dataset from a search with no matches.
                   filtered={!!query.trim()}
                   title={query.trim() ? emptyFilteredTitleResolved : (emptyTitle ?? emptyText)}
                   description={emptyDescription}

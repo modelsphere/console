@@ -6,11 +6,10 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "../utils";
 import { SCROLL_SHADOW_CLS } from "../hooks/use-scroll-shadow";
 
-// PanelTabs —— 切换下面那片内容是哪个面板。详情页的「概览 / 实例 / 日志」是典型用法。
+// Switch between panels for one resource, such as overview, instances or logs.
 //
-// **和 `PageTabs` 不是一回事，别混。** `PageTabs` 切的是**操作对象**（平台服务 /
-// 项目服务）：切完列会变、新建按钮的语义会变、空态会变。本组件切的是**同一个对象的
-// 哪一面**，对象自始至终是那一个。判据在 PATTERNS 1.4，机械可判。
+// Use PageTabs to change the active resource scope. PanelTabs changes only the view of the same resource
+// (PATTERNS 1.4).
 //
 // ══════════════════════════════════════════════════════════════════════════════
 // ── 为什么不继续把 Tab 塞进 DetailHeader ────────────────────────────────────
@@ -72,41 +71,33 @@ import { SCROLL_SHADOW_CLS } from "../hooks/use-scroll-shadow";
 // Tab 一律纯文字（PATTERNS 9.5）。`count` 是数据不是装饰，给了就显示。
 
 export type PanelTabsVariant =
-  /** 下划线：选中项主色文字 + 一条主色滑块**压在**通栏分界线上，两者合成一条 */
+  /** Underline with the active indicator on the full-width divider. */
   | "underline"
-  /** 分离式下划线：滑块贴着文字，分界线单独落在下面一层，中间留空 */
+  /** Underline with a gap between the active indicator and the divider. */
   | "line"
-  /** 连体纸张：选中项是一张翻起来的卡，底边把分界线擦掉，与下面连成一片 */
+  /** Active tab joins the content by covering the divider with its bottom border. */
   | "sheet"
-  /** 主色胶囊：选中项是一颗主色浅底的圆胶囊，底色滑着走 */
+  /** Pill with a sliding tinted background. */
   | "pill"
-  /** 实心：选中项是一块实心主色，整条装在一个卡壳里 */
+  /** Solid active tab inside a card-like tab bar. */
   | "solid"
-  /** 极简：没有容器也没有分界线，只有文字与一段圆头滑块 */
+  /** Text and a rounded indicator, without a container or divider. */
   | "ghost";
 
 export const PanelTabsVariantContext = React.createContext<PanelTabsVariant>("ghost");
 
 export interface PanelTabsItem {
-  /** 与 `TabsContent` 的 `value` 对应 */
+  /** Matches the value of its TabsContent. */
   value: string;
-  /** 纯文字，别放图标 */
+  /** Plain-text label. */
   label: string;
-  /** 有数量就给，没有就不给。渲染成一个次要色的数字，不是 Badge */
+  /** Optional count shown as secondary text. */
   count?: number;
   disabled?: boolean;
 }
 
 /**
- * 这条带的**壳**。与 `variant`（页签本身长什么样）是两件事。
- *
- * `auto`（默认）跟「页签风格」偏好走，和 `PageTabs` 同一个开关
- * （`<html data-page-tabs-style>`）—— 两者是同一套壳语言，页面才不会一处贴边、
- * 一处浮起。纯 CSS 响应，不读 store、SSR 不闪。
- *
- * - `flush`（贴边）：没有容器，靠一条通栏分界线和下面的内容分开。
- * - `card`（浮起）：和周围内容卡同一套壳（圆角 + 描边 + 白底），**不画分界线** ——
- *   卡自己的边框已经是边界，再来一条就是双层。
+ * Controls the tab bar container independently of the tab variant. Auto follows data-page-tabs-style, shared with PageTabs. Flush uses a full-width divider. Card uses a rounded border without a divider.
  *
  * 浮起类布局下必须有 `card` 这一档：那些布局里每一块都是圆角浮起的白卡，中间夹一条
  * 没有容器的文字 + 横线，看着就是没做完。
@@ -115,9 +106,9 @@ export type PanelTabsShell = "auto" | "flush" | "card"
 
 export interface PanelTabsProps {
   items: PanelTabsItem[];
-  /** 页签本身长什么样，默认 `ghost`（极简） */
+  /** Tab appearance. Defaults to the host's PanelTabsVariantContext, or ghost without a provider. */
   variant?: PanelTabsVariant
-  /** 这条带的壳，默认 `auto`（跟「页签风格」偏好走） */
+  /** Tab bar container. Defaults to auto, which follows the host's tab style preference. */
   shell?: PanelTabsShell;
   className?: string;
 }
@@ -146,7 +137,7 @@ const RULE =
 const SHELL_CARD =
   "rounded-lg border border-border bg-card px-3 py-1.5 top-2 [&_[data-slot=panel-tabs]]:after:hidden";
 
-/** 跟「页签风格」偏好走：默认贴边，切到「经典」时变成浮起卡 */
+/** Follow the tab style preference: flush by default, raised for classic. */
 const SHELL_AUTO =
   " [[data-page-tabs-style=classic]_&]:rounded-lg" +
   " [[data-page-tabs-style=classic]_&]:border" +
@@ -159,7 +150,7 @@ const SHELL_AUTO =
 
 const LIST: Record<PanelTabsVariant, string> = {
   underline: cn("relative w-full gap-6 px-0.5", RULE),
-  // `pb-2.5` 撑出滑块与分界线之间那段空隙 —— 这一档的特征就是两者**不合并**
+  // Reserve space between the active indicator and the divider.
   line: cn("relative w-full gap-6 px-0.5 pb-2.5", RULE),
   sheet: cn("relative w-full items-end gap-1 px-0.5", RULE),
   pill: cn("relative w-full gap-1 px-0.5 pb-2.5", RULE),
@@ -184,20 +175,20 @@ const TAB: Record<PanelTabsVariant, string> = {
     "not-data-active:hover:text-primary",
     "data-active:font-medium data-active:text-primary",
   ),
-  // 翻起来的一张卡：上圆角 + 描边；底边 2px 卡色，正好盖住 2px 的分界线
+  // Cover the divider with the active tab's card-colored bottom border.
   sheet: cn(
     "-mb-0.5 rounded-t-lg rounded-b-none border border-b-2 border-transparent px-3.5 py-2.5 text-muted-foreground",
     "not-data-active:hover:text-primary",
     "data-active:border-border data-active:border-b-card data-active:bg-card",
     "data-active:font-medium data-active:text-primary",
   ),
-  // 圆胶囊，底色由滑块给（见 INDICATOR），本体只管文字
+  // The sliding indicator draws the pill background.
   pill: cn(
     "rounded-full px-3.5 py-1.5 text-muted-foreground",
     "not-data-active:hover:text-primary",
     "data-active:font-medium data-active:text-primary",
   ),
-  // 实心块同样由滑块给，本体只管文字 —— 块自己带背景的话切换时是"跳"过去的
+  // Let the indicator draw the solid background so it can slide between tabs.
   solid: cn(
     "rounded-md px-3 py-1.5 text-muted-foreground",
     "not-data-active:hover:text-primary",
@@ -219,8 +210,7 @@ const TAB: Record<PanelTabsVariant, string> = {
  */
 const INDICATOR: Record<PanelTabsVariant, string | null> = {
   underline: "bottom-0 h-0.5 rounded-full bg-primary",
-  // `bottom-2.5` 正好等于 List 的 pb-2.5：滑块落在**格子的下沿**，不是容器下沿，
-  // 于是它贴着文字，分界线仍在最底下 —— 中间那段空隙就是这一档和 underline 的区别
+  // Align the indicator with the label by matching the list's bottom padding.
   line: "bottom-2.5 h-0.5 rounded-full bg-primary",
   sheet: null,
   pill: "top-[var(--active-tab-top)] h-[var(--active-tab-height)] rounded-full bg-primary/10",
@@ -254,7 +244,7 @@ function useStuck(ref: React.RefObject<HTMLElement | null>) {
 
     const check = () => {
       const top = scroller ? scroller.getBoundingClientRect().top : 0;
-      // setState 传同值时 React 自己会 bail out，不用再手动去重
+      // React skips the update when the sticky state is unchanged.
       setStuck(el.getBoundingClientRect().top <= top + 0.5);
     };
     check();
@@ -288,7 +278,7 @@ export function PanelTabs({
       ref={ref}
       data-slot="panel-tabs-sticky"
       className={cn(
-        // 底色必须不透明：内容是从这条带**下面**滚过去的
+        // Use an opaque background because content scrolls underneath the tab bar.
         "sticky top-0 z-20 bg-surface-page transition-shadow duration-200",
         shell === "card" && SHELL_CARD,
         shell === "auto" && SHELL_AUTO,
@@ -299,7 +289,7 @@ export function PanelTabs({
         data-slot="panel-tabs"
         data-variant={variant}
         className={cn(
-          // 通栏、可横向滚（窄屏 tab 多时不换行、不压缩），滚动条不显形
+          // Scroll tabs horizontally without wrapping or shrinking on narrow screens.
           "relative flex shrink-0 items-center overflow-x-auto text-sm",
           "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           LIST[variant],

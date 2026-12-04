@@ -1,32 +1,22 @@
 "use client"
 
-// ResourceTable —— 资源列表表格。
+// Resource list table.
 //
 // ══════════════════════════════════════════════════════════════════════════════
-// **资源列表一律用本组件。**
+// Use this component for resource lists.
 // ══════════════════════════════════════════════════════════════════════════════
 //
-// ── 职责边界 ───────────────────────────────────────────────────────────────
-//
-//   ResourceTable 管：展示、排序、分页、选择、批量、列管理、状态（空/加载/错误）
-//   调用方管：      筛选控件、筛选逻辑、取数据
-//
-// **表格从不过滤数据。** 数据进来什么样就渲染什么样。
+// The table owns rendering, sorting, pagination, selection, batch actions and column visibility. The
+// caller fetches and filters the rows.
 //
 // 为什么这么切：筛选形态千变万化（链式依赖、级联、日期范围、树选择、远程搜索下拉），
 // 任何内置方案都必然不够用，最后一定长成「20 个配置项 + 一个 renderFilter 逃生口」，
 // 而且仍然表达不了链式筛选。
 //
-// 由此而来的几条：
-//   - `ResourceColumn` 没有 searchable / searchType / searchOptions，只管展示与排序
-//   - 没有 onSearch 回调
-//   - `mode` 的语义是「分页和排序谁算」，与筛选无关
-//   - **表格彻底不碰路由** —— 筛选状态归调用方，URL 同步也归它（设计系统组件
-//     不该 import next/navigation，否则插件运行时和 Storybook 里会炸）
+// Columns describe rendering and sorting. The caller owns search controls, filters, routing and URL
+// synchronization; mode only controls sorting and pagination.
 //
-// ── 唯一的耦合点：activeFilters ───────────────────────────────────────────
-// 表格需要知道「当前筛了什么」，但只为三件事：画 chip 行、区分空态、决定「清除
-// 全部」是否可用。所以它吃的是**已生效筛选的描述**（key/label/display），不是控件。
+// activeFilters describes applied filters for chips, empty states and Clear All.
 
 import * as React from "react"
 import {
@@ -108,46 +98,39 @@ export interface ResourceColumn<T> {
   title: React.ReactNode
   /** Text for the column picker when the header is a React node. */
   visibilityLabel?: string
-  /** 不给就取 `row[key]` */
+  /** Defaults to row[key] when no renderer is supplied. */
   render?: (row: T, index: number) => React.ReactNode
   /**
-   * 列宽，单位是**默认密度下的像素**。
-   *
-   * 实际渲染时换算成 `calc(var(--spacing) * N)`，所以会**跟着「界面密度」偏好缩放**
-   * —— 写死 px 的话，密度调大后字号和内边距变大、列宽却不动，内容会被挤爆。
-   *
-   * 固定列（`fixed`）**必须**给宽度：粘性偏移靠累加前面各列宽度算出来。
+   * Width in pixels at the default density. The table scales it with --spacing. Required for pinned columns
+   * so their sticky offsets can be calculated.
    */
   width?: number
   align?: "left" | "center" | "right"
-  /** 表头可点排序（三态：升 → 降 → 取消） */
+  /** Clicking the header cycles through ascending, descending and unsorted. */
   sortable?: boolean
-  /** 远程排序时传给后端的字段名，默认用 `key` */
+  /** Field sent to the backend for remote sorting. Defaults to key. */
   sortKey?: string
-  /** 本地排序的自定义比较；不给就按值类型自动推断 */
+  /** Comparator for local sorting. By default the table compares values by type. */
   sortComparator?: (a: T, b: T) => number
   /**
-   * 横向滚动时固定在左/右边缘。
-   *
-   * **固定列必须给 `width`** —— 粘性定位要靠累加前面各列的宽度算出偏移量，
-   * 宽度未知就算不出来。没给 width 的固定列会被降级为普通列（并在 dev 下告警），
-   * 而不是错位显示 —— 错位比不固定更难查。
+   * Pin the column during horizontal scrolling. Without an explicit width, the column scrolls normally and
+   * development builds warn.
    */
   fixed?: "left" | "right"
-  /** 列显隐面板里是否允许隐藏。默认 true；首列一般设 false */
+  /** Allow the user to hide this column. Defaults to true. */
   hideable?: boolean
-  /** 默认是否隐藏（用户可在列显隐里打开） */
+  /** Hide initially. Users can show the column in the column picker. */
   defaultHidden?: boolean
-  /** @deprecated 旧前端导出的取值映射；统一导出走 `onExport`，本字段只保留类型兼容。 */
+  /** @deprecated Use onExport. Retained for compatibility with client-side exports. */
   exportValue?: (row: T) => string | number
 }
 
 export interface ActiveFilter {
-  /** 用于 onRemoveFilter 回传 */
+  /** Key passed to onRemoveFilter. */
   key: string
-  /** chip 上的字段名 */
+  /** Field label shown on the filter chip. */
   label: string
-  /** chip 上的值。多选时调用方自己拼成 `运行中 +2` */
+  /** Display value for the chip. The caller formats multi-value summaries such as "Running +2". */
   display: string
 }
 
@@ -161,39 +144,24 @@ export interface BatchAction<T> {
   key: string
   label: string
   icon?: React.ReactNode
-  /** 危险动作：文字用 destructive 色，且执行前弹确认框列出全部对象 */
+  /** Use destructive styling and list the affected items for confirmation before running. */
   danger?: boolean
-  /**
-   * 确认框里再加一道「键入确认」闸门：**批量要抄固定词 `delete`**。
-   *
-   * 批量的风险不是"选错了哪一条"（清单已经列全），而是**没意识到这是 N 条**，
-   * 所以只需要一个「我知道我在删东西」的动作，不必逐条抄标识 —— 那没人会做，
-   * 只会逼人去找绕过的办法。判据全文见 `design/PATTERNS.md` 第 4 节。
-   *
-   * 默认关。本组件运行时注入进各插件，默认打开等于给全平台列表页静默加闸门。
-   */
+  /** Require typed confirmation for the batch action. Defaults to false. For multiple items the token is "delete". */
   requireTypeConfirm?: boolean
-  /**
-   * 逐项判定这条数据是否适用。
-   * 返回 `true` 可执行；`false` 或**字符串**表示跳过（字符串会作为原因显示）。
-   *
-   * 这是批量操作最容易被做漏的一环：「批量关机」对已关机的实例无意义、「释放资源」
-   * 对运行中的可能被禁止。没有逐项判定，用户点完只成功一半且不知道为什么。
-   */
+  /** Return true to include the row, false to skip it, or a string to skip it and display the reason. */
   applicableTo?: (row: T) => boolean | string
   /**
-   * 执行。**逐项返回结果** —— 批量操作大概率部分成功，只回一个「操作完成」是错的。
-   * 成功的项会自动移出选择集，失败的留着，用户能直接对剩下的重试。
-   * 结果通过 `onBatchDone` 交给调用方去 toast。
+   * Return one result per row. Successful rows leave the selection, failed rows stay selected for retry, and
+   * onBatchDone receives the results.
    */
   run: (rows: T[]) => Promise<BatchResult[]> | BatchResult[]
 }
 
 export interface BatchResult {
-  /** 对应行的 rowKey 值 */
+  /** Value of the affected row's rowKey. */
   key: string
   ok: boolean
-  /** 失败原因 */
+  /** Failure reason for this row. */
   message?: string
 }
 
@@ -203,43 +171,35 @@ export interface RowAction<T> {
   icon?: React.ReactNode
   danger?: boolean
   onClick: (row: T) => void
-  /** 返回 false 置灰；返回字符串则置灰并作为 tooltip 原因 */
+  /** Return true to disable the action, or a nonempty string to disable it and provide the tooltip reason. */
   disabled?: (row: T) => boolean | string
 }
 
-/** @deprecated 统一导出入口是 `onExport`；本类型只保留调用方类型兼容，不渲染任何入口。 */
+/** @deprecated Use ResourceTableProps.onExport. This legacy type does not enable an export button. */
 export interface ExportConfig<T> {
-  /** 旧前端导出文件名。 */
+  /** Legacy client-side export filename. */
   filename?: string
-  /** 旧前端导出范围。 */
+  /** Legacy client-side export scopes. */
   scopes?: ("page" | "all" | "selected")[]
-  /** 旧前端自定义导出回调。 */
+  /** Legacy client-side export callback. */
   onExport?: (rows: T[], scope: "page" | "all" | "selected") => void
 }
 
 export interface ResourceExpandable<T> {
-  /** 展开后渲染什么。拿到整行数据，返回任意节点 */
+  /** Render the expanded content for this row. */
   render: (row: T) => React.ReactNode
-  /**
-   * 哪些行可展开。返回 false 的行渲染**空格子**，不渲染置灰箭头 ——
-   * 一个点不动的箭头比没有箭头更让人困惑（"是坏了还是我没权限？"）。
-   */
+  /** Return false to leave the expand-control cell empty for this row. */
   /*
    * 曾有 `panel?: "inset" | "plain"` 两档 —— **2026-09-09 退役**。
    * 它是为了绕开当时那个灰底加的，结果全站长出两种面板。
    * **面板的画法只有一种，页面不参与。**
    */
   rowExpandable?: (row: T) => boolean
-  /**
-   * 同时能开几行。默认 `multiple`。
-   *
-   * `multiple` 是为了**横向对比**（展开区里放的往往是指标）。`single` 留给
-   * 内容特别重、开两个就找不着北的表。
-   */
+  /** Allow one or several expanded rows. Defaults to multiple. */
   mode?: "single" | "multiple"
-  /** 首屏默认展开哪几行（按 rowKey） */
+  /** Row keys expanded on the initial render. */
   defaultExpandedKeys?: string[]
-  /** 受控。做「全部展开 / 全部收起」时用 */
+  /** Controlled expanded row keys. Use this with onExpandedChange for expand-all or collapse-all. */
   expandedKeys?: string[]
   onExpandedChange?: (keys: string[]) => void
 }
@@ -247,76 +207,61 @@ export interface ResourceExpandable<T> {
 export interface ResourceTableProps<T> {
   data: T[]
   columns: ResourceColumn<T>[]
-  /** 行唯一键的字段名。跨页选择、批量、列表 diff 全依赖它，必须可靠 */
+  /** Field containing a stable, unique row key for rendering, cross-page selection and batch actions. */
   rowKey: keyof T & string
 
   loading?: boolean
   error?: Error | string | null
   onRetry?: () => void
 
-  // ── 筛选：插槽 + 描述 ────────────────────────────────────────────────────
-  /**
-   * 作用域筛选（集群 / 工作空间），放 `ScopeFilter`。**固定渲染在筛选区第一位**，后面画一条
-   * 竖分隔线 —— 它是上下文（「在哪个范围里看」），不是普通筛选条件，位置由组件保证，不靠约定。
-   * 页面已在该作用域的 URL 下（侧栏有选择器）时不要再传（PATTERNS §1）。
-   */
+  // Filters
+  /** Scope selector, always first in the filter area. Omit it when the current route already supplies the scope. */
   scopeFilter?: React.ReactNode
-  /** 筛选区插槽。放任何表单控件，建议用 FilterField 包一层统一排版 */
+  /** Filter controls. Wrap them in FilterField for consistent layout. */
   filters?: React.ReactNode
-  /** 当前生效的筛选，只用于画 chip / 区分空态 / 「清除全部」可用性 */
+  /** Applied filters used for chips, the filtered empty state and the Clear All control. */
   activeFilters?: ActiveFilter[]
   onRemoveFilter?: (key: string) => void
   onClearFilters?: () => void
   /**
-   * 工具栏排布（LF 2026-09-06）。
-   *
-   * `stacked`（默认）：筛选行 → 生效筛选的 chip 行 → 操作行，三块叠放。
-   * `inline`：筛选项与操作项**合成一行** —— 筛选靠左，创建 / 批量 / 列显隐 /
-   * 刷新靠右；放不下时右侧那组整体掉到第二行仍右对齐。这一形态下 chip 行不画
-   * （FilterSelect 已把选中值写在芯片里，再摆一行是同一信息说两遍），「清除全部」
-   * 跟在筛选项后面；「收起筛选」默认不显示（筛选就在眼前，收起没意义）。
-   *
-   * 两种只是同一批子节点的两种 JSX 排布，没有各自的状态，切换零成本。
+   * Stacked (default) places filters, active chips and actions in separate rows. Inline puts filters and
+   * Clear All on the left and actions on the right. Actions wrap together when space runs out. Inline omits
+   * the chip row and hides the filter toggle by default.
    */
   toolbarLayout?: "stacked" | "inline"
-  /** 「收起筛选 / 展开筛选」按钮。默认：stacked 显示、inline 不显示 */
+  /** Show the filter toggle. Defaults to true for stacked toolbars and false for inline toolbars. */
   filterToggle?: boolean
   /**
-   * 高度形态（LF 2026-09-07，PATTERNS §1「两种高度形态」）。
-   *
-   * `auto`（默认）：**随页** —— 表是自然高度，分页跟在表尾，整个内容区滚动。
-   *   页面还有图表 / 卡片等别的内容块时用它。
-   * `fill`：**铺满** —— 表撑满父容器：工具栏、表头固定，行溢出在表体内滚，分页钉在底部。
-   *   页面只有一张表（可带页头 / 页签）时用它。父级要给高度链路：页面外壳
-   *   `flex h-full flex-col`，内容区 `min-h-0 flex-1 overflow-hidden flex flex-col`（不是 overflow-auto）。
-   *
-   * 纯 CSS：只是根容器 / 表体滚动层 / 分页三处的 flex 与 overflow 不同，没有测量与状态。
+   * Auto (default) lets the page scroll. Fill keeps the toolbar, header and pagination visible while rows
+   * scroll. Fill requires a parent with bounded height and a flex child that can shrink.
    */
   height?: "auto" | "fill"
 
-  // ── 排序 ────────────────────────────────────────────────────────────────
+  // Sorting
   defaultSort?: SortState
-  /** 受控排序。传了就以它为准，配 onSortChange */
+  /** Controlled sort state. Use with onSortChange. */
   sort?: SortState | null
   onSortChange?: (sort: SortState | null) => void
 
-  // ── 分页 ────────────────────────────────────────────────────────────────
-  /** 关闭时显示全部传入数据，适用于首页等有界预览。 */
+  // Pagination
+  /** Set false to display all supplied rows without pagination. */
   pagination?: boolean
-  /** static：内部分页 + 内部排序；remote：只回调，数据原样渲染 */
+  /**
+   * Static mode sorts and paginates locally. In remote mode the caller supplies the sorted page and handles
+   * change callbacks.
+   */
   mode?: "static" | "remote"
   page?: number
   pageSize?: number
-  /** remote 模式必给 */
+  /** Total number of rows across all pages. Required in remote mode. */
   total?: number
   pageSizeOptions?: number[]
   onPageChange?: (page: number) => void
   onPageSizeChange?: (size: number) => void
 
-  // ── 展开 ────────────────────────────────────────────────────────────────
+  // Row expansion
   /**
-   * 行展开。给了才有展开列。
-   *
+   * Adds an expansion column and renders the expanded panel as a separate table row.
    * 形态选的是**撑开**（占一行真实的 `<tr>`），不是在行下浮出一个层。
    * 决定性的理由是这张表**横向可滚 + 有固定列**：浮层锚在行上，一横向滚要么
    * 跟着行飘（每帧重算位置）、要么脱锚指向别的行；撑开的行天生活在表格坐标系里，
@@ -327,36 +272,33 @@ export interface ResourceTableProps<T> {
    */
   expandable?: ResourceExpandable<T>
 
-  // ── 选择与批量 ──────────────────────────────────────────────────────────
+  // Selection and batch actions
   selectable?: boolean
-  /** 返回 false 该行不可选（复选框置灰） */
+  /** Return false to disable selection for a row. */
   isRowSelectable?: (row: T) => boolean
   batchActions?: BatchAction<T>[]
-  /** 批量执行完的回调，便于调用方刷新列表 */
+  /** Called with per-row results after a batch finishes, for example to refresh the list. */
   onBatchDone?: (actionKey: string, results: BatchResult[]) => void
 
   rowActions?: RowAction<T>[] | ((row: T) => RowAction<T>[])
   /** Unpin data and action columns when the table viewport is narrower than this width in CSS pixels. */
   unpinBelow?: number
-  /** 操作列固定在右边缘。默认 'right'；传 false 关掉 */
+  /** Pin the actions column to the right by default. Pass false to disable pinning. */
   actionsFixed?: "right" | false
-  /** 操作列的对齐（表头与内容一致）。默认 'left' —— 操作是次要动作区，
-   *  居左能和左边各列的文字起始位对齐，视线不用横跳到最右再回来 */
+  /** Align both the actions header and its cells. Defaults to left. */
   actionsAlign?: "left" | "center" | "right"
   /**
-   * 操作列宽度。**默认不用传** —— 组件渲染后量各行操作区的自然宽度取最大值回写
-   * （`tableLayout: fixed` 下这一列不会自己撑开，只能量）。
-   *
-   * 只有在「想让它比内容更宽 / 更窄」时才传，传了就完全按你给的来、不再测量。
+   * By default the table measures the widest set of row actions after rendering. An explicit width overrides
+   * measurement.
    */
   actionsWidth?: number
   onRowClick?: (row: T) => void
-  /** 返回 false 时，该行不进入焦点顺序，也不响应整行鼠标或键盘激活 */
+  /** Return false to skip the row in keyboard navigation and disable row activation by mouse or keyboard. */
   isRowActivatable?: (row: T) => boolean
 
-  // ── 卡头 ────────────────────────────────────────────────────────────────
+  // Card header
   /**
-   * 卡头标题 —— 画在**卡内、工具栏之上**，带一条贯穿的分隔线。
+   * Optional heading inside the card, above the toolbar. Omit it when the page banner already identifies the table.
    *
    * 给「页面上不止这一张表」的场合用：一排图表卡下面跟一张表，没有标题就少了个锚，
    * 而在外面套一层 `SectionCard` 会是**两条边框**（本组件自带卡壳：工具栏与表体共用一个
@@ -367,48 +309,44 @@ export interface ResourceTableProps<T> {
    * 再画一次就是同一件事说两遍。
    */
   title?: React.ReactNode
-  /** 标题左侧的图标（同 `SectionCard` 的 `icon`） */
+  /** Icon to the left of the card title. */
   titleIcon?: React.ReactNode
-  /** 标题右侧那句小字（同 `SectionCard` 的 `summary`）：不展开就知道这张表装了什么、有多少 */
+  /** Muted summary next to the card title. */
   titleSummary?: React.ReactNode
-  /** 卡头最右侧的插槽。与工具栏的操作区分开：这里放**说明性**的东西（时间范围、口径切换） */
+  /** Right side of the card header, for contextual controls such as a time range. */
   titleActions?: React.ReactNode
 
-  // ── 工具栏 ──────────────────────────────────────────────────────────────
-  /** 操作行左侧（创建按钮等）。批量动作不在这里 —— 它们在勾选后出现的选中操作条上 */
+  // Toolbar
+  /** Left side of the actions row, typically for creation controls. Supply batch actions through batchActions. */
   toolbarLeft?: React.ReactNode
-  /** 操作行右侧、内置图标按钮的**再右边**（列表/监控 切换这类自定义） */
+  /** Right side of the actions row, after the built-in controls. */
   toolbarRight?: React.ReactNode
   showColumnToggle?: boolean
   /**
-   * 受控列显隐（`key → 是否显示`），配 `onColumnVisibilityChange`。不传则组件内部自管。
-   *
-   * 从详情页返回要恢复列显隐时，把它和筛选、页码放进同一个 `useListState`（PATTERNS §1.7）。
-   * 没有记录的列按 `defaultHidden` 取初值，`{}` 等价于全按默认；不在 `columns` 里的 key 忽略。
+   * Controlled column visibility by key. Use with onColumnVisibilityChange and persist it with other list
+   * state to restore it on return. Missing keys use defaultHidden, and unknown keys are ignored.
    */
   columnVisibility?: ColumnVisibility
   onColumnVisibilityChange?: (visibility: ColumnVisibility) => void
   showRefresh?: boolean
   onRefresh?: () => void
-  /** 自动刷新的可选间隔（秒）。给了才出现下拉 */
+  /** Auto-refresh intervals in seconds. Supplying them enables the interval menu. */
   refreshIntervals?: number[]
   /**
-   * 统一导出入口。**传了才渲染「导出」按钮**；不传则工具栏没有任何导出 UI。
-   *
-   * 本包不发网络请求，所以组件只负责在统一位置渲染统一文案的按钮：能力探测、创建导出任务、
-   * 结果提示与跳转导出中心都由页面做（PATTERNS §1「导出」）。
+   * Supplying this callback shows the export button. The page owns capability checks, requests, feedback and
+   * navigation.
    */
   onExport?: () => void | Promise<void>
-  /** 导出任务创建中：按钮禁用并显示进行中。 */
+  /** Disable the export button and show progress while the task is being created. */
   exporting?: boolean
-  /** @deprecated 统一导出入口是 `onExport`；本配置不渲染任何入口。 */
+  /** @deprecated Use onExport. This setting does not enable an export button. */
   exportConfig?: ExportConfig<T>
 
-  // ── 空态 ────────────────────────────────────────────────────────────────
-  /** 「一条都还没有」时的标题。筛选后无结果的文案由组件固定给 */
+  // Empty state
+  /** Title for an empty dataset. Filtered results use a separate message. */
   emptyTitle?: string
   emptyDescription?: string
-  /** 「一条都还没有」时的行动号召（通常是创建按钮） */
+  /** Action to offer when the dataset is empty, typically a create button. */
   emptyAction?: React.ReactNode
   emptySize?: "default" | "compact"
 
@@ -419,7 +357,7 @@ export interface ResourceTableProps<T> {
 // 内部工具
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 默认比较：数字按大小，其余按 localeCompare（中文才排得对） */
+/** Compare numbers numerically and other values with localeCompare. */
 function defaultCompare(a: unknown, b: unknown): number {
   if (a == null && b == null) return 0
   if (a == null) return -1
@@ -428,34 +366,18 @@ function defaultCompare(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), "zh-Hans-CN")
 }
 
-/**
- * 勾选列的固定宽度。
- *
- * 这个值有**两处消费者，必须一致**：表头/单元格的实际宽度，以及左固定列算
- * 粘性偏移时的起点。写死成常量而不是分别用 `w-10` 和字面量 40 —— 两处一旦漂移，
- * 表现是固定列横向错位半个格，很难看出是这里的问题。
- */
+/** Keep the selection cells and the first pinned column's offset at the same width. */
 // 50 → 35（LF 2026-09-09）：勾选框本身 16px，50 的格子左右各留 17px，一列勾选框看着像悬空；
 // 35 = 16 + 单元格 px-2 两侧 16 + 3px 余量，与首列文字的起点对齐得更紧。所有消费者（colgroup /
 // 表头粘性偏移 / 固定列 left 累加）都读这一个常量。
 const SELECT_COL_WIDTH = 35
 
-/**
- * 展开列的固定宽度。与 SELECT_COL_WIDTH 同理，两处消费者必须一致。
- *
- * 比勾选列窄一档：它只装一个 16px 图标，不需要 50。
- */
+/** The expand cell's width also contributes to the first pinned column's offset. */
 const EXPAND_COL_WIDTH = 40
 
 /**
- * 监听横向滚动余量，写成滚动容器上的 data 属性（对应 AntD 的 ping-left/ping-right）。
- *
- * 写 data 属性而不是 React state：固定列散在表头和每一行里，逐个透传要穿好几层；
- * 用 `group/scroll` + `group-data-*` 让 CSS 自己解决，滚动时也不触发 React 重渲染
- * —— 长表格里这点很关键。
- *
- * 三个触发时机缺一不可：滚动、容器尺寸变化（窗口缩放 / 侧栏折叠）、列或行数变化。
- * 只听 scroll 的话，「一进来就放不下」这个最常见的情况反而不会触发（压根没滚过）。
+ * Write horizontal scroll state to the container's data attributes so pinned header and body cells can
+ * share boundary shadows without rerendering on every scroll event.
  */
 function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, deps: unknown[]) {
   React.useEffect(() => {
@@ -463,7 +385,7 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, deps: unkno
     if (!el) return
     const update = () => {
       const max = el.scrollWidth - el.clientWidth
-      // 留 1px 容差：缩放比例下 scrollLeft 会是小数，严格比较会在两端抖动
+      // Allow a one-pixel tolerance for fractional scroll positions at non-default zoom.
       el.dataset.scrollL = String(el.scrollLeft > 1)
       el.dataset.scrollR = String(el.scrollLeft < max - 1)
     }
@@ -480,17 +402,8 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, deps: unkno
 }
 
 /**
- * 量出操作列该有多宽 —— **默认自适应，调用方不必传 `actionsWidth`**。
- *
- * 表格是 `tableLayout: fixed` + `<colgroup>` 写死列宽，这一列不会自己跟着内容撑开，
- * 所以只能渲染完再量、回写。量的是各行 `[data-slot=row-actions]` 的 `scrollWidth`
- * 取最大值：那个容器是 `w-max whitespace-nowrap`，量到的是**自然宽度**，不受列宽挤压。
- *
- * 为什么要逐行量而不是量第一行：`rowActions` 可以是函数（按行算动作，「运行中才给停止」
- * 这类），各行的动作数并不相同。
- *
- * ⚠️ **一帧的抖动是有意留下的**：首帧用启发式估值，量完再回写。想消掉它得先离屏渲染
- * 一份来量，成本远大于收益 —— 而估值已经覆盖了最常见的 1~2 个动作。
+ * With fixed table layout, measure the widest row-action group and include cell padding. An explicit
+ * actionsWidth overrides measurement.
  */
 function useActionsWidth(
   ref: React.RefObject<HTMLDivElement | null>,
@@ -506,11 +419,11 @@ function useActionsWidth(
       const cells = root.querySelectorAll<HTMLElement>('[data-slot="row-actions"]')
       let max = 0
       cells.forEach((el) => { max = Math.max(max, el.scrollWidth) })
-      // 左右内边距：单元格是 px-2（8px × 2），再留 8px 呼吸，免得按钮贴着固定列的分隔线
+      // Include cell padding and clearance from the pinned column divider.
       setWidth(max > 0 ? Math.ceil(max) + 24 : 0)
     }
     measure()
-    // 动作里可能有异步才定形的东西（图标字体、按钮文案由 i18n 后填），量一次不够
+    // Remeasure after icons or translated labels change the natural width.
     const ro = new ResizeObserver(measure)
     root.querySelectorAll('[data-slot="row-actions"]').forEach((el) => ro.observe(el))
     return () => ro.disconnect()
@@ -519,54 +432,21 @@ function useActionsWidth(
   return width
 }
 
-/**
- * 把「按默认密度算的像素值」换成**跟随密度缩放**的 CSS 表达式。
- *
- * Tailwind v4 里所有尺寸都是 `calc(var(--spacing) * N)`，默认 `--spacing = 4px`。
- * 所以 `w` 个像素 = `N = w / 4` 个 spacing 单位。密度换档时 `--spacing` 变，
- * 列宽跟着变。
- *
- * ── 为什么必须这么做 ────────────────────────────────────────────────────
- * 列宽原本是写死的 px（`width: 210`）。密度调到「宽松」后字号和内边距都放大了，
- * 列宽却纹丝不动 —— 内容被挤爆（实测：智算资源列的百分比被遮掉一半）。
- *
- * ── 为什么不能干脆不写宽度、让它自适应 ──────────────────────────────────
- * 固定列的粘性偏移是**累加前面各列宽度**算出来的，宽度不确定就算不出偏移，
- * 固定列会钉进前一列内部。
- * AntD 的文档同样明确要求「固定列必须指定宽度」，是同一个约束。
- *
- * 所以宽度还得写，但要写成**相对密度**的，而不是绝对像素。
- */
+/** Convert a width in default-density pixels into spacing units so column widths and sticky offsets scale together. */
 const sp = (px: number) => `calc(var(--spacing) * ${px / 4})`
 
-/** 未声明宽度的列在 fixed 布局下的兜底宽度（单位：默认密度下的 px） */
+/** Fallback width at default density for a column without an explicit width. */
 const DEFAULT_COL_WIDTH = 140
 
 /**
- * 未声明宽度的列计入 tableMinWidth 时的**可读下限**（默认密度下的 px）。
- *
- * 与 DEFAULT_COL_WIDTH 是两个用途不同的值，别合并：
- *   DEFAULT_COL_WIDTH —— fixed 布局给「表格压到 min-width」场景的分列基准，
- *                        只在容器比 min-width 还窄、colgroup 又没写这列时生效；
- *   MIN_AUTO_COL_WIDTH —— min-width 本身要不要为这列保底。弹性列（未声明宽）
- *                        本来会伸缩，不需要 140 的满额保底，只需要「再窄就读不了」
- *                        的下限。80 扣掉单元格水平 padding（px-3 + CELL_INNER 的
- *                        px-1.5 ≈ 36）后剩 ~44px，够放一个状态词/短数字；再小
- *                        truncate 会把文字咬成单字符。
+ * Use a readable minimum for flexible columns when calculating table width. Their actual width still
+ * shares the remaining space.
  */
 const MIN_AUTO_COL_WIDTH = 80
 
 /**
- * 算每一列的粘性定位样式。
- *
- * **勾选列只要存在就左固定**，不需要配置：勾选框一旦滚出视野，用户在右侧区域
- * 看到想操作的行也勾不上，只能滚回去 —— 那就等于批量操作在宽表上不可用。
- * 它永远是最左的粘性元素（left: 0）。
- *
- * 左固定列的 `left` = 它前面所有左固定列的宽度之和（含勾选列）；
- * 右固定列的 `right` = 它后面所有右固定列的宽度之和（含操作列）。
- *
- * 只有**边界那一列**画分隔阴影 —— 每列都画会糊成一片，且看不出固定区到哪儿为止。
+ * Compute sticky offsets by accumulating visible, explicitly sized columns from each edge. Left offsets
+ * include the leading selection and expand controls. Unmeasured columns scroll normally.
  */
 function computeSticky<T>(
   cols: ResourceColumn<T>[],
@@ -583,8 +463,7 @@ function computeSticky<T>(
   lefts.forEach((c, i) => {
     out.set(c.key, {
       style: { position: "sticky", left: sp(offset), zIndex: 2 },
-      // 边界阴影只画在**最后一个**左粘性元素上；每个都画会糊成一片，
-      // 也看不出固定区到哪儿为止
+      // Draw the boundary shadow only at the outermost left-pinned cell.
       edge: i === lefts.length - 1 ? "left" : null,
     })
     offset += widthOf(c)
@@ -602,17 +481,7 @@ function computeSticky<T>(
   return out
 }
 
-/**
- * 行的三种背景态。**必须全部不透明**，这是固定列能工作的前提。
- *
- * 固定列用 `bg-inherit` 从行继承背景。`background-color: inherit` 拿到的是父元素
- * **声明的那个值**，不是它与下层合成后的结果 —— 所以只要行是透明的（默认）或半透明的
- * （shadcn 原版 hover 是 `bg-muted/50`），继承过去的也是透明/半透明，横向滚动时
- * 下层单元格的文字就会从固定列里透上来、叠成一团。
- *
- * 选中态用 color-mix 现算出一个不透明色，而不是写 `bg-primary/[0.06]` —— 后者
- * 是半透明，会重蹈上面的覆辙。
- */
+/** Keep row backgrounds opaque so inherited sticky-cell backgrounds cover the content scrolling underneath. */
 /**
  * 展开箭头。
  *
@@ -648,7 +517,7 @@ const EXPAND_BTN = cn(
   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 )
 
-/** 展开箭头的字形参数（14px，见上方注释）。 */
+/** Size of the expand chevron in pixels. */
 const EXPAND_ICON = "size-3.5 transition-transform duration-150 ease-out"
 
 const ROW_BG = cn(
@@ -658,10 +527,8 @@ const ROW_BG = cn(
   "data-[selected]:hover:bg-[color-mix(in_oklab,var(--primary)_10%,var(--card))]"
 )
 
-/** 固定列的公共类：背景取自行 —— 前提是行的背景不透明（见 ROW_BG） */
-// 粘性单元格自带行分隔线：`position: sticky` + `z-index` 让它成为独立层，画在**行之上**，
-// 行的 `border-b`（折叠边框，属于 <tr>）会被这一格的背景盖掉 —— 表现是横向滚动时
-// 固定列那一段没有分隔线，别的列有。补一条同色的下边框，两条线重合成一条。
+/** Sticky cells inherit their opaque background from the row. */
+// Sticky cells paint their own bottom border because their background covers the row separator.
 const STICKY_CELL = "bg-inherit border-b"
 
 /**
@@ -695,17 +562,10 @@ const STICKY_CELL = "bg-inherit border-b"
  */
 const CELL_INNER = "truncate -mx-1.5 px-1.5"
 
-/**
- * 截断的单元格鼠标移上去给原文（原生 `title`）。
- *
- * **只在真截断时挂** —— 没截断也挂的话，每格停一下都弹一遍已经看得见的文字。
- * 用原生 title 而不是 Tooltip 组件：一屏几百个单元格，每个都挂一个受控浮层
- * 的开销和事件量不值当，而这里要的只是「看不全时能看全」。
- */
+/** Add a native title on hover only when the cell's text is actually truncated. */
 function overflowTitle(e: React.MouseEvent<HTMLElement>) {
   const el = e.currentTarget
-  // 两个方向都要看：单行靠 `truncate`（横向），多行摘要靠 `line-clamp-*`（纵向）。
-  // +1 容差：亚像素布局下两个值会差个零点几，不留容差会给没截断的格也挂上
+  // Check both horizontal overflow and vertical line clamping, allowing one pixel for rounding.
   const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
   if (clipped) el.setAttribute("title", el.textContent ?? "")
   else el.removeAttribute("title")
@@ -730,13 +590,13 @@ function overflowTitle(e: React.MouseEvent<HTMLElement>) {
  */
 const EDGE_BASE =
   "relative after:pointer-events-none after:absolute after:top-0 after:bottom-0 after:w-[30px] after:transition-shadow"
-/** 左固定区的右边界：伪元素推到单元格右外侧 */
+/** Draw the left pinned region's shadow outside its right edge. */
 const STICKY_EDGE_LEFT = cn(
   EDGE_BASE,
   "after:right-0 after:translate-x-full",
   "group-data-[scroll-l=true]/scroll:after:shadow-[inset_10px_0_8px_-8px_rgb(0_0_0/0.15)]"
 )
-/** 右固定区的左边界：伪元素推到单元格左外侧 */
+/** Draw the right pinned region's shadow outside its left edge. */
 const STICKY_EDGE_RIGHT = cn(
   EDGE_BASE,
   "after:left-0 after:-translate-x-full",
@@ -818,15 +678,13 @@ export function ResourceTable<T extends Record<string, any>>({
   className,
 }: ResourceTableProps<T>) {
   const t = useUiT()
-  // 显式传空串 / null 时不回落默认文案，仅 undefined（调用方未传）才取词表
+  // Only undefined selects the default label. Preserve an explicit null or empty string.
   const emptyTitleText = emptyTitle === undefined ? t("shared.noData") : emptyTitle
 
-  // ── 筛选区展开/收起 ──────────────────────────────────────────────────────
-  // 刻意**不记住**（不存 localStorage）：每次进来都是展开。
-  // 收起时用 CSS 隐藏而非卸载 —— 卸载会丢掉用户打了一半没提交的输入。
+  // Filter expansion is local to this mount and is not persisted.
   const [filtersOpen, setFiltersOpen] = React.useState(true)
 
-  // ── 排序：受控优先，否则内部 state ───────────────────────────────────────
+  // Controlled sort takes precedence over internal state.
   const [sortInner, setSortInner] = React.useState<SortState | null>(defaultSort ?? null)
   const sortControlled = sortProp !== undefined
   const sort = sortControlled ? sortProp : sortInner
@@ -834,7 +692,7 @@ export function ResourceTable<T extends Record<string, any>>({
     if (!sortControlled) setSortInner(next)
     onSortChange?.(next)
   }
-  /** 表头点击：升 → 降 → 取消 */
+  /** Cycle through ascending, descending and unsorted. */
   const toggleSort = (col: ResourceColumn<T>) => {
     const key = col.sortKey ?? col.key
     if (sort?.key !== key) applySort({ key, order: "asc" })
@@ -842,7 +700,7 @@ export function ResourceTable<T extends Record<string, any>>({
     else applySort(null)
   }
 
-  // ── 分页：受控优先 ───────────────────────────────────────────────────────
+  // Controlled pagination takes precedence.
   const [pageInner, setPageInner] = React.useState(1)
   const [sizeInner, setSizeInner] = React.useState(pageSizeOptions[0] ?? 10)
   const page = pageProp ?? pageInner
@@ -853,19 +711,19 @@ export function ResourceTable<T extends Record<string, any>>({
   }
   const setSize = (s: number) => {
     if (pageSizeProp === undefined) setSizeInner(s)
-    // 改每页条数后回到第一页 —— 否则可能停在一个已不存在的页码上
+    // Return to page one when the page size changes.
     if (pageProp === undefined) setPageInner(1)
     onPageSizeChange?.(s)
     onPageChange?.(1)
   }
 
-  // ── static 模式：内部排序 + 内部分页 ─────────────────────────────────────
+  // Sort and paginate locally in static mode.
   const sorted = React.useMemo(() => {
     if (mode === "remote" || !sort) return data
     const col = columns.find((c) => (c.sortKey ?? c.key) === sort.key)
     if (!col) return data
     const cmp = col.sortComparator ?? ((a: T, b: T) => defaultCompare(a[col.key], b[col.key]))
-    // 复制再排：不改调用方传进来的数组（原地排序会让 React 认不出变化）
+    // Sort a copy to preserve the caller's row order.
     const next = [...data].sort(cmp)
     return sort.order === "asc" ? next : next.reverse()
   }, [data, mode, sort, columns])
@@ -877,9 +735,7 @@ export function ResourceTable<T extends Record<string, any>>({
     return sorted.slice(start, start + pageSize)
   }, [sorted, mode, pagination, page, pageSize])
 
-  // ── 选择：跨页保留 ───────────────────────────────────────────────────────
-  // 存的是 rowKey 的值 + 行快照。存快照是为了批量动作能作用到**已翻走的页**上
-  // 那些选中项的名称/状态 —— 只存 key 的话，跨页后确认框里只有一串 ID。
+  // Keep the key and a row snapshot so batch actions include selections from previous pages.
   const [selected, setSelected] = React.useState<Map<string, T>>(new Map())
   const selectedRows = React.useMemo(() => [...selected.values()], [selected])
   const keyOf = React.useCallback((row: T) => String(row[rowKey]), [rowKey])
@@ -907,7 +763,7 @@ export function ResourceTable<T extends Record<string, any>>({
     })
   }
 
-  // Shift 范围选择：长列表里选连续一段的高频操作
+  // Shift-click selects a contiguous range on the current page.
   const lastClickedRef = React.useRef<number | null>(null)
   const handleRowCheck = (row: T, index: number, checked: boolean, shift: boolean) => {
     if (shift && lastClickedRef.current !== null) {
@@ -928,8 +784,7 @@ export function ResourceTable<T extends Record<string, any>>({
     lastClickedRef.current = index
   }
 
-  // ── 列显隐 ───────────────────────────────────────────────────────────────
-  // 受控优先；非受控保持挂载时按 defaultHidden 取一次初值的行为
+  // Controlled visibility takes precedence. Otherwise initialize from defaultHidden when the table mounts.
   const [hiddenInner, setHiddenInner] = React.useState<Set<string>>(
     () => new Set(columns.filter((c) => c.defaultHidden).map((c) => c.key))
   )
@@ -955,22 +810,15 @@ export function ResourceTable<T extends Record<string, any>>({
   }
   const visibleColumns = columns.filter((c) => !hidden.has(c.key))
 
-  // ── 批量抽屉 ─────────────────────────────────────────────────────────────
+  // Batch action state
 
-  // 滚动容器。声明提前到这儿：下面的操作列宽度测量要用它（`const` 有暂时性死区）。
+  // The actions-column measurement uses the scroll container.
   const scrollRef = React.useRef<HTMLDivElement | null>(null)
 
   /*
-    操作列宽度：**默认自适应**，调用方不必传 `actionsWidth`。
-
-    表格是 `tableLayout: fixed` + `<colgroup>` 写死列宽，所以这一列不会自己跟着内容
-    撑开 —— 必须量出来回写。量的是各行 `[data-slot=row-actions]` 的自然宽度取最大值
-    （那个容器是 `w-max whitespace-nowrap`，不受列宽挤压），加左右内边距。
-
-    首帧先用启发式估一个值，避免量到之前塌成 0 闪一下。**估值只是起点不是结论** ——
-    此前这里就只有估值，且 `rowActions` 传函数时（按行算动作，很常见）取不到样本、
-    直接落到 56px 的最窄档，而实际渲染出来是两个文字按钮，必然挤爆。
-  */
+   * Use the measured action width unless actionsWidth is supplied. The colgroup and sticky offsets must use
+   * the same width.
+   */
   const sampleActions = typeof rowActions === "function" ? [] : (rowActions ?? [])
   const inlineCount = sampleActions.length <= 2 ? sampleActions.length : 1
   const actionsGuess = rowActions ? (inlineCount === 2 ? 132 : inlineCount === 1 ? 108 : 56) : 0
@@ -983,7 +831,7 @@ export function ResourceTable<T extends Record<string, any>>({
 
   useScrollEdges(scrollRef, [visibleColumns.length, pageRows.length, selectable, rowActions])
 
-  // ── 展开 ──────────────────────────────────────────────────────────────────
+  // Row expansion
   const expandMode = expandable?.mode ?? "multiple"
   const [innerExpanded, setInnerExpanded] = React.useState<string[]>(
     () => expandable?.defaultExpandedKeys ?? []
@@ -1006,16 +854,11 @@ export function ResourceTable<T extends Record<string, any>>({
     [expandedSet, expandedKeys, expandMode, expandedCtl, expandable]
   )
 
-  /**
-   * 展开面板要贴住**可视区**而不是整张表，所以得知道容器的当前宽度。
-   *
-   * 不做就是 bug 不是体验问题：`<td colSpan>` 的宽度等于整张表（可能 1800px），
-   * 面板内容会被拉出视口，读个属性还要横向滚。
-   */
-  // ── 批量执行 ──────────────────────────────────────────────────────────────
-  /** 正在跑的动作 key。用来只禁住那一个按钮，而不是整条操作条 */
+  /** Size expanded panels to the visible scroll container, independently of the full table width. */
+  // Batch execution
+  /** Disable only the action that is running. */
   const [running, setRunning] = React.useState<string | null>(null)
-  /** 危险动作的二次确认。列出全部将要操作的对象 —— 这是原来抽屉最值钱的那一半 */
+  /** List all affected items when confirming a destructive batch action. */
   const [confirm, setConfirm] = React.useState<{ action: BatchAction<T>; rows: T[] } | null>(null)
 
   const run = React.useCallback(
@@ -1024,9 +867,7 @@ export function ResourceTable<T extends Record<string, any>>({
       setRunning(action.key)
       try {
         const results = await action.run(rows)
-        // 成功的项从选择集里移除 —— 它们要么已被删除、要么状态已变，
-        // 留着会让下一次批量操作把它们再算一遍。
-        // **失败的留下**：用户能直接对剩下的重试，不用重新勾一遍。
+        // Remove successful rows from the selection and retain failed rows for retry.
         setSelected((prev) => {
           const next = new Map(prev)
           for (const r of results) if (r.ok) next.delete(r.key)
@@ -1040,15 +881,7 @@ export function ResourceTable<T extends Record<string, any>>({
     [onBatchDone]
   )
 
-  /**
-   * 滚动容器的**可视宽度**。行展开面板与三种整行状态（加载失败 / 空 / 筛没了）都靠它
-   * 贴住可视区居中 —— 它们所在的 `<td colSpan>` 宽度是**整张表**的宽度，列多时远宽于
-   * 可视区，`text-center` 在那个宽度里居中就会偏到滚动内容的中点。
-   *
-   * ⚠️ **不要再加 `expandable` 之类的开关**：这里原先写的是 `if (!el || !expandable) return`
-   * ——为行展开面板加的，于是不支持展开的表 `viewWidth` 恒为 0，空态那几处静默退回
-   * 「按整张表宽度居中」，跟没修一样（LF 2026-09-18 抓到）。
-   */
+  /** Track the visible scroll width so expanded panels and empty or error states stay aligned with the viewport. */
   const [viewWidth, setViewWidth] = React.useState(0)
   React.useEffect(() => {
     const el = scrollRef.current
@@ -1064,18 +897,12 @@ export function ResourceTable<T extends Record<string, any>>({
   const actionsFixed = pinColumns && preferredActionsFixed
   const hasLeftFixed = pinColumns && visibleColumns.some((c) => c.fixed === "left" && c.width)
 
-  // computeSticky 只对 c.width 已声明的列取宽度(见其 lefts/rights 过滤),
-  // 这里的 DEFAULT_COL_WIDTH 兜底在粘性路径上不可达,仅为类型完整保留
+  // Only columns with a declared width can be pinned; the default width covers the unpinned case.
   const widthOf = React.useCallback(
     (c: ResourceColumn<T>) => c.width ?? DEFAULT_COL_WIDTH,
     []
   )
-  /**
-   * 左侧控件区总宽。顺序是 **勾选 → 展开 → 首列**：
-   * 全选框占表头最左角是极强的约定（邮件客户端 / GitHub / 几乎所有表格），
-   * 箭头插到它左边会打破它；而且从左到右本来就有个语义梯度 —— 越往右越贴近内容
-   * （勾选作用于"这一行作为一个对象"，展开作用于"这一行的内容"，首列就是内容）。
-   */
+  /** Reserve space for the selection cell, then the expand control, before the first left-pinned data column. */
   const leadWidth =
     (selectable ? SELECT_COL_WIDTH : 0) + (expandable ? EXPAND_COL_WIDTH : 0)
 
@@ -1108,7 +935,7 @@ export function ResourceTable<T extends Record<string, any>>({
     [visibleColumns, widthOf, leadWidth, rowActions, actionsFixed, actionsColWidth, pinColumns]
   )
 
-  // 固定列没给宽度算不出偏移，会静默错位 —— 静默是最难查的那种坏
+  // Report pinned columns without a width in development; their sticky offset cannot be calculated.
   React.useEffect(() => {
     if (process.env.NODE_ENV === "production") return
     const bad = visibleColumns.filter((c) => c.fixed && !c.width)
@@ -1124,19 +951,16 @@ export function ResourceTable<T extends Record<string, any>>({
   const inlineToolbar = toolbarLayout === "inline"
   const showFilterToggle = filterToggle ?? !inlineToolbar
   const hasBatchActions = selectable && (batchActions?.length ?? 0) > 0
-  /** 只有实际会落进操作行的节点才让它占位，避免仅开启选择等组合留下空灰条。 */
+  /** Render the action row only when it has visible controls. */
   const hasActionRow =
     (inlineToolbar && hasFilterArea) ||
     (inlineToolbar && hasChips && !!onClearFilters) ||
     (!inlineToolbar && hasFilterArea && showFilterToggle) ||
     !!toolbarLeft || !!toolbarRight || showColumnToggle || showRefresh || !!onExport ||
     hasBatchActions
-  /**
-   * 整个工具栏区域在不在。卡头据此决定画不画自己的分隔线 —— 灰带在，底色一换就是分隔，
-   * 再画线就是隔两次。筛选行、chip 行、操作行任一存在都算。
-   */
+  /** Render the card header divider only when a toolbar section is present. */
   const hasToolbarRow = hasFilterArea || (!inlineToolbar && hasChips) || hasActionRow
-  // 作用域筛选 + 分隔线：叠放时进筛选行，单行时进操作行，都在最前
+  // Place the scope selector and separator first in either toolbar layout.
   const scopeNode = scopeFilter && (
     <>
       {scopeFilter}
@@ -1170,7 +994,7 @@ export function ResourceTable<T extends Record<string, any>>({
       const firstBottom = rects[0].bottom
       const multiRow = rects.some((r) => r.top >= firstBottom - 1)
       const lastRight = Math.max(...rects.map((r) => r.right))
-      // 操作区的自然宽度 = 两组子块之和 + 组间 gap-2
+      // The actions group's natural width includes both child groups and the gap between them.
       const groups = Array.from(act.children) as HTMLElement[]
       const need = groups.reduce((w, g) => w + g.getBoundingClientRect().width, 0) + 8 * Math.max(0, groups.length - 1)
       setActionsWrapped(multiRow || lastRight - rowRect.left + (parseFloat(getComputedStyle(row).columnGap) || 0) + need > rowRect.width)
@@ -1183,14 +1007,10 @@ export function ResourceTable<T extends Record<string, any>>({
   const colSpan =
     visibleColumns.length + (selectable ? 1 : 0) + (expandable ? 1 : 0) + (rowActions ? 1 : 0)
 
-  // 加载态分两种，由组件自己判断，调用方只传一个 loading：
-  //   首次（还没有数据）→ 骨架屏，保住布局，不让页面塌陷再撑开
-  //   刷新/翻页（已有数据）→ 顶部细进度条，表格保持可见、不丢滚动位置
+  // With no data, show skeleton rows. During a refresh or page change, keep existing rows visible.
   const isInitialLoading = loading && data.length === 0
 
-  // ── 「刷新中」是延迟 180ms 才生效的 ─────────────────────────────────────
-  // 直接用 loading 的话，一次 80ms 的快刷新会让进度条和蒙灰**闪一下**——
-  // 那种闪比没有反馈更烦。180ms 以内完成的刷新用户感知不到，就不该给反馈。
+  // Delay the refresh indicator by 180 ms so short requests do not flash it.
   const [loadingSettled, setLoadingSettled] = React.useState(false)
   React.useEffect(() => {
     if (!loading) {
@@ -1200,7 +1020,7 @@ export function ResourceTable<T extends Record<string, any>>({
     const id = window.setTimeout(() => setLoadingSettled(true), 180)
     return () => window.clearTimeout(id)
   }, [loading])
-  /** 已有数据 + 正在刷新（首次加载走骨架屏，不算这一档） */
+  /** Refreshing existing rows uses a different state from the initial load. */
   const refreshing = loadingSettled && data.length > 0
 
   /*
@@ -1227,9 +1047,7 @@ export function ResourceTable<T extends Record<string, any>>({
                   }
                 />
                 <DropdownMenuContent align="end" className="w-44">
-                  {/* GroupLabel 必须包在 Group 里 —— 它靠 Group 建立 aria-labelledby
-                      关联，裸用会在打开菜单时抛错（表现为「点一下就报错」）。
-                      这是 Base UI Menu 的结构要求，Radix 时代没有这条。 */}
+                  {/* GroupLabel requires a parent Group to establish its accessible label. */}
                   <DropdownMenuGroup>
                     <DropdownMenuLabel>{t("resourceTable.columns.label")}</DropdownMenuLabel>
                   </DropdownMenuGroup>
@@ -1258,8 +1076,7 @@ export function ResourceTable<T extends Record<string, any>>({
               />
             )}
 
-            {/* 导出：组件只发起回调，创建任务 / 提示 / 跳转导出中心都在页面侧 ——
-                本包不发网络请求，也不做导出能力探测。 */}
+            {/* The page handles export requests, feedback and navigation to exported results. */}
             {onExport && (
               <Button
                 variant="outline"
@@ -1297,9 +1114,7 @@ export function ResourceTable<T extends Record<string, any>>({
           "overflow-hidden rounded-lg bg-card",
           // 铺满：根容器撑满父级并成为竖向 flex 列；工具栏与分页 shrink-0、表体那层 flex-1 滚
           fill && "flex h-full min-h-0 flex-col",
-          // ⚠️ **不要改 overflow** —— 这一层的 `overflow-hidden` 裁的是子级溢出
-          // （表格横向滚动尤其依赖它），与"有没有框"无关。脱框时顺手改成 visible
-          // 会让内容冲出板边。
+          // Clip overflow on the outer container so the table body remains the scroll owner.
           "[[data-surface=board]_&]:rounded-none",
           "[[data-surface=board]_&]:border-0",
           "[[data-surface=board]_&]:bg-transparent",
@@ -1337,10 +1152,10 @@ export function ResourceTable<T extends Record<string, any>>({
           </header>
         )}
 
-        {/* ══ 筛选行（可收起，超出换行）—— inline 排布下筛选项进操作行，这里不画 ══ */}
+        {/* Show a collapsible filter row in stacked mode. Inline filters belong in the actions row. */}
         {hasFilterArea && !inlineToolbar && (
           <div
-            // hidden 而非卸载：卸载会丢掉用户打了一半没提交的输入
+            // Keep filter controls mounted while hidden so unsubmitted input survives.
             hidden={!filtersOpen}
             // 筛选行与下面的 chip 行、操作行**同属一个工具栏区块**，内部不画分隔线 ——
             // 三条并排的横线会把它切成「三条窄带」，看着碎。分组靠间距，
@@ -1359,7 +1174,7 @@ export function ResourceTable<T extends Record<string, any>>({
           </div>
         )}
 
-        {/* ══ chip 行 —— 收起筛选后它仍在 ══ */}
+        {/* Keep active filter chips visible when the filter controls are collapsed. */}
         {/* 这是「收起筛选」能成立的前提：收起后筛选仍在生效，若不可见，用户过一会
             回来会困惑「列表怎么只有 3 条」。chip 常驻则始终看得见筛的是什么值。
             没有任何筛选时整行消失，不占位。 */}
@@ -1402,7 +1217,7 @@ export function ResourceTable<T extends Record<string, any>>({
           </div>
         )}
 
-        {/* ══ 操作行 ══ */}
+        {/* Toolbar actions */}
         {hasActionRow && (
           <div
             ref={inlineRowRef}
@@ -1417,7 +1232,7 @@ export function ResourceTable<T extends Record<string, any>>({
               '[[data-surface=board]_&]:pt-0'
             )}
           >
-          {/* ══ inline 排布：作用域筛选 + 筛选项在这一行的最左 ══ */}
+          {/* Scope and filter controls precede actions in the inline layout. */}
           {inlineToolbar && scopeNode}
           {inlineToolbar && <FilterInputContext.Provider value>{filters}</FilterInputContext.Provider>}
           {inlineToolbar && hasChips && onClearFilters && (
@@ -1459,11 +1274,11 @@ export function ResourceTable<T extends Record<string, any>>({
                   一个作用于列表，一个作用于选中项。挨着放但要看得出是两组。 */}
               <span className="mx-1 h-5 w-px bg-border" aria-hidden />
               {batchActions.map((a) => {
-                // 逐项判定：算出这个动作实际会作用到几项，以及为什么跳过其余的
+                // Count eligible rows and collect the reasons for skipped rows.
                 const judged = selectedRows.map((r) => a.applicableTo?.(r) ?? true)
                 const okRows = selectedRows.filter((_, i) => judged[i] === true)
                 const skipped = selectedRows.length - okRows.length
-                // 跳过原因取第一条非空的 —— 同一批里原因通常一样，列全反而吵
+                // Display the first nonempty reason for a skipped row.
                 const reason = judged.find((j) => typeof j === "string") as string | undefined
                 const empty = selectedRows.length === 0
                 const none = okRows.length === 0
@@ -1481,9 +1296,7 @@ export function ResourceTable<T extends Record<string, any>>({
                   >
                     {running === a.key ? <Loader2 className="animate-spin" /> : a.icon}
                     {a.label}
-                    {/* 数量是这里唯一的选中反馈（跨页勾选时尤其要紧 —— 选中的行
-                        分散在多页，主列表上数不出来）。标的是**实际会执行的项数**，
-                        所以有跳过时它会小于选中数，正好把差异摆出来。 */}
+                    {/* Display the number of eligible rows across all selected pages; skipped rows are excluded. */}
                     {!none && (
                       <Badge variant="secondary" className="ml-1">
                         {okRows.length}
@@ -1491,8 +1304,7 @@ export function ResourceTable<T extends Record<string, any>>({
                     )}
                   </Button>
                 )
-                // 置灰或有跳过都必须给原因 —— 否则用户不知道为什么点不动 / 为什么只做了一半。
-                // trigger 套 span：disabled 的按钮不派发指针事件，直接挂 tooltip 会弹出来不消失
+                // Wrap disabled buttons in a tooltip trigger so the reason remains accessible.
                 if (!none && skipped === 0) return <React.Fragment key={a.key}>{btn}</React.Fragment>
                 return (
                   <Tooltip key={a.key}>
@@ -1522,7 +1334,7 @@ export function ResourceTable<T extends Record<string, any>>({
           </div>
         )}
 
-        {/* ══ 刷新进度条（已有数据时的加载态）══ */}
+        {/* Refresh indicator for existing data */}
         <div className="relative h-0">
           {refreshing && (
             <div className="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-primary/20">
@@ -1531,19 +1343,9 @@ export function ResourceTable<T extends Record<string, any>>({
           )}
         </div>
 
-        {/* ══ 表格 ══ */}
-        {/* 刷新期间禁掉表格交互，但**不加遮罩层**：
-              - 遮罩会挡住内容 —— 刷新时用户往往还在读当前数据
-              - 快刷新下遮罩一闪而过，比没反馈更烦（所以还叠了 180ms 延迟）
-            改为 `pointer-events-none` + 降透明度：看得见、点不动。
-            关键是这两个类加在 `<table>` 上而不是外层滚动容器上 ——
-            加在容器上会连滚动一起禁掉，长表格刷新时就动不了了。
-            `aria-busy` 让读屏知道这块内容正在更新。 */}
-        {/* `isolate` 不能省：固定列用 `position: sticky` + `z-index: 2`，
-            没有它这些 z-index 会参与**根层叠上下文**的比较，和 Portal 出去的浮层
-            （下拉菜单 z-50）撞在一起 —— 表现为「打开行操作菜单时，后面几列的内容
-            压在菜单上面透出来」。isolate 建一个新的层叠上下文，把 2 关在里面，
-            之后不管浮层用多少 z-index 都稳赢。 */}
+        {/* Table body */}
+        {/* Keep existing rows readable during a refresh, disable pointer interaction, and delay the progress indicator to avoid flashing on short requests. */}
+        {/* Isolate the table's sticky layers so their z-index cannot overlap portaled popups. */}
         <div className={cn("isolate", fill && "flex min-h-0 flex-1 flex-col")}>
           {/* ── table-layout: fixed + colgroup ────────────────────────────
               固定列的粘性偏移是按**声明宽度**累加算出来的（左固定列的 left =
@@ -1567,7 +1369,7 @@ export function ResourceTable<T extends Record<string, any>>({
               稍多就被虚构下限顶出滚动条（见 tableMinWidth 注释）。 */}
           <Table
             containerRef={scrollRef}
-            // group/scroll：固定列的边界阴影靠 group-data-[scroll-l|r] 取这里的状态
+            // The scroll container supplies the left and right overflow flags used by pinned-cell shadows.
             containerClassName={cn(
               "group/scroll",
               // Let short tables shrink so the horizontal scrollbar stays next to the last row.
@@ -1595,18 +1397,17 @@ export function ResourceTable<T extends Record<string, any>>({
               ))}
               {rowActions && <col style={{ width: sp(actionsColWidth) }} />}
             </colgroup>
-            {/* 铺满时表头吸在滚动层顶部。z-3 压过固定列的 z-2（同一个 isolate 上下文里），
-                竖着滚时表头盖住固定列单元格而不是被它顶穿；表头行自带 bg-card 不透明。 */}
+            {/* In fill mode the sticky header sits above pinned body cells within the table's stacking context. */}
             <TableHeader className={cn(fill && "sticky top-0 z-3")}>
-              {/* 表头行同样要不透明背景 —— 固定表头单元格也靠 bg-inherit */}
+              {/* Sticky header cells inherit the row's opaque background. */}
               <TableRow className="bg-card hover:bg-card">
                 {selectable && (
                   <TableHead
                     style={{ width: sp(SELECT_COL_WIDTH), position: "sticky", left: 0, zIndex: 2 }}
                     className={cn(
                       STICKY_CELL,
-                      // 左粘性区的边界阴影只画在**最后一个**粘性元素上。
-                      // 优先级：左固定列 > 展开列 > 勾选列 —— 谁在最右谁画。
+                      // Draw the shadow only on the last left-pinned cell: a data column, the expand control or the selection
+                      // control.
                       !hasLeftFixed && !expandable && STICKY_EDGE_LEFT
                     )}
                   >
@@ -1646,7 +1447,7 @@ export function ResourceTable<T extends Record<string, any>>({
                     <TableHead
                       key={c.key}
                       style={{ ...(c.width ? { width: sp(c.width) } : null), ...st?.style }}
-                      // aria-sort 是表格排序的无障碍契约，读屏靠它播报当前排序方向
+                      // aria-sort announces the current sort order to screen readers.
                       aria-sort={active ? (sort!.order === "asc" ? "ascending" : "descending") : undefined}
                       className={cn(
                         c.align === "right" && "text-right",
@@ -1695,7 +1496,7 @@ export function ResourceTable<T extends Record<string, any>>({
             </TableHeader>
 
             <TableBody>
-              {/* 首次加载：骨架屏。用真实列数撑出骨架，布局不跳 */}
+              {/* Match skeleton cells to visible columns to preserve the layout on initial load. */}
               {isInitialLoading &&
                 Array.from({ length: 5 }, (_, i) => (
                   <TableRow key={`sk-${i}`}>
@@ -1707,16 +1508,11 @@ export function ResourceTable<T extends Record<string, any>>({
                   </TableRow>
                 ))}
 
-              {/* 三种「没内容」的处境完全不同，文案与行动号召也不同 */}
+              {/* Use separate states for load failure, an empty dataset and no filter matches. */}
               {!isInitialLoading && error && (
                 <TableRow>
                   <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14")}>
-                    {/*
-                      `sticky left-0` + 可视宽度：这个 td 的宽度是**整张表**的宽度
-                      （列多时远宽于可视区），里面 text-center 是在那个宽度里居中的，
-                      于是空态图标与按钮偏到滚动内容的中间、视觉上不居中（LF 2026-09-18）。
-                      与行展开面板同一套解法，`viewWidth` 也是同一个 ResizeObserver 量的。
-                    */}
+                    {/* Anchor the status to the visible scroll width. A cell spanning all columns can be wider than the viewport. */}
                     <div className="sticky left-0" style={{ width: viewWidth ? `${viewWidth}px` : "100%" }}>
                     <Empty className={emptySize === "compact" ? "gap-3 p-0 md:p-0" : undefined}>
                       <EmptyHeader>
@@ -1742,10 +1538,10 @@ export function ResourceTable<T extends Record<string, any>>({
               {!isInitialLoading && !error && pageRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14")}>
-                    {/* 同上：不包一层 sticky 的话，空态会按整张表的宽度居中（理由见上一处） */}
+                    {/* Center the empty state within the visible width of the scroll container. */}
                     <div className="sticky left-0" style={{ width: viewWidth ? `${viewWidth}px` : "100%" }}>
                     {hasChips ? (
-                      // 有筛选 → 是「筛没了」，该给「清除筛选」而不是「去创建」
+                      // When filters exclude every row, offer to clear them.
                       <Empty className={emptySize === "compact" ? "gap-3 p-0 md:p-0" : undefined}>
                         <EmptyHeader>
                           <EmptyMedia variant="icon">
@@ -1836,8 +1632,7 @@ export function ResourceTable<T extends Record<string, any>>({
                             checked={isSel}
                             disabled={isRowSelectable?.(row) === false}
                             onCheckedChange={(v) => handleRowCheck(row, i, v === true, false)}
-                            // Shift 范围选择：长列表里选连续一段的高频操作。
-                            // 挂在 click 上而不是 onCheckedChange —— 后者拿不到修饰键。
+                            // Handle Shift-click here because onCheckedChange does not receive modifier keys.
                             onClick={(e: React.MouseEvent) => {
                               if (e.shiftKey) {
                                 e.preventDefault()
@@ -1856,7 +1651,7 @@ export function ResourceTable<T extends Record<string, any>>({
                             zIndex: 2,
                           }}
                           className={cn(STICKY_CELL, !hasLeftFixed && STICKY_EDGE_LEFT)}
-                          // 展开是行内控件，不该触发 onRowClick（跳详情）
+                          // Expanding a row must not trigger the row's navigation action.
                           onClick={(e) => e.stopPropagation()}
                         >
                           {canExpand && (
@@ -1923,25 +1718,15 @@ export function ResourceTable<T extends Record<string, any>>({
                       )}
                     </TableRow>
 
-                    {/* ══ 展开面板 ══
-                        用条件渲染而不是 CSS 隐藏：面板里常是指标图 / 表格，
-                        藏着不卸载会持续占内存、图表还会继续跑动画和 resize 监听。
-                        与 SectionCard 的折叠同一条取舍。 */}
+                    {/* Unmount collapsed panels so charts stop animating and observing resizes. */}
                     {expandable && isOpen && canExpand && (
                       <TableRow
                         data-expanded=""
-                        // hover 不跟随：面板不是"一行数据"，鼠标扫过去不该亮
+                        // Expanded panels do not use the data row's hover state.
                         className={cn(ROW_BG, "hover:bg-inherit")}
                       >
                         <TableCell colSpan={colSpan} className="p-0">
-                          {/*
-                            `sticky left-0` + 显式宽度 = 面板贴住**可视区左沿**、
-                            始终占满看得见的宽度。横向滚动时上面各列在动，面板原地不动。
-                            不这么做的话它会按整张表的宽度（可能 1800px）排版，
-                            右半边在视口外，读个属性还要横向滚 —— 那是 bug 不是体验问题。
-
-                            宽度兜底成 100%：ResizeObserver 首帧还没量到时不至于塌成 0。
-                          */}
+                          {/* Keep expanded content aligned to the visible scroll area as columns move horizontally. */}
                           <div
                             className="sticky left-0"
                             style={{ width: viewWidth ? `${viewWidth}px` : "100%" }}
@@ -2055,7 +1840,7 @@ export function ResourceTable<T extends Record<string, any>>({
           action={confirm.action.label}
           tone="destructive"
           items={confirm.rows.map((r) => keyOf(r))}
-          // 批量动作的闸门由动作声明决定（requireTypeConfirm），不由组件默认值决定 —— 4.1
+          // Batch actions opt in to typed confirmation through requireTypeConfirm.
           confirm={!!confirm.action.requireTypeConfirm}
           loading={running === confirm.action.key}
           onConfirm={async () => {
@@ -2095,8 +1880,8 @@ function RowActionCell<T>({
   align?: "left" | "center" | "right"
 }) {
   const t = useUiT()
-  // 置灰理由的 sr-only 文本要有唯一 id。放在提前 return 之前 —— hooks 不能在
-  // 条件之后调用。本组件按行渲染，所以每行天然拿到不同前缀。
+  // Assign a stable ID prefix per row before early returns so each disabled reason can be referenced
+  // accessibly.
   const reasonUid = React.useId().replace(/:/g, "")
 
   if (actions.length === 0) return null
@@ -2131,11 +1916,11 @@ function RowActionCell<T>({
         {a.label}
       </Button>
     )
-    // 置灰必须给原因 —— 不给的话用户不知道为什么点不动
+    // Show the reason an action is disabled.
     if (typeof d !== "string") return btn
     return (
       <Tooltip key={a.key}>
-        {/* disabled 的按钮不触发鼠标事件，得套一层能接事件的元素，否则 tooltip 永不出现 */}
+        {/* Disabled buttons do not receive pointer events; the wrapper triggers the tooltip. */}
         <TooltipTrigger render={<span className="inline-flex cursor-not-allowed">{btn}</span>} />
         <TooltipContent>{d}</TooltipContent>
       </Tooltip>
@@ -2144,8 +1929,7 @@ function RowActionCell<T>({
 
   return (
     <div
-      // `data-slot` 供列宽测量按它取节点（见 useActionsWidth）；`whitespace-nowrap`
-      // 保证量到的是**自然宽度**而不是被列宽逼出来的换行后宽度
+      // The actions-width measurement locates this element by data-slot.
       data-slot="row-actions"
       className={cn(
         "flex w-max items-center gap-0.5 whitespace-nowrap",
@@ -2209,7 +1993,7 @@ function RowActionCell<T>({
                     {a.icon}
                     {a.label}
                   </DropdownMenuItem>
-                  {/* role="none" 只摘掉它自己，后代仍在无障碍树里，所以引用得到。 */}
+                  {/* role="none" keeps the referenced descendants in the accessibility tree. */}
                   {reason && (
                     <span id={reasonId} className="sr-only">
                       {reason}
@@ -2244,8 +2028,7 @@ function Pager({
 }) {
   const t = useUiT()
   const last = Math.max(1, Math.ceil(total / pageSize))
-  // 页码窗口：首页、末页、当前页 ±1，中间用省略号。
-  // 不做「输入页码跳转」—— 13 页的列表用不上，几百页的列表说明该用筛选而不是翻页。
+  // Show the first and last pages plus the current page and its neighbors, with ellipses across gaps.
   const nums = React.useMemo(() => {
     const out: (number | "…")[] = []
     const push = (n: number) => out.push(n)

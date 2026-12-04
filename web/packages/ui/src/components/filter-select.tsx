@@ -1,6 +1,6 @@
 "use client"
 
-// FilterSelect —— 列表页筛选区专用的选择器：**虚线 chip + ⊕**，选中后在右侧显示所选值。
+// Filter chip for resource lists. Selected values appear beside the filter title.
 //
 // ══════════════════════════════════════════════════════════════════════════════
 // ── 它和 DataSelect 的分工（判据机械，别凭手感选）────────────────────────
@@ -48,35 +48,35 @@ const FilterTrigger = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttrib
 FilterTrigger.displayName = "FilterTrigger"
 
 export interface FilterSelectProps {
-  /** chip 上的标题，也是面板搜索框的 placeholder。写维度名（「状态」「来源」）。 */
+  /** Filter dimension displayed on the chip and used in the search placeholder. */
   title: string
   options: FilterSelectOption[]
   /** The option label still supplies search text and the accessible name. */
   renderOption?: SelectComboboxProps["renderOption"]
   renderValue?: (option: FilterSelectOption) => React.ReactNode
-  /** 单选值。与 `values` 二选一。 */
+  /** Single-selection value. Use values for multiple selections. */
   value?: string
   onValueChange?: (value: string) => void
-  /** 多选。 */
+  /** Enable multiple selections. */
   multiple?: boolean
   values?: string[]
   onValuesChange?: (values: string[]) => void
   /**
-   * 芯片里最多平铺几个选中项，多出来的折成「+N」。默认 1（LF 2026-09-07）。
+   * Maximum number of selected values shown individually. Defaults to one; additional values appear as +N.
    *
    * 多选下每个平铺的项自带 ×，可以单独摘掉；「+N」只是计数，展开的细节交给点开面板看。
    * 此前超过上限时整个折成「N 项」——连第一个选了什么都看不见，扫一眼读不出筛的是什么。
    */
   maxDisplay?: number
   /**
-   * 面板里的搜索框。**默认不开**。
+   * Show a search field inside the popup. Defaults to false.
    *
    * 筛选维度的候选集通常就那么几项（状态 5 个、环境 2 个），加个搜索框反而多一行、
    * 多一次「要不要在这打字」的判断。选项确实多（集群、工作空间这类几十上百）时才传 true。
    */
   searchable?: boolean
   /**
-   * 全选行。**多选时默认开**，单选无意义（自动忽略）。
+   * Show Select All for multiple selections (enabled by default). Single-select ignores this option.
    *
    * 多选筛选常见的意图是「先全选，再排除一两个」—— 没有全选就得逐个点，
    * 五项以上很难受。作用域是当前可见列表（配 `searchable` 时即搜索结果）。
@@ -141,11 +141,10 @@ export function FilterSelect({
       multiple={multiple}
       values={values}
       onValuesChange={onValuesChange}
-      // ⚠️ `SelectCombobox` 的 `searchable` **默认是 true** —— 不显式传 false
-      // 就会一直带着搜索框（LF 截图抓到）。本组件的默认相反：筛选维度通常就几项。
+      // FilterSelect disables search by default, overriding the combobox default.
       searchable={searchable ?? false}
       searchPlaceholder={title}
-      // 多选默认给全选行；单选下 SelectCombobox 自己会忽略它
+      // Select All defaults on for multiple selection. Single-select ignores it.
       selectAll={multiple ? (selectAll ?? true) : undefined}
       disabled={disabled}
       clearable={clearable}
@@ -154,8 +153,7 @@ export function FilterSelect({
       onSearch={onSearch}
       loading={loading}
       openWhileLoading={openWhileLoading}
-      // 面板宽度跟内容走，不跟 chip —— chip 只有标题那么宽（「状态」两个字约 60px），
-      // 面板跟着它就没法读了。
+      // Size the popup to its options independently of the trigger chip.
       popupWidth="content"
       renderTrigger={({ selectedOptions, clear, disabled: isDisabled }) => (
         <FilterTrigger
@@ -199,7 +197,7 @@ export function FilterSelect({
           )}
           {selectedOptions.length > 0 && (
             <>
-              {/* 平铺前 maxDisplay 个；多选下每个带自己的 ×（摘掉这一项，不动其它） */}
+              {/* Show up to maxDisplay values. Each visible value can be removed independently in multi-select mode. */}
               {selectedOptions.slice(0, maxDisplay).map((o) => renderValue && !multiple ? (
                 <React.Fragment key={o.value}>{renderValue(o)}</React.Fragment>
               ) : (
