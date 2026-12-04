@@ -1,31 +1,7 @@
 "use client"
 
-// Filter chip for resource lists. Selected values appear beside the filter title.
-//
-// ══════════════════════════════════════════════════════════════════════════════
-// ── 它和 DataSelect 的分工（判据机械，别凭手感选）────────────────────────
-//
-//   `DataSelect`    值是**必须填的**、或者这一栏总要显示当前值 → 固定宽度的下拉框
-//                   典型：表单字段、"每页条数"、视图切换
-//
-//   FilterSelect shows all items when a clearable filter has no selection.
-//                   典型：列表页的筛选条件
-//
-// 一句话：**下拉框在问"你选哪个"，chip 在说"要不要加个条件"**。
-//
-// ── 为什么值得单独一个组件 ────────────────────────────────────────────────
-// 筛选区常有五六个条件，用固定宽度的下拉框排一行的话：
-//
-//   · 每个都占 176px（`w-44`），五个就是 880px，一行放不下要换行
-//   · 未选中时它们长得和选中的一模一样，扫一眼看不出**当前筛了什么**
-//
-// The trigger grows to fit the selected values.
-// 选中后右侧多出值，一眼就能数出加了几个条件。**虚线**是这一族的记号 ——
-// 它表达"这里还可以加东西"，与实线的确定态区分开（同 shadcn 的 faceted filter）。
-//
-// ── 引擎是复用的 ─────────────────────────────────────────────────────────
-// 面板（搜索 / 勾选 / 计数 / 全选）**完全走 `SelectCombobox`**，只经 `renderTrigger`
-// 换掉触发器。自己实现一遍那份面板，等于把同一套交互复制成两份，迟早漂移。
+// Use FilterSelect for optional list filters. A clearable filter shows “All” when empty.
+// Use DataSelect for controls that always show a current value, such as page size or view mode.
 
 import * as React from "react"
 import { CirclePlus, SquarePlus, X } from "lucide-react"
@@ -61,26 +37,11 @@ export interface FilterSelectProps {
   multiple?: boolean
   values?: string[]
   onValuesChange?: (values: string[]) => void
-  /**
-   * Maximum number of selected values shown individually. Defaults to one; additional values appear as +N.
-   *
-   * 多选下每个平铺的项自带 ×，可以单独摘掉；「+N」只是计数，展开的细节交给点开面板看。
-   * 此前超过上限时整个折成「N 项」——连第一个选了什么都看不见，扫一眼读不出筛的是什么。
-   */
+  /** Show up to maxDisplay selected values (default 1), then summarize the rest as +N. */
   maxDisplay?: number
-  /**
-   * Show a search field inside the popup. Defaults to false.
-   *
-   * 筛选维度的候选集通常就那么几项（状态 5 个、环境 2 个），加个搜索框反而多一行、
-   * 多一次「要不要在这打字」的判断。选项确实多（集群、工作空间这类几十上百）时才传 true。
-   */
+  /** Enable popup search. Defaults to false. */
   searchable?: boolean
-  /**
-   * Show Select All for multiple selections (enabled by default). Single-select ignores this option.
-   *
-   * 多选筛选常见的意图是「先全选，再排除一两个」—— 没有全选就得逐个点，
-   * 五项以上很难受。作用域是当前可见列表（配 `searchable` 时即搜索结果）。
-   */
+  /** Select All applies to the visible options in multiple-selection mode. Defaults to true. */
   selectAll?: boolean | string
   /** Clearable filters show “All” when empty. Defaults to true. */
   clearable?: boolean
@@ -98,7 +59,7 @@ export interface FilterSelectProps {
  * @example
  * ```tsx
  * <FilterSelect
- *   title="状态"
+ *   title="Status"
  *   multiple
  *   options={STATUSES.map(s => ({ value: s, label: s }))}
  *   values={query.status}
@@ -162,8 +123,6 @@ export function FilterSelect({
           type="button"
           disabled={isDisabled}
           className={cn(
-            // 虚线是这一族的记号：**表达"这里还可以加东西"**，与实线的确定态分开。
-            // 高度对齐 `h-8` —— 筛选区里它和 Input / DataSelect 并排。
             "inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-input bg-background px-3 text-sm font-normal whitespace-nowrap",
             "focus:outline-hidden focus-within:border-ring",
             isDisabled
@@ -172,15 +131,6 @@ export function FilterSelect({
             className
           )}
         >
-          {/*
-            ── 图标分两档：圆 = 单选，方 = 多选 ──────────────────────────────
-            两者都是「加一个筛选条件」，真正的差别是**能加几个**。用圆 / 方区分是
-            因为它**沿用了表单里已有的语言**：`RadioGroup` 是圆点、`Checkbox` 是方框。
-            用户不用学新记号 —— 看到方的就知道这一条能多选。
-
-            用同一个图标的话，"这个筛选能不能选多个"要点开面板才知道
-            （面板里圆点 / 勾选框是分开的，但那已经晚了一步）。
-          */}
           {multiple ? (
             <SquarePlus className="size-4 shrink-0 text-muted-foreground" />
           ) : (
@@ -231,11 +181,7 @@ export function FilterSelect({
                   +{selectedOptions.length - maxDisplay}
                 </Badge>
               )}
-              {/*
-                清除全部。**单选必须有它** —— 单选点同项只会关掉面板，选中的值没有出口
-                （LF 实测卡在这）。多选下平铺的项各自带 ×，这个只在有「+N」折叠时出现
-                （折叠掉的那些没有别的出口）。
-              */}
+              {/* Allow clearing a single selection or values hidden behind +N. */}
               {clearable && (!multiple || selectedOptions.length > maxDisplay) && (
               <button
                 type="button"

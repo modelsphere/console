@@ -61,15 +61,6 @@ export interface PageBannerProps {
   className?: string
 }
 
-/*
- * ── 双层结构：外层衬底 + 内层卡片 ──────────────────────────────────────
- * 页头位于页面滚动区**外面**（顶层容器是白底），灰底画布从内容区才开始。
- * 浮起形态若只给卡片加边距，卡就浮在一片白上 —— 白上白看不出层次，还和下方
- * 灰底断开（2026-09-02 实测抓到）。所以浮起时**外层自带 `bg-surface-page` 衬底**，
- * 与内容区的灰底连成一片；贴边时外层完全透明，只剩卡片本体。
- *
- * auto：跟偏好设置的「页头风格」走（`<html data-page-banner-style>`，与布局无关）。
- */
 /* Tailwind scans complete class names. Keep each variant a literal so its CSS is generated. */
 /** The raised wrapper leaves bottom spacing to the content area. */
 const WRAP_CARD = "bg-surface-page px-4 pt-4"
@@ -80,20 +71,7 @@ const WRAP_AUTO =
 /** Flush uses a bottom border. Raised cards use a full border and the configured radius. */
 const INNER_FLUSH = "border-b border-border"
 const INNER_CARD = "rounded-lg border border-border"
-/**
- * 「内容已经在一块板上」时**去掉页头下划线**。
- *
- * 那条线是给「页头 vs 内容」画边界的。而内容坐在板上时，**板已经把范围划出来了**，
- * 里面再切一条线是重复表达，还把一块完整的板看成了两截。
- *
- * ── 为什么是 `data-surface` 而不是 `data-layout` ─────────────────────────
- * 本包是**通用设计系统**，不认识消费方有哪些布局。`data-surface="board"` 说的是
- * 一个**外观事实**（"我现在坐在一块板上"），由宿主在它认为合适的时候打上 ——
- * 宿主换布局名、加布局、删布局，本包一行不用动。
- *
- * 反过来写成 `data-layout=minimal` 就是把消费方的布局清单焊进设计系统：
- * 那个布局哪天改名或删掉，这里会静默失效（class 还在，只是永不命中）。
- */
+/** Board layouts use the surrounding surface as the header boundary. */
 const BOARD_NO_UNDERLINE = "[[data-surface=board]_&]:border-b-0"
 
 const INNER_AUTO =
@@ -143,8 +121,6 @@ export function PageBanner({
           variant === "auto" && INNER_AUTO
         )}
       >
-      {/* 容器 items-start：折叠按钮钉在右上角；图标 / 返回 / 操作区各自 self-center ——
-          描述展开成两行时，图标相对整块（标题+描述）垂直居中，不悬在标题行顶上（LF 反馈） */}
       <div data-slot="page-banner-row" className={cn("flex items-start", plain ? "flex-wrap gap-x-6 gap-y-3" : "gap-3", !!description && "pe-7")}>
         {onBack && (
           <Button
@@ -181,11 +157,6 @@ export function PageBanner({
         </div>
         {actions && <div data-slot="page-banner-actions" className={cn("flex items-center gap-2 self-center", plain ? "ml-auto min-w-0 max-w-full [&>div]:min-w-0 [&>div]:max-w-full" : "shrink-0")}>{actions}</div>}
       </div>
-      {/*
-        折叠钮：**直接贴卡片右上角**（LF 定案），无边框、无底、无投影 —— ghost 形态，
-        悬停才有底色。两种页头风格同一位置。此前试过「与卡片边框拼接」和「骑边探出」
-        两版，前者贴角圆角不同心必露缝、后者被判过重，都废弃。
-      */}
       {collapsible && !!description && (
         <Button
           data-slot="page-banner-toggle"
@@ -197,7 +168,6 @@ export function PageBanner({
             // Hide the toggle when descriptions are disabled globally.
             "[[data-page-banner-desc=off]_&]:hidden",
             keepActions && "[[data-page-banner=off]_&]:hidden",
-            // hover 底色的圆角：右上贴合浮起卡片的圆角，左下切出弧度，其余直角
             "rounded-none rounded-tr-lg rounded-bl-md"
           )}
           onClick={() => setCollapsed((v) => !v)}

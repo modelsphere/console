@@ -9,29 +9,50 @@
     {
       "source": "tokens/colors.js",
       "target": "tokens/colors.cjs",
-      "sha256": "ecc4735c8eb66d9873d7637e6ccf0a30c43151e2d18ff4a8986c23849b02a812",
+      "sha256": "40edff23ca6f7ceb6b16dd587a06dbb0266e680bd7d1e83d7b448aff72d95234",
       "commentSourceSha256": "af9a8a49165eba920677fbd8ac8e1253373a1ad1b272aba057d5a312df13fe75",
       "commentEdits": {
         "48": "/** Neutral grayscale in OKLCH, with zero chroma. */",
+        "147": "  'destructive-foreground': N[98],",
         "154": "  // Semantic status colors",
+        "158": "  'warning-foreground': N[9],",
         "224": "  // Light sidebar surface",
         "277": "  // Cards are lighter than the page in dark mode.",
+        "293": "  destructive: 'oklch(0.711 0.166 22.2)',",
+        "299": "  input: 'oklch(0.301 0 0)',",
+        "302": "  success: 'oklch(0.785 0.132 182)',",
         "308": "",
         "314": "  // Code block and editor colors for dark mode.",
         "317": "  'code-line-number': 'oklch(0.62 0 0)',",
         "395": "",
         "399": "// Export the neutral scale so palettes can use the same steps.",
+        "1-46": "/** Build-time color tokens are complete CSS color values. Reference them with var(--token). */",
+        "63-80": "",
+        "86-107": "// Chrome tokens control the header and sidebar independently of the primary color.",
+        "110-115": "",
+        "125-128": "  // Tooltip foreground and background remain independent of the primary color.",
         "137-138": "",
+        "142-145": "",
+        "150-151": "",
         "161-163": "  // Use the text variants for labels on tinted status backgrounds.",
-        "363-364": "  // Mirror the light surface hierarchy in dark mode: page, section, then toolbar.",
-        "345-346": "  // Chrome colors shared across light and dark modes.",
-        "251-255": "  // Shell board behind the header and page content. Cards nested inside it still use the card token.",
-        "244-249": "  // Outer canvas behind the shell board. Layouts without a board use the page background.",
-        "234-238": "  // Light surfaces progress from page to section to toolbar. Borders and text use separate tokens.",
-        "218-219": "  // Chrome colors for the dark header and sidebar on light pages. Both modes share these values.",
-        "213-214": "  // Neutral color for aggregated categories in Top-N charts.",
+        "169-173": "  // Code blocks and the editor share these syntax and surface colors.",
+        "178-182": "  'code-comment': 'oklch(0.52 0.12 142)',\n  'code-keyword': 'oklch(0.48 0.2 264)',\n  'code-string': 'oklch(0.48 0.16 27)',\n  'code-number': 'oklch(0.55 0.12 165)',\n  'code-key': 'oklch(0.42 0.15 258)',",
+        "184-200": "  // Chart series colors are independent of the active primary color.",
         "206-207": "  // Reserve chart-6 through chart-10 for explicit Top-N charts with up to ten categories.",
-        "125-128": "  // Tooltip foreground and background remain independent of the primary color."
+        "213-214": "  // Neutral color for aggregated categories in Top-N charts.",
+        "217-219": "  // Chrome colors for the dark header and sidebar on light pages. Both modes share these values.",
+        "234-238": "  // Light surfaces progress from page to section to toolbar. Borders and text use separate tokens.",
+        "244-249": "  // Outer canvas behind the shell board. Layouts without a board use the page background.",
+        "251-255": "  // Shell board behind the header and page content. Cards nested inside it still use the card token.",
+        "257-269": "",
+        "295-297": "",
+        "325-329": "",
+        "340-341": "",
+        "344-346": "  // Chrome colors shared across light and dark modes.",
+        "351-353": "",
+        "363-364": "  // Mirror the light surface hierarchy in dark mode: page, section, then toolbar.",
+        "370-373": "  'surface-canvas': 'oklch(0.17 0 0)',\n  'surface-shell': N[9],",
+        "377-390": "// Softer text tones for colored themes in light mode."
       }
     },
     {
@@ -70,19 +91,26 @@
           "require('./design-tokens.cjs')"
         ]
       ],
-      "sha256": "0134891acfd940372896307679572c820443125bd2022fb1e5df7fce71f3fc9e",
+      "sha256": "51c5b100c30cfc3add84a4bb99a4cc62e55e8fc48b904c7012aabc6f18cebed7",
       "commentSourceSha256": "2076757b2dbefec16f942a2d2f8c5efcaea19c823b49c9f68a3463c05e508582",
       "commentEdits": {
         "53": "/** Map camelCase cockpit keys to kebab-case --cockpit-* variables. */",
         "146": "",
         "154": "",
         "173": "            // Preserve the hit area while the button scales down.",
+        "1-30": "/** Registers shared design tokens and emits their light and dark CSS variables. */",
+        "72-82": "",
+        "85-90": "    /** Indeterminate progress for table refreshes that keep existing rows visible. */",
+        "122-129": "",
         "163-164": "",
-        "274-275": "        // Disable ligatures in monospace text to keep operators such as -> and != distinct in logs.",
-        "263-265": "        // Apply softer text only to the light root when the host has selected a colored primary theme.",
-        "250-251": "          // Code font size and line height are shared with Monaco and independent of interface density.",
+        "198-210": "          // Derive the type scale from the configured base font size.",
+        "220-221": "          // Use unitless line heights so line boxes scale with the configured font size.",
+        "230-241": "          // Expose radius variables for Tailwind v4 utilities.",
         "247-248": "          // Share the monospace stack between host styles and the editor.",
-        "220-221": "          // Use unitless line heights so line boxes scale with the configured font size."
+        "250-251": "          // Code font size and line height are shared with Monaco and independent of interface density.",
+        "263-265": "        // Apply softer text only to the light root when the host has selected a colored primary theme.",
+        "270-272": "        // Enable disambiguated glyphs for machine-readable identifiers.",
+        "274-275": "        // Disable ligatures in monospace text to keep operators such as -> and != distinct in logs."
       }
     },
     {
@@ -106,12 +134,12 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "00be1a2628c1be855fa2faf06bd6865036c878988dbf5a7722477555d5c00b98",
+      "sha256": "f0a71ab6fd2089731879fb8ce184114b2bf80419c8a6b23e72ee17eb1cb8a949",
       "commentSourceSha256": "d4de8880f64e119198d8f9d0667ceb7b7c10cb3b53c9b9f54e0d942a3b0b1b26",
       "commentEdits": {
         "47": "",
         "97": "  // Touch handlers set the pressed state; Base UI handles the click.",
-        "34-37": "",
+        "1-37": "// Disabled buttons accept pointer hover for tooltips. Visual hover styles apply only to enabled buttons.",
         "104-105": "      // Expose the variant so theme styles can target outline and secondary buttons."
       }
     },
@@ -124,12 +152,11 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "9d96bdfd9c58c9158504e3115eb063f6b3c22e0ea1e8d283c8f5dea06704d2a0",
+      "sha256": "71eba2d011a28b6f3e26ab62f749cf7973ee555615951876b7d1d3b94ebfb583",
       "commentSourceSha256": "708c334700037b43f3a66572744ef82aab761190d19dff5684f13019159ceddf",
       "commentEdits": {
-        "7": "//    Semantic badge text uses the matching foreground token on a tinted background.",
         "38": "        // Use the same tinted background and semantic foreground as the destructive variant.",
-        "15-17": ""
+        "1-20": "// Use outline for neutral attributes and semantic variants for labels that convey an outcome."
       }
     },
     {
@@ -153,12 +180,10 @@
           "{collapsible && !!description && ("
         ]
       ],
-      "sha256": "b88c012418d7cf4fd18ef5f72b1fd68989023bfac655f4016a0341bda3a5ec74",
+      "sha256": "2939e8add4f0918d90b7ec61f047394a585f6dd87b9679b5bf30a5d7de80455c",
       "commentSourceSha256": "ae051f365d185ee6be0338ce477d3c3f8262f1dba1c148e41db6105f4ed3fbf7",
       "commentEdits": {
         "3": " * Optional icon, title, description and actions at the top of a page.",
-        "5": "",
-        "17": " * Plain banners keep actions available when the page header is hidden.",
         "40": "",
         "52": "  /** Fallback when the host does not supply a navigation title. */",
         "54": "  /** Appended to the resolved title. */",
@@ -169,18 +194,19 @@
         "64": "  /** Providing a callback displays the back button. */",
         "66": "  /** Actions shown on the right. */",
         "68": "",
-        "87": "/** The raised wrapper leaves bottom spacing to the content area. */",
         "93": "/** Flush uses a bottom border. Raised cards use a full border and the configured radius. */",
         "142": "",
         "173": "        {/* Hide the icon when the host disables page banner icons. */}",
         "189": "            /* The host can hide descriptions across all pages. */",
         "210": "            // Hide the toggle when descriptions are disabled globally.",
-        "9-10": " * - Plain is the default. Auto follows the host banner style.",
+        "213": "",
+        "5-13": " * Flush uses only a bottom border. Card adds a border, padding and the configured corner radius.\n * - Plain is the default. Auto follows the host banner style.\n * Auto reads data-page-banner-style from the host through CSS, including during server rendering.",
+        "15-17": " * The host hides the page header with data-page-banner=\"off\".\n * Plain banners keep actions available when the page header is hidden.",
         "19-20": " * When collapsible is enabled, hover or focus reveals the description toggle.",
-        "82-86": "/* Tailwind scans complete class names. Keep each variant a literal so its CSS is generated. */",
-        "15-16": " * The host hides the page header with data-page-banner=\"off\".",
-        "11-13": " * Auto reads data-page-banner-style from the host through CSS, including during server rendering.",
-        "6-8": " * Flush uses only a bottom border. Card adds a border, padding and the configured corner radius."
+        "73-87": "/* Tailwind scans complete class names. Keep each variant a literal so its CSS is generated. */\n/** The raised wrapper leaves bottom spacing to the content area. */",
+        "96-109": "/** Board layouts use the surrounding surface as the header boundary. */",
+        "159-160": "",
+        "197-201": ""
       }
     },
     {
@@ -192,11 +218,11 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "f2598bf1d967c2b7c4d85231a73ff40067541c86a34ecf21ab2aec256b44e2fd",
+      "sha256": "60ffd01158a736c79c77fe1c1586c5d60b94a602fa60e2b3ddf0032fa704daca",
       "commentSourceSha256": "fa82b4e3f29e6ec19aeda9840257e67ec3c3985cc41b43ed39c701fea0e97eda",
       "commentEdits": {
-        "6": " * Forward containerRef and containerClassName to the horizontal scroll container.",
-        "17-20": "",
+        "5-21": "/** containerRef and containerClassName target the scroll wrapper. className targets the table. */",
+        "84-94": "",
         "96-97": "",
         "111-112": "        // Keep header labels at regular weight even inside a bold header cell."
       }
@@ -291,12 +317,9 @@
           ""
         ]
       ],
-      "sha256": "917dbd138875e2c1daf9cf582e4890f608a09ec487f7789fb307cb4fff10afc1",
+      "sha256": "65f01a7fd686c5b91ea58b8b6064d8e0a5affeb415c7567739f658a6d05d79a3",
       "commentSourceSha256": "a4cfbb075fa56d2db61ec8f85d5333a78abf9d567c62818b4dd01174ce45c1ca",
       "commentEdits": {
-        "3": "// Filter chip for resource lists. Selected values appear beside the filter title.",
-        "11": "//   FilterSelect shows all items when a clearable filter has no selection.",
-        "22": "// The trigger grows to fit the selected values.",
         "39": "// Forward popup props and the ref to the trigger; keep clear buttons outside it.",
         "51": "  /** Filter dimension displayed on the chip and used in the search placeholder. */",
         "54": "  /** The option label still supplies search text and the accessible name. */",
@@ -307,15 +330,19 @@
         "88": "",
         "90": "",
         "93": "  /** Return matching options and retain selected options so their labels remain available. */",
+        "105": " *   title=\"Status\"",
         "153": "      // Select All defaults on for multiple selection. Single-select ignores it.",
         "197": "",
         "209": "              {/* Show up to maxDisplay values. Each visible value can be removed independently in multi-select mode. */}",
-        "247": "",
-        "163-164": "      // Size the popup to its options independently of the trigger chip.",
+        "3-28": "// Use FilterSelect for optional list filters. A clearable filter shows “All” when empty.\n// Use DataSelect for controls that always show a current value, such as page size or view mode.",
+        "65-70": "  /** Show up to maxDisplay selected values (default 1), then summarize the rest as +N. */",
+        "72-77": "  /** Enable popup search. Defaults to false. */",
+        "79-84": "  /** Select All applies to the visible options in multiple-selection mode. Defaults to true. */",
         "149-150": "      // FilterSelect disables search by default, overriding the combobox default.",
-        "79-80": "  /**\n   * Show Select All for multiple selections (enabled by default). Single-select ignores this option.",
-        "72-73": "  /**\n   * Show a search field inside the popup. Defaults to false.",
-        "65-66": "  /**\n   * Maximum number of selected values shown individually. Defaults to one; additional values appear as +N."
+        "163-164": "      // Size the popup to its options independently of the trigger chip.",
+        "173-174": "",
+        "183-191": "",
+        "243-248": "              {/* Allow clearing a single selection or values hidden behind +N. */}"
       }
     },
     {
@@ -345,7 +372,7 @@
           "\"../i18n/index\""
         ]
       ],
-      "sha256": "46fe1f39acfdf35fef18c7f8c9f44179d2798039f5c0d170ae4bac531420346b",
+      "sha256": "377b6efab79ccc985b3945fef80fa24bc28e6c317e0c63904ea0802b9a115685",
       "commentSourceSha256": "aa3f001dada2a47ae7e3a9a3ceecdc1c8d1996fc12564878d09a8075ce55ac3b",
       "commentEdits": {
         "56": "/** A display name or a name paired with a separate confirmation ID. */",
@@ -360,19 +387,16 @@
         "99": "  /** Defaults to the localized Cancel label. */",
         "101": "  /** Defaults to a localized progress label for the action or a generic processing label. */",
         "103": "  /** Resolving closes the dialog. Rejecting keeps it open. */",
-        "108": "/** These action verbs default to the destructive tone. */",
-        "109": "// These Chinese verbs are identifiers. Callers supplying a translated action should set tone explicitly.",
         "155": "  // Reset the confirmation text and uncontrolled checkbox each time the dialog opens.",
         "164": "  // Confirmation is case-sensitive and includes leading and trailing whitespace.",
         "183": "      // Keep the dialog open on failure so the caller can display the error.",
         "248": "",
-        "202-203": "      {/* Override both width selectors because the base width is scoped to the size variant. */}",
-        "112-115": "/** Resolve the exact text to type. An empty token disables typed confirmation. */",
-        "87-90": "  /**\n   * Use true for the default token, a string for an exact token, or false to disable typing. Destructive\n   * actions with items default to the item ID (or name) for one item and \"delete\" for a batch.\n   */",
+        "3-34": "// Destructive actions can require a typed confirmation. The dialog closes when onConfirm resolves and stays open if it rejects.",
         "76-79": "  /** Action verb used to derive localized labels, the default tone and the confirmation requirement. */",
-        "25-28": "// The dialog closes when onConfirm resolves. Reject or rethrow on failure and pass the error via the\n// error prop so it stays visible.",
-        "18-23": "// For a single item pass { name, id } to display its name and verify its ID. Multiple items use the\n// batch token unless confirm supplies another string. If the displayed name already matches the token,\n// the copy control appears on the item itself.",
-        "12-16": "// The action verb supplies default labels and tone. Recognized destructive verbs also enable typed\n// confirmation when items are present. Override individual props as needed, or omit action for a simple\n// confirmation."
+        "88-89": "   * Use true for the default token, a string for an exact token, or false to disable typing. Destructive\n   * actions with items default to the item ID (or name) for one item and \"delete\" for a batch.",
+        "108-109": "/** These action verbs default to the destructive tone. */\n// These Chinese verbs are identifiers. Callers supplying a translated action should set tone explicitly.",
+        "112-115": "/** Resolve the exact text to type. An empty token disables typed confirmation. */",
+        "202-203": "      {/* Override both width selectors because the base width is scoped to the size variant. */}"
       }
     }
   ]

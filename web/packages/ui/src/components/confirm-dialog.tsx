@@ -1,30 +1,6 @@
 "use client"
 
-// ConfirmDialog —— 平台唯一的确认弹窗（freeland#337，LF 2026-09-11 定）。
-//
-// ── 为什么只有一个 ──────────────────────────────────────────────────────────
-// 此前是三个：ConfirmDialog（普通二次确认）、ConfirmDeleteDialog（批量 + 清单 + 抄 delete）、
-// NameConfirmDeleteDialog（单删 + 抄标识 + 级联勾选）。三者都是 AlertDialog + TypeToConfirm，
-// 各写了一遍标题、描述、footer、loading、关闭拦截；差别只是「有没有清单」「抄什么」
-// 「有没有勾选项」—— 都是 props 层面的开关，而且默认值能从**动作词**和 **items 数量**机械推出。
-// 三个名字等于让页面自己判断「我是哪种」，而那正是规范替它做过的判断。
-//
-// The action verb supplies default labels and tone. Recognized destructive verbs also enable typed
-// confirmation when items are present. Override individual props as needed, or omit action for a simple
-// confirmation.
-//
-// For a single item pass { name, id } to display its name and verify its ID. Multiple items use the
-// batch token unless confirm supplies another string. If the displayed name already matches the token,
-// the copy control appears on the item itself.
-//
-// The dialog closes when onConfirm resolves. Reject or rethrow on failure and pass the error via the
-// error prop so it stays visible.
-//
-// ── 宽度 ────────────────────────────────────────────────────────────────────
-// AlertDialog 基类是 24rem（384px）。本弹窗最多有五块（标题 / 描述 / 清单 / 勾选 / 闸门），
-// 闸门里还有一条 36 字符的 uuid，384 装不下 —— 默认宽度 = 基类 + 100px（LF 2026-09-11）。
-//
-// 底座是 AlertDialog：模态强制，点遮罩 / Esc 不关 —— 确认类弹窗不该被误触关闭（4.7）。
+// Destructive actions can require a typed confirmation. The dialog closes when onConfirm resolves and stays open if it rejects.
 
 import * as React from "react"
 import { AlertTriangle } from "lucide-react"

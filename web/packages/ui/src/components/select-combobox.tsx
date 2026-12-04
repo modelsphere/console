@@ -1,18 +1,6 @@
 "use client"
 
-/**
- * Internal data picker used by Select for searchable, multiple, remote, clearable and loading modes. Consumers use Select or compose SelectRoot primitives for a custom control.
- *
- * **底座是 Base UI 的 Combobox 原语**（早前是 Radix Popover + 手搓
- * 键盘/ARIA）。Portal/碰撞定位、↑↓/Home/End/Enter/Esc、combobox ARIA、高亮跟随滚动
- * 全部来自原语。本层保留的是**数据语义**：本地/远程双模（远程时 filter={null}，
- * 过滤权在父方）、滚动分页、全选行（含「仅全选已加载」半选语义）、renderOption、
- * checkAlign、清空。items 传 value 字符串、过滤自算 —— 为了让 filterOption 拿到
- * 完整 option 对象（Base UI 内置过滤只见字符串）。
- *
- * 能力面与旧版兼容：本地/远程搜索双模、滚动分页（onLoadMore/hasMore/loading）、
- * clearable、renderOption、icon/disabled 选项；新增 multiple 多选。
- */
+/** Internal picker for searchable, remote and multiple selections. Use DataSelect or FilterSelect in pages. */
 
 import * as React from "react"
 import { useState, useEffect, useRef, useCallback } from "react"
@@ -26,7 +14,6 @@ import { SelectEmpty } from "./select-empty"
 import { SelectOptionContent } from "./select-option-content"
 import { useUiT, useUiLocale, formatList } from "../i18n/index"
 
-// ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface SelectComboboxOption {
   value: string
@@ -130,7 +117,6 @@ export interface SelectComboboxProps<T extends SelectComboboxOption = SelectComb
   checkAlign?: "left" | "right"
 }
 
-// ─── Component ───────────────────────────────────────────────────────────────
 
 export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOption>({
   id,
@@ -322,31 +308,12 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
           <button
             type="button"
             className={cn(
-              // 与 ui/select 的 SelectTrigger、ui/input 的 Input 保持**同一高度**。
-              //
-              // 原值是 h-10，注释还写着「同一尺寸基准」—— 那是 Radix 时代的事实。
-              // 切 Base UI 后 shadcn 把 Input 和 SelectTrigger 都降到了 h-8，
-              // 这边没跟，于是 DataSelect 的两个引擎高度差了一档：同一排筛选里，
-              // 纯枚举的下拉 32px、带 clearable/搜索的下拉 40px，参差不齐。
-              //
-              // 门面的意义就是**对外只有一个 DataSelect**，用户不该因为传了个
-              // clearable 就看到高度跳变。所以这里对齐到 h-8，两个引擎口径统一。
-              // 底色与其余表单控件完全一致：亮色 `bg-background`、暗色 `dark:bg-input/30`
-              // （见 PATTERNS 的 surface token 表末条）。此前只有 `bg-background`，
-              // 暗色下那是接近纯黑的画布色 —— 运行日志工具栏里 Pod 选择器比旁边的
-              // 搜索框深一截就是它（2026-09-03 LF 截图指出，与 QuantityInput 同一个毛病）。
               "flex h-8 w-full min-w-[120px] items-center justify-between gap-1 rounded-md border border-input bg-background px-3 text-sm ring-offset-background dark:bg-input/30",
               "focus:outline-hidden focus-within:border-ring",
               triggerDisabled ? "cursor-not-allowed opacity-50" : "cursor-pointer not-focus-within:hover:border-ring/40",
               className
             )}
             style={width ? { width } : undefined}
-            /*
-              加载中把「在等什么」说出来。禁用的 button 仍然会弹原生 title
-              （这里没有 `pointer-events-none`，所以 hover 收得到）。
-              不用 Tooltip：那是给"要解释的语义"的，这里只是一个转瞬即逝的状态，
-              挂一个受控浮层组件不划算，而且它在禁用元素上要额外包一层才收得到事件。
-            */
             title={initialLoading ? t("selectCombobox.loadingData") : undefined}
           >
             <span
@@ -374,12 +341,6 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                   aria-label={t("shared.clear")}
                 />
               )}
-              {/*
-                候选还在路上时**框里就要看得出来** —— 只在浮层里写「加载中…」，
-                用户得先点开才知道在等什么，而多数人看到一个空下拉会直接以为没有数据。
-                箭头换成转圈：位置不动、不占额外宽度。首次加载期间触发器同时禁用
-                （见上方 `initialLoading`）。
-              */}
               {loading ? (
                 <Spinner size="sm" className="text-muted-foreground" aria-label={t("selectCombobox.loadingOptions")} />
               ) : (
@@ -404,10 +365,6 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
              * Anchor mode grows from the trigger width to fit the longest option within the available viewport.
              * Content mode sizes independently of the trigger and constrains long labels.
              */
-            //
-            // 动画与 `SelectContent` **逐字对齐**：同一个 `DataSelect` 门面，
-            // 加不加 searchable 走的引擎不同，弹层却不该一个有淡入缩放、一个"啪"地出现
-            // —— 用户看到的是同一个下拉，两种出场方式只会读成"卡了一下"。
             className={cn(
               "w-max origin-(--transform-origin) rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-hidden",
               popupWidth === "content" ? "min-w-40 max-w-[32rem]" : "min-w-(--anchor-width) max-w-(--available-width)",
@@ -439,7 +396,6 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                       : false
                 }
                 onClick={toggleSelectAll}
-                // 悬停底色与选项行同一档（LF 2026-09-14）：同一张弹层里两种深浅的灰会被读成两类控件
                 className="flex cursor-pointer items-center gap-2 border-b border-border px-3 py-1.5 text-sm hover:bg-accent"
               >
                 <Checkbox
@@ -461,8 +417,6 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
             )}
 
             <ComboboxPrimitive.List
-              // gap-0.5：行与行之间留一线（LF 2026-09-14）。行有圆角和悬停底色，
-              // 贴在一起时两块底色连成一条，读不出「这是几行」。
               className="flex max-h-60 flex-col gap-0.5 overflow-y-auto p-1 empty:hidden"
               onScroll={handleScroll}
             >
@@ -475,20 +429,8 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
                     key={v}
                     value={v}
                     disabled={option.disabled}
-                    /*
-                      与 `SelectItem`（ui/select.tsx 文件头第 4 条）逐字同一套：
-                      悬停 / 键盘高亮给底色，选中给**主色文字 + 主色对钩、不给底色**。
-                      底色是「现在指着谁」，选中是「选了谁」—— 两件事抢同一个通道，
-                      就会出现「鼠标划过别行之后，选中那行变淡」（LF 2026-09-14）。
-                      多选另说：选中状态由行首的复选框表达，与「全选」那行同款。
-                    */
                     className={cn(
                       "flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-sm",
-                      // 字色一概不动（LF 2026-09-14 定死）：这一层只剩正常与禁用两个含义。
-                      // 选中由对钩 / 复选框表达。
-                      //
-                      // 底色分两路（见 kbdNav 的注释）：鼠标走 `hover`，**每一行都吃、
-                      // 包括选中行**；键盘走 `data-highlighted`，且只在键盘真的在走时才画。
                       "hover:bg-accent",
                       kbdNav && "data-highlighted:bg-accent",
                       // Disabled options suppress pointer interaction and keyboard highlight styling.

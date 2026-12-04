@@ -46,7 +46,7 @@ npm run typecheck
 npm test
 ```
 
-Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. Existing components keep their historical comments. For new files, `omitUpstreamComments` filters upstream prose while preserving license notices, type annotations and tool directives. For existing files, `commentEdits` identifies the upstream lines with new or superseded comments. The source hash guards these ranges when updating the pinned revision. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
+Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. For new files, `omitUpstreamComments` filters upstream prose while preserving license notices, type annotations and tool directives. For existing files, `commentEdits` records which pinned source comments to omit or replace with concise English descriptions of behavior and usage. The source hash guards these ranges when updating the pinned revision. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
 
 | Pattern | Rise example in the pinned extension repository | Console page |
 |---|---|---|

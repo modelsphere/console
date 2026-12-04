@@ -3,16 +3,13 @@
 @import "@fontsource-variable/inter";
 @config "../tailwind.config.ts";
 
-/* Colour variables (:root and .dark, OKLCH) come from the @modelsphere/ui preset,
-   which carries Rise Global's values. Below: shell chrome only, measured on a
-   live Global console. <html data-layout> is written by src/shell/preferences.ts. */
+/* The UI preset defines shared colors. Layout-specific shell colors are scoped here. */
 @layer base {
   :root:root {
-    /* Shell chrome, used by src/shell/Layout.tsx only. */
     --shell-foreground: oklch(0.205 0 0);
     --shell-sidebar: oklch(0.985 0 0);
     --shell-sidebar-border: oklch(0.922 0 0);
-    /* Global's default "semi-dark header" (mixed-nav, classic). */
+    /* Dark header in mixed and classic layouts. */
     --shell-header-dark: oklch(0.28 0.037 260);
     --shell-header-dark-foreground: oklch(0.985 0 0);
     --shell-header-dark-border: oklch(0.372 0.039 257.3);

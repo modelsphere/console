@@ -29,17 +29,7 @@ import type { ApplicationItem } from "./applications";
 import { applicationNavigation } from "./application-navigation";
 import { LOCALES, navLabel, useLocale, useT } from "@/shell/i18n";
 
-// The console shell in Rise Global's layouts, picked in the preferences panel.
-// Sizes, colours and classes follow rise-global console/src/components/layout
-// (app-shell, scoped-sidebar-layout, collapsible-sidebar, top-nav) and were
-// checked against a live Global console:
-//
-//   minimal    gradient canvas; transparent sidebar; header + page on one white rounded board
-//   mixed-nav  full-width dark header; sidebar attached with a border; grey page
-//   classic    as mixed-nav, but the sidebar is a floating card
-//
-// Collapse state and the preferences panel live here, outside the per-layout
-// tree, so switching layout keeps both.
+// Keep sidebar and preference panel state across layout changes.
 export function Layout({ modules, children }: { modules: ConsoleModule[]; children: ReactNode }) {
   const { has } = usePermissions();
   const t = useT("shell");
@@ -145,12 +135,6 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
   );
 }
 
-// Global's default chrome is a dark header except in minimal, where it is fixed
-// to white on the board. Dark values are Global's measured .dark header.
-//
-// chipWarn is the auth-disabled state on the user button itself: no extra element
-// in the bar, the state rides on the identity. chipDot colours the dot's ring to
-// whatever is behind the avatar, so it reads as a badge on both tones.
 const TONE = {
   light: {
     bar: "border-b bg-card text-[var(--shell-foreground)]",
@@ -295,8 +279,6 @@ function TopBar({
   );
 }
 
-// Global's top-bar language widget: same locale state as the preferences
-// panel's switch, drawn as an icon so it fits both header tones.
 function LocaleMenu({ iconClass }: { iconClass: string }) {
   const t = useT("shell");
   const { locale, setLocale } = useLocale();
