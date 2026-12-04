@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router";
 import {
   PanelTabsVariantContext,
   Badge,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -12,7 +13,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuGroup,
 } from "@modelsphere/ui";
-import { LogOut, Boxes, KeyRound, UserRound, ChevronDown, ExternalLink, Sun, Moon, ChevronLeft, ChevronRight, PanelLeft, Palette, Languages, Check, SunMoon } from "lucide-react";
+import { LogOut, Boxes, KeyRound, UserRound, ChevronDown, ExternalLink, Sun, Moon, ChevronLeft, ChevronRight, Palette, Languages, Check, SunMoon } from "lucide-react";
 import { useAuth } from "@/shell/auth";
 import { usePermissions } from "@/shell/permissions";
 import { ChangePasswordDialog } from "@/shell/ChangePasswordDialog";
@@ -105,19 +106,19 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
   );
   const top = <TopBar
     links={links} applications={twoColumns && !groupRail ? [] : applications} userMenuLinks={userMenuLinks}
-    collapse={board ? { collapsed, toggle } : undefined} onPreferences={() => setPrefsOpen(true)} />;
+    onPreferences={() => setPrefsOpen(true)} />;
   const side = (
     <aside data-slot="shell-sidebar" style={{ ...secondary.style, width: collapsed ? sidebar.collapsedWidth : sidebar.width }}
       className={`${secondary.className} flex shrink-0 flex-col overflow-hidden transition-[width] duration-300 motion-reduce:transition-none ${board ? "" : "bg-sidebar text-sidebar-foreground"} ${layout === "classic" ? "my-3 ml-3 rounded-lg" : board ? "" : "border-r border-sidebar-border"}`}>
       <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-1 pb-1 pt-4" : "px-3.5 py-4"}`}>
         <Sidebar key={activeID} groups={sideGroups} collapsed={collapsed} board={board} accordion={sidebar.accordion} collapsedShowTitle={sidebar.collapsedShowTitle} flattenOnCollapse={groupRail} />
       </nav>
-      {!board && <div className="border-t border-border p-2">
-        <button type="button" onClick={toggle} aria-label={t(collapsed ? "layout.expandSidebar" : "layout.collapseSidebar")}
-          className="flex h-8 w-full items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
+      <div className="shrink-0 border-t border-border p-2">
+        <Button type="button" variant="ghost" size="sm" onClick={toggle} aria-expanded={!collapsed}
+          aria-label={t(collapsed ? "layout.expandSidebar" : "layout.collapseSidebar")} className="h-8 w-full justify-center px-2">
           {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
-        </button>
-      </div>}
+        </Button>
+      </div>
     </aside>
   );
   const shell = board ? (
@@ -177,13 +178,11 @@ function TopBar({
   links,
   applications,
   userMenuLinks,
-  collapse,
   onPreferences,
 }: {
   links: NavItem[];
   applications: ApplicationItem[];
   userMenuLinks: UserMenuLink[];
-  collapse?: { collapsed: boolean; toggle: () => void };
   onPreferences: () => void;
 }) {
   const { me, logout } = useAuth();
@@ -200,16 +199,6 @@ function TopBar({
 
   return (
     <header style={chrome.style} className={`${chrome.className} flex h-14 shrink-0 items-center gap-2 px-2 sm:gap-3 sm:px-4 ${t.bar}`}>
-      {collapse && (
-        <button
-          type="button"
-          onClick={collapse.toggle}
-          aria-label={tr(collapse.collapsed ? "layout.expandSidebar" : "layout.collapseSidebar")}
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${t.icon}`}
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
-      )}
       <NavLink to="/" aria-label="ModelSphere" className="flex shrink-0 items-center gap-2.5">
         <Boxes className={`h-[26px] w-[26px] shrink-0 ${t.logo}`} />
         <span className="hidden text-sm font-semibold sm:inline">ModelSphere</span>

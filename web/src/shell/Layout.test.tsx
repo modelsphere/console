@@ -57,6 +57,18 @@ function render() {
   );
 }
 
+describe("sidebar collapse control", () => {
+  it.each(["minimal", "classic", "mixed-nav", "vertical-two-column-nav", "sidebar-mixed-nav", "header-mixed-nav", "sidebar-header-mixed-nav"])(
+    "renders one toggle below the sidebar navigation in %s", layout => {
+      state.layout = layout;
+      setLocale("en-US");
+      const html = render();
+      expect(html.match(/aria-label="Collapse sidebar"/g)).toHaveLength(1);
+      expect(html.match(/<aside\b[^>]*>[\s\S]*?<\/aside>/)?.[0]).toMatch(/<\/nav>[\s\S]*aria-label="Collapse sidebar"/);
+    },
+  );
+});
+
 describe("plug-in account menu links", () => {
   it.each(["minimal", "classic", "mixed-nav"])("renders the resolved link before the account actions in %s", layout => {
     state.layout = layout;
