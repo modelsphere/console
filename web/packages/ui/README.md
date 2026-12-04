@@ -83,7 +83,6 @@ const [view, setView] = useListState("model-services", location.key, {
 />
 ```
 
-CI builds the Model Fleet plugin at a pinned commit against a fresh Console checkout, including a newly built SDK and the unbuilt UI package. Update that pin deliberately when changing the consumer contract. Runtime backend compatibility is separate from this frontend build check.
 
 ## Languages
 

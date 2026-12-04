@@ -808,10 +808,3 @@ Model Fleet builds against the same `@modelsphere/ui` source that Console expose
 | Export `DetailLoadState` and its props from the UI package | Loading and unavailable detail pages retain the same title, navigation and tabs without importing Console modules. |
 | Keep `useListState` independent of the router | A caller supplies its list and history-entry identities; only the latest entry per list is retained in memory. |
 | Make hover expansion opt-in | Existing click-only tables keep their behavior. Mouse previews do not mutate controlled expansion keys, while keyboard and touch controls stay available. |
-| Build a pinned Model Fleet checkout in CI | A successful local build must not depend on uncommitted SDK or UI changes in a sibling checkout. |
-
-```text
-fresh Console checkout -> install web dependencies -> build SDK
-                                                    |
-pinned Model Fleet checkout -> install dependencies -> tests -> typecheck -> bundle -> Helm package
-```
