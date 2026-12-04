@@ -1,4 +1,5 @@
-// Canonical ICU message keys; other locales use this structure.
+// 设计系统组件的默认文案，中文为真源。key 结构与 ui.en-US.ts 必须一致（类型检查 + i18n/locales.test.ts）。
+// 语法为 ICU：插值 {name}；中文值不写 plural / select；字面花括号写成 '{'…'}'。
 const zhCN = {
   shared: {
     cancel: "取消",

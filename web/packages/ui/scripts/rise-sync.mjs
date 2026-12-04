@@ -84,9 +84,26 @@ function omitUpstreamComments(source, filename) {
   return result + source.slice(cursor);
 }
 
+// Line ranges refer to the pinned upstream source, before import and API adaptations.
+function applyCommentEdits(source, file) {
+  if (!file.commentEdits) return source;
+  if (digest(source) !== file.commentSourceSha256) {
+    throw new Error(file.source + ": review comment edits against the new upstream revision");
+  }
+  const lines = source.split("\n");
+  const edits = Object.entries(file.commentEdits).map(([range, comment]) => {
+    const [first, last = first] = range.split("-").map(Number);
+    return { first, last, comment };
+  });
+  for (const { first, last, comment } of edits.sort((a, b) => b.first - a.first)) {
+    lines.splice(first - 1, last - first + 1, ...(comment ? [comment] : []));
+  }
+  return lines.join("\n");
+}
+
 function readUpstream(file) {
   const source = execFileSync("git", ["-C", values.upstream, "show", lock.commit + ":design/" + file.source], { encoding: "utf8" });
-  let adapted = omitUpstreamComments(source, file.target);
+  let adapted = file.omitUpstreamComments ? omitUpstreamComments(source, file.target) : applyCommentEdits(source, file);
   for (const [from, to] of file.replacements ?? []) {
     if (!adapted.includes(from)) throw new Error(file.source + ": adaptation no longer matches: " + from);
     adapted = adapted.replaceAll(from, to);

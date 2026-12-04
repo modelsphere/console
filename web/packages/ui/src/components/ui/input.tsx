@@ -22,6 +22,7 @@ function OldInput({ className, type, ...props }: React.ComponentProps<"input">) 
 
 
 export type InputProps = React.ComponentProps<"input"> & {
+  /** Text and search inputs expand on focus by default inside table filters. Set false to disable. */
   expandable?: boolean
 }
 

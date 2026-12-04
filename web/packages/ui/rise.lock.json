@@ -9,22 +9,30 @@
     {
       "source": "tokens/colors.js",
       "target": "tokens/colors.cjs",
-      "sha256": "3a664e4cdf5b16c6bf998dda604d4b2353b1d9460fbb9731beb8a30fc6ded414"
+      "sha256": "ae3f1d614f011aa290a7f955978a9fb7ed6c7a7485c5359994c380155af5904b",
+      "commentSourceSha256": "af9a8a49165eba920677fbd8ac8e1253373a1ad1b272aba057d5a312df13fe75",
+      "commentEdits": {
+        "308": "",
+        "317": "  'code-line-number': 'oklch(0.62 0 0)',",
+        "395": "",
+        "137-138": "",
+        "161-163": "  // Use the text variants for labels on tinted status backgrounds."
+      }
     },
     {
       "source": "tokens/build-semantic-colors.js",
       "target": "tokens/build-semantic-colors.cjs",
-      "sha256": "5b64e6f6182fc72d68e88887cf424a2dc6b0c01fe2b26b0540608b905d57bfba"
+      "sha256": "19694e930ad7f3d8127df24f21250688458e1097646dc1dd2387415edd8eb2cf"
     },
     {
       "source": "tokens/viz-colors.js",
       "target": "tokens/viz-colors.cjs",
-      "sha256": "5dd6c03a60b3c4cd1e547b8c45b4bb6dbff4568e6f8ba7848ad373451727e706"
+      "sha256": "63be7752c7a0fe32f822e804ff465205cfb5097af7b8bf14d5fadb3d4d99b52c"
     },
     {
       "source": "tokens/design-tokens.js",
       "target": "tokens/design-tokens.cjs",
-      "sha256": "cac4a68fb1ad30dc2a66b197620ffdc4bc694353955ef4000a695f48b7cc9a5a"
+      "sha256": "a67f6d9a86e0f398ad90a87c2c289334f3470e2381e5850104b24dc9e1ab6902"
     },
     {
       "source": "tokens/tailwind-preset.js",
@@ -47,7 +55,14 @@
           "require('./design-tokens.cjs')"
         ]
       ],
-      "sha256": "28888881d4925e9762d1fa8487c98750ad0222e8831ad16ec6fea1fc5f52f9d6"
+      "sha256": "6974d6bf05a350d9b37d4f07dc7ffcd1778700c911a369b5b9d84ac5546ab77d",
+      "commentSourceSha256": "2076757b2dbefec16f942a2d2f8c5efcaea19c823b49c9f68a3463c05e508582",
+      "commentEdits": {
+        "146": "",
+        "154": "",
+        "173": "            // Preserve the hit area while the button scales down.",
+        "163-164": ""
+      }
     },
     {
       "source": "tokens/palettes.js",
@@ -58,7 +73,8 @@
           "require('./colors.cjs')"
         ]
       ],
-      "sha256": "02993b6b494ec34d15bed5d0cfd7e6e90a603da95ddbb96a8b06dbe6691f68ac"
+      "sha256": "02993b6b494ec34d15bed5d0cfd7e6e90a603da95ddbb96a8b06dbe6691f68ac",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/ui/button.tsx",
@@ -69,7 +85,13 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "25f633c6bf0a8a7aa623c865b3edc8d5107f524af968b04bdaf4631fcbc527bb"
+      "sha256": "e9e7715daeda39766890ba2ecc630a8d29d74a9021cdc721c39e34115914ae0c",
+      "commentSourceSha256": "d4de8880f64e119198d8f9d0667ceb7b7c10cb3b53c9b9f54e0d942a3b0b1b26",
+      "commentEdits": {
+        "47": "",
+        "97": "  // Touch handlers set the pressed state; Base UI handles the click.",
+        "34-37": ""
+      }
     },
     {
       "source": "src/components/ui/badge.tsx",
@@ -80,7 +102,12 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "5711b055c8be9437d2f54cfe8d2c9aed2a438faf58c4e1e52f17a36297c92663"
+      "sha256": "747964865cb8d6bc48209a67815b1e97137861ba249c73b7b6956b6e6446c55b",
+      "commentSourceSha256": "708c334700037b43f3a66572744ef82aab761190d19dff5684f13019159ceddf",
+      "commentEdits": {
+        "7": "//    Semantic badge text uses the matching foreground token on a tinted background.",
+        "15-17": ""
+      }
     },
     {
       "source": "src/components/page-banner.tsx",
@@ -92,7 +119,7 @@
         ],
         [
           "export interface PageBannerProps {",
-          "export interface PageBannerProps {\n  collapsible?: boolean"
+          "export interface PageBannerProps {\n  /** 有描述时是否显示「收起描述」按钮 */\n  collapsible?: boolean"
         ],
         [
           "  inheritNavigation = true,",
@@ -101,13 +128,23 @@
         [
           "{!!description && (",
           "{collapsible && !!description && ("
-        ],
-        [
-          "  inheritNavigation?: boolean",
-          "  /** When enabled, the navigation title takes precedence over title. */\n  inheritNavigation?: boolean"
         ]
       ],
-      "sha256": "3d6c041e9d76967d951aac388114f6819d2885d984a94e5beba7747f8b2f8c67"
+      "sha256": "eb4accd33548e11a17f503ab95b4ebb842081bf33a45577c33c2879a6e179767",
+      "commentSourceSha256": "ae051f365d185ee6be0338ce477d3c3f8262f1dba1c148e41db6105f4ed3fbf7",
+      "commentEdits": {
+        "5": "",
+        "17": " * Plain banners keep actions available when the page header is hidden.",
+        "40": "",
+        "52": "  /** Fallback when the host does not supply a navigation title. */",
+        "54": "  /** Appended to the resolved title. */",
+        "56": "",
+        "58": "  /** When enabled, the navigation title takes precedence over title. */",
+        "68": "",
+        "142": "",
+        "9-10": " * - Plain is the default. Auto follows the host banner style.",
+        "19-20": " * When collapsible is enabled, hover or focus reveals the description toggle."
+      }
     },
     {
       "source": "src/components/ui/table.tsx",
@@ -118,7 +155,13 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "a69787d76afda3ab494321df1e844768701536a0c9e56a07a805c171793b32cf"
+      "sha256": "ed418f8e0d08961d554839bc3c0d08252e5ce077589df3ab778025d91e0a3c5d",
+      "commentSourceSha256": "fa82b4e3f29e6ec19aeda9840257e67ec3c3985cc41b43ed39c701fea0e97eda",
+      "commentEdits": {
+        "17-20": "",
+        "96-97": "",
+        "111-112": "        // Keep header labels at regular weight even inside a bold header cell."
+      }
     },
     {
       "source": "src/components/resource-name-cell.tsx",
@@ -129,7 +172,8 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "5f475b6b3bf25a4815ce503d1272d305461f348d1a250fc0fd4c4e1b97a29288"
+      "sha256": "5f475b6b3bf25a4815ce503d1272d305461f348d1a250fc0fd4c4e1b97a29288",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/value-text.tsx",
@@ -152,7 +196,8 @@
           "  /** Display override; copying always uses value. */\n  display?: React.ReactNode"
         ]
       ],
-      "sha256": "ba0467817e4f85783acb862c6e32b8ca150204b589fdffecebb495c9f54a649e"
+      "sha256": "ba0467817e4f85783acb862c6e32b8ca150204b589fdffecebb495c9f54a649e",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/value-text-model.ts",
@@ -163,7 +208,8 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "4ff89c686f9dd226189c320776013357a19a10001ce8416ac8533190cc125fdd"
+      "sha256": "4ff89c686f9dd226189c320776013357a19a10001ce8416ac8533190cc125fdd",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/ui/input.tsx",
@@ -174,12 +220,17 @@
           "from \"../../utils\""
         ]
       ],
-      "sha256": "9d1278d9de36954842a6878fb3894d70b164e609ccd5b38801f97c9052d1cf1b"
+      "sha256": "aaf570e6b614eb06380be58b9362d66f50751fd9f2d5a07d99a07b25ab68af06",
+      "commentSourceSha256": "bd92f8d4bc05924f78701e94dd8879581e1081eb07503c7f9983fe7b484e7aae",
+      "commentEdits": {
+        "25": "  /** Text and search inputs expand on focus by default inside table filters. Set false to disable. */"
+      }
     },
     {
       "source": "src/components/ui/input-context.ts",
       "target": "src/components/ui/input-context.ts",
-      "sha256": "061bd580020a68cf40f3ddf38e2bed0d3fd3288d10a7e23333839fad91efd2c8"
+      "sha256": "061bd580020a68cf40f3ddf38e2bed0d3fd3288d10a7e23333839fad91efd2c8",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/filter-select.tsx",
@@ -202,12 +253,27 @@
           ""
         ]
       ],
-      "sha256": "53f8abbe97f0130d0a8b7b2e260ade2ad836cae3312e716d016282d5ffdf59c5"
+      "sha256": "264bd6a9357748af8a32a4424f0382dd6a268ffec38c76a164144c677e606926",
+      "commentSourceSha256": "a4cfbb075fa56d2db61ec8f85d5333a78abf9d567c62818b4dd01174ce45c1ca",
+      "commentEdits": {
+        "11": "//   FilterSelect shows all items when a clearable filter has no selection.",
+        "22": "// The trigger grows to fit the selected values.",
+        "39": "// Forward popup props and the ref to the trigger; keep clear buttons outside it.",
+        "54": "  /** The option label still supplies search text and the accessible name. */",
+        "56": "",
+        "86": "  /** Clearable filters show “All” when empty. Defaults to true. */",
+        "88": "",
+        "90": "",
+        "93": "  /** Return matching options and retain selected options so their labels remain available. */",
+        "197": "",
+        "247": ""
+      }
     },
     {
       "source": "src/components/segmented-control.tsx",
       "target": "src/components/segmented-control.tsx",
-      "sha256": "b4e0c991df6c70bc80205a25bc949a8a3d0cf1d9c40f9694fdea59449dd04409"
+      "sha256": "b4e0c991df6c70bc80205a25bc949a8a3d0cf1d9c40f9694fdea59449dd04409",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/tokens/primary-theme.ts",
@@ -218,7 +284,8 @@
           "import { darkColors, lightColors } from \"../../tokens/colors.cjs\""
         ]
       ],
-      "sha256": "365e85ac426ae34012a413db7c260930889c97d41fd26dee0a150fda6f50ea0e"
+      "sha256": "365e85ac426ae34012a413db7c260930889c97d41fd26dee0a150fda6f50ea0e",
+      "omitUpstreamComments": true
     },
     {
       "source": "src/components/confirm-dialog.tsx",
@@ -227,13 +294,14 @@
         [
           "\"../i18n/index.ts\"",
           "\"../i18n/index\""
-        ],
-        [
-          "  confirm?: boolean | string",
-          "  /** A string sets the exact confirmation text. Destructive actions default to the item ID or batch token. */\n  confirm?: boolean | string"
         ]
       ],
-      "sha256": "840ee16576cf6f4750dec3c80d783c1dd3114dc823ffffa35f0bbbdab3923d11"
+      "sha256": "6b3c6672b9e207512eb9547f94c63ef5aaccf5f05ef7a701b2774675ea55bc11",
+      "commentSourceSha256": "aa3f001dada2a47ae7e3a9a3ceecdc1c8d1996fc12564878d09a8075ce55ac3b",
+      "commentEdits": {
+        "164": "  // Confirmation is case-sensitive and includes leading and trailing whitespace.",
+        "248": ""
+      }
     }
   ]
 }

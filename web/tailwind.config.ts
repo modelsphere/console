@@ -1,3 +1,5 @@
+// Loaded by Tailwind 4 through `@config` in src/index.css: the token preset is a
+// Tailwind 3-style preset, and v4 still reads JS configs for exactly this case.
 import { createRequire } from "node:module";
 import plugin from "tailwindcss/plugin";
 import type { Config } from "tailwindcss";
@@ -14,7 +16,8 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{ts,tsx}",
-    // Generate utilities used inside the shared UI package.
+    // The UI package ships no stylesheet: the consumer's Tailwind generates
+    // its classes, so its sources must be scanned or e.g. bg-card is purged.
     "./packages/ui/src/**/*.{ts,tsx}",
   ],
   plugins: [

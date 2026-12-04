@@ -1,5 +1,6 @@
 import type zhCN from "./ui.zh-CN"
 
+// 英文文案按 freeland《国际化与英文文案开发规范》§2；类型为 typeof zhCN，缺 key 或多 key 都会在 tsc 报错。
 const enUS: typeof zhCN = {
   shared: {
     cancel: "Cancel",
