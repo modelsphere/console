@@ -7,30 +7,6 @@ import { cn } from "../utils"
 import { useUiT } from "../i18n/index"
 import { interactiveValueClassName, resolveValuePresentation, type TruncateMode } from "./value-text-model"
 
-/**
- * ValueText —— **一个值 + 它的呈现与可操作性**。
- *
- * ID / URL / 密钥 / 命令 / 普通文本这些场景不是五个组件，是同一原子的五种配置。
- * 两个轴：
- *   呈现  完整 / 尾截断 / 中截断 / 首截断 / 打码，是否等宽
- *   操作  复制 / 揭示 / 跳转（内链 onClick 或外链 href）
- *
- * ```tsx
- * <ValueText value={id}     mono truncate           copyable onClick={toDetail} />
- * <ValueText value={url}    truncate="middle"       copyable href={url} external />
- * <ValueText value={apiKey} mono masked             copyable />
- * <ValueText value={cmd}    mono                    copyable />
- * ```
- *
- * **截断为什么必须可选**：UUID 砍尾无所谓；URL 砍尾就废了（域名与路径尾都得留）；
- * 文件路径反而要砍头。用 CSS `text-overflow` 只能砍尾，所以中/首截断走字符串裁剪 —— 代价是
- * 需要一个字符数上限，按容器宽度自适应做不到，交由调用方用 `truncateAt` 指定。
- * 呈现规则（默认尾部省略号兜底、`title` 全文、打码不泄露）见 `value-text-model.ts`。
- *
- * `masked` 先并进本组件而不是单开 SecretText：它只是又一种「呈现」。等真出现
- * 「揭示需二次确认 / 需审计日志」这类语义、且有了第二消费方，再按 EXTRACTION_GUIDE 拆。
- */
-
 export type { TruncateMode }
 
 export interface ValueTextProps {
@@ -40,11 +16,6 @@ export interface ValueTextProps {
   display?: React.ReactNode
   /** 等宽字体。ID / 命令 / 密钥建议开。 */
   mono?: boolean
-  /**
-   * 截断方式。不传、`true`、`"end"` 都是尾部省略号（纯 CSS，随容器自适应）；
-   * `"middle"` / `"start"` 走字符裁剪（需配 `truncateAt`），放不下时仍以尾部省略号兜底；
-   * `false` 不截断、折行显示全文（命令这类必须看全的值）。
-   */
   truncate?: TruncateMode
   /** 中/首截断保留的字符数上限。默认 32。 */
   truncateAt?: number
@@ -91,10 +62,6 @@ export function ValueText({
   )
 
   const interactive = !!onClick || !!href
-  // 两档的真实区别是**渲染成什么**：`href` 出 `<a href>` —— 真链接，有 URL、能新标签页
-  // 打开、走整页导航；`onClick` 出 `<button>`，跳哪儿由消费方的路由决定（表格里的
-  // ID / 名称都是这档，PATTERNS §4.2 规定它们「一律是路由跳转」）。视觉一致，规则与
-  // a11y 取舍见 `interactiveValueClassName`。
   const valueNode = href ? (
     <a
       href={href}
@@ -125,10 +92,6 @@ export function ValueText({
   )
 
   return (
-    // max-w-full 是截断能生效的**前提**：inline-flex 默认按 max-content 定宽，
-    // 没有确定宽度可收缩，里面那个 `truncate` 就永远不触发 —— 整块直接溢出父容器，
-    // 表格里表现为「ID 被后一列盖住，连复制按钮都挤没了」。
-    // min-w-0 管的是「能不能缩到内容以下」，max-w-full 管的是「上限是多少」，两者缺一不可。
     <span className={cn("inline-flex min-w-0 max-w-full items-center gap-1", className)}>
       {valueNode}
       {external && href && <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />}

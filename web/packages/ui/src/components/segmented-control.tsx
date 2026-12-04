@@ -1,32 +1,5 @@
 "use client"
 
-// SegmentedControl —— radio 语义的按钮化外观（对齐 Element Plus el-radio-button 的地位，
-// shadcn 无此组件）。底座 Base UI Radio/RadioGroup：必选、不可取消、方向键导航、name 表单集成。
-//
-// ── 选中态的 hover 必须显式写，不能靠「后写的赢」 ──────────────────────────────
-// `data-checked:` 是 shadcn 的自定义变体，选择器用 `:where([data-checked])`，特异度只有
-// 类本身的 (0,1,0)；而 `hover:` 编译成 `.x:hover`，是 (0,2,0)。于是鼠标一进选中项，
-// `hover:text-foreground` 压过 `data-checked:text-primary-foreground` —— 近黑字压 primary
-// 底（中性主题下两者都近黑 ⇒ 字消失；蓝/紫/绿/橙主题下变成黑字压彩底）。freeland#175
-// 就是这个，报告人用 DevTools 检查时正悬停在元素上。
-//
-// 规矩照 shadcn：**实心选中态的 hover 只压背景、不改文字**（`ui/button.tsx` default 档
-// `bg-primary text-primary-foreground hover:bg-primary/80`；Tabs 的选中态与 hover 同色）。
-// 所以每个带 hover 文字色的档位都要补一条 `data-checked:hover:*`，
-// 它编译成 `.x:where([data-checked]):hover`，与 `hover:` 同特异度且排在其后。
-//
-// 与家族其它成员的分工：
-//   - RadioGroup/RadioGroupItem：圆点 + 文字（经典表单形态）
-//   - RadioGroup + Field*：带描述 / Choice Card 卡片
-//   - SegmentedControl（本组件）：按钮化外观，options 数组一行用（选项常来自接口）
-//
-// 判据（勿用错组件）：值要作为参数提交 → 本组件/RadioGroup；纯切视图不提交 → Tabs；
-// 允许"全不选"的筛选 → ToggleGroup。
-//
-// 偏好约束（rise-global 偏好面板）：圆角全走 var 档（用户拨 0 即方角）；各 variant
-// 的实心选中态使用 primary 配对；tabs 使用白底和 primary 文字。颜色跟随主题，参考图里的深色只是
-// 中性色主题下的呈现，不是固定色。
-
 import * as React from "react"
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
@@ -34,23 +7,6 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../utils"
 import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip"
 
-/**
- * `w-fit` 不能省，也不要在调用处用 `w-full` 覆盖它。
- *
- * 光有 `inline-flex` 挡不住拉伸，要 `w-fit` **和** `max-w-fit` 两条，各挡一种拉法：
- *
- *   `w-fit`     挡 `align-items: stretch` —— flex/grid 容器会把子项拉到满宽。
- *               显式宽度对 stretch 免疫。
- *   `max-w-fit` 挡**父级直接写死的 `width: 100%`** —— 比如 `Field` 的垂直布局带了
- *               `*:w-full`，那是给所有直接子元素上的规则，特异度和 `w-fit` 打平、
- *               靠源码顺序取胜，`w-fit` 挡不住。max-width 是另一条约束，
- *               用时宽度取 `min(100%, fit-content)`，照样收回来。
- *
- * 少任何一条，pill 档那条灰色轨道就会横贯整栏，右边拖着一大片空底，
- * 像个没填满的进度条。
- *
- * 轨道**只该包住选项本身**：它表达的是"这几个里选一个"，不是"这一栏归我"。
- */
 const rootVariants = cva("inline-flex w-fit max-w-fit", {
   variants: {
     variant: {
@@ -81,8 +37,6 @@ const itemVariants = cva(
           "group-data-[moving=true]/sliding-tabs:data-checked:bg-transparent",
         ],
         solid: [
-          // 首尾格补与容器一致的圆角：容器 overflow-hidden 只能裁背景，
-          // 裁不了选中描边/填充的直角——不补圆角，选中首尾项时四角包不住。
           "h-9 px-4 text-foreground/80 border-l border-input first:border-l-0 first:rounded-l-md last:rounded-r-md",
           "hover:text-primary",
           "data-checked:bg-primary data-checked:text-primary-foreground data-checked:hover:text-primary-foreground",
@@ -129,16 +83,6 @@ export interface SegmentedOption {
   hint?: { content: React.ReactNode; icon: React.ReactNode; contentClassName?: string }
 }
 
-/**
- * 分段控件的 props。
- *
- * 继承 Radix RadioGroup.Root 的全部 props（`value` / `defaultValue` /
- * `onValueChange` / `name` / `required` / `disabled` …），仅去掉两个：
- * 布局恒为横排（rootVariants 的 flex 决定，Base UI RadioGroup 不管布局），`children` 由 `options` 生成。
- *
- * `variant` 来自 CVA：`pill`（默认，32px 灰底轨道与白色滑动选中块）/ `solid`（描边+实心选中）/
- * `outline`（描边）/ `chips`（可换行标签）/ `tabs`（较宽松的灰底滑动选中块）。选中态跟随主题。
- */
 export interface SegmentedControlProps
   extends Omit<RadioGroupPrimitive.Props, "children">,
     VariantProps<typeof rootVariants> {

@@ -33,7 +33,7 @@ A second batch came from `rise-global/design` commit `f9c21d1b`, also with appro
 | `tokens/` | colours (OKLCH), radius, shadows, fonts, motion; `tailwind-preset.cjs` |
 | `styles/base.css` | Base UI's `data-*` variants, focus and cursor rules |
 
-Comments are mostly Chinese and cite the original tracker (`freeland#N`, `LF <date>`): they record why a component is the way it is.
+See the [design decisions for Swiss pages](../../../docs/swiss-design.md) for the history and rationale behind theme colors, resource names, and segmented choices.
 
 ## Updating the Rise baseline
 
@@ -46,7 +46,7 @@ npm run typecheck
 npm test
 ```
 
-Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
+Review the resulting diff together with the lock. Its replacements adapt CommonJS extensions, local imports and the existing PageBanner collapsible prop. Files marked `omitNarrativeComments` also omit upstream prose blocks during sync. Shared tokens and components come from `design/`. Console selects the blue theme and applies the minimal-gradient palette to its minimal layout.
 
 | Pattern | Rise example in the pinned extension repository | Console page |
 |---|---|---|

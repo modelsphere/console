@@ -58,7 +58,8 @@
           "require('./colors.cjs')"
         ]
       ],
-      "sha256": "a12fd85386ded61477027814798a07ff3b5458e9c5011b6d4640522bd75511ee"
+      "sha256": "2c852c0c6f952750540354a18a5eee6cb91b6b3596cfb88e301487519468428f",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/components/ui/button.tsx",
@@ -125,7 +126,8 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "741842ffec039a76032a5128ac14d4cb0e01796bd37e9728afec00cee7870d2b"
+      "sha256": "8f5b912bce4c8681abf2eeb04ceeaf33b9d64ee4c719c446691710b3b14dc396",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/components/value-text.tsx",
@@ -144,7 +146,8 @@
           "from \"../i18n/index\""
         ]
       ],
-      "sha256": "2c9436b86345ecfa4ea3211a2017e46a32f1b5f3d6fedfc73b75f501ef71e01a"
+      "sha256": "cbaf942d160c6b5a3951655a59c7be76858ee6af937a22ac140dfd6bf11a7061",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/components/value-text-model.ts",
@@ -155,7 +158,8 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "47d965d4bf909cccb8deb7c40740d8c7021ff457ef6756c98c3ab96128591ac2"
+      "sha256": "3d25d874d719f190da3f420f2540bf7afe8bb4342ad421a41ae6eb8e6dab948d",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/components/ui/input.tsx",
@@ -199,7 +203,8 @@
     {
       "source": "src/components/segmented-control.tsx",
       "target": "src/components/segmented-control.tsx",
-      "sha256": "f2b016cee3c4637729c8c68dc1861b23996bb9658c1b18d966fa4db7ed503de3"
+      "sha256": "c62779a6659c82ce99ebf6658f15ff2d8c66d1f3ee4640d365c23f98d10a2176",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/tokens/primary-theme.ts",
@@ -210,7 +215,8 @@
           "import { darkColors, lightColors } from \"../../tokens/colors.cjs\""
         ]
       ],
-      "sha256": "9d4055765bb53227b73ff669757d6d1503f9949a01f8eab1ed1f2873fc3caf5d"
+      "sha256": "b43d2dd5821ae5d2dca0a3f285c7753eea972a5813a4b3324ffa6e8d679c1d9e",
+      "omitNarrativeComments": true
     },
     {
       "source": "src/components/confirm-dialog.tsx",
