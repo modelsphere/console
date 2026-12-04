@@ -1,9 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import {
   PanelTabsVariantContext,
-  Avatar,
-  AvatarFallback,
   Badge,
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +12,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuGroup,
 } from "@modelsphere/ui";
-import { LogOut, Boxes, KeyRound, ChevronLeft, ChevronRight, PanelLeft, Palette, Languages, Check, SunMoon } from "lucide-react";
+import { LogOut, Boxes, KeyRound, UserRound, ChevronDown, ExternalLink, Sun, Moon, ChevronLeft, ChevronRight, PanelLeft, Palette, Languages, Check, SunMoon } from "lucide-react";
 import { useAuth } from "@/shell/auth";
 import { usePermissions } from "@/shell/permissions";
 import { ChangePasswordDialog } from "@/shell/ChangePasswordDialog";
@@ -110,9 +108,9 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
     collapse={board ? { collapsed, toggle } : undefined} onPreferences={() => setPrefsOpen(true)} />;
   const side = (
     <aside data-slot="shell-sidebar" style={{ ...secondary.style, width: collapsed ? sidebar.collapsedWidth : sidebar.width }}
-      className={`${secondary.className} flex shrink-0 flex-col overflow-hidden transition-[width] duration-200 ${board ? "" : "bg-sidebar text-sidebar-foreground"} ${layout === "classic" ? "my-3 ml-3 rounded-lg" : board ? "" : "border-r border-sidebar-border"}`}>
-      <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-1 pb-1 pt-4" : "p-4"}`}>
-        <Sidebar key={activeID} groups={sideGroups} collapsed={collapsed} board={board} accordion={sidebar.accordion} collapsedShowTitle={sidebar.collapsedShowTitle} />
+      className={`${secondary.className} flex shrink-0 flex-col overflow-hidden transition-[width] duration-300 motion-reduce:transition-none ${board ? "" : "bg-sidebar text-sidebar-foreground"} ${layout === "classic" ? "my-3 ml-3 rounded-lg" : board ? "" : "border-r border-sidebar-border"}`}>
+      <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-1 pb-1 pt-4" : "px-3.5 py-4"}`}>
+        <Sidebar key={activeID} groups={sideGroups} collapsed={collapsed} board={board} accordion={sidebar.accordion} collapsedShowTitle={sidebar.collapsedShowTitle} flattenOnCollapse={groupRail} />
       </nav>
       {!board && <div className="border-t border-border p-2">
         <button type="button" onClick={toggle} aria-label={t(collapsed ? "layout.expandSidebar" : "layout.collapseSidebar")}
@@ -157,8 +155,8 @@ const TONE = {
     bar: "border-b bg-card text-[var(--shell-foreground)]",
     icon: "text-muted-foreground hover:bg-accent hover:text-foreground",
     logo: "text-primary",
-    hover: "hover:bg-accent",
-    avatar: "bg-primary/10 text-primary",
+    accountIcon: "bg-accent text-muted-foreground",
+    accountOpen: "data-popup-open:bg-accent data-popup-open:border-border",
     chipWarn: "bg-warning/10 text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_45%,transparent)]",
     chipDot: "ring-card",
   },
@@ -166,12 +164,14 @@ const TONE = {
     bar: "border-b border-sidebar-border bg-sidebar text-sidebar-foreground",
     icon: "text-white/55 hover:bg-white/8 hover:text-white",
     logo: "text-primary",
-    hover: "hover:bg-white/8",
-    avatar: "bg-white/10 text-white",
+    accountIcon: "bg-sidebar-foreground/8 text-sidebar-foreground/75",
+    accountOpen: "data-popup-open:bg-sidebar-foreground/8 data-popup-open:border-sidebar-foreground/12",
     chipWarn: "bg-warning/10 text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_45%,transparent)]",
     chipDot: "ring-sidebar",
   },
 };
+
+const accountRow = "w-full cursor-pointer gap-[10px] rounded-none px-[14px] py-[8px] text-[12.5px] font-normal text-muted-foreground hover:bg-accent data-highlighted:bg-accent";
 
 function TopBar({
   links,
@@ -246,67 +246,58 @@ function TopBar({
             bar gains no element. */}
         <DropdownMenu>
           <DropdownMenuTrigger
-            title={menu.noLogin ? tr("layout.noLogin") : undefined}
-            className={`flex items-center gap-2 rounded-md px-2 py-1 transition-colors ${menu.noLogin ? t.chipWarn : t.hover}`}
+            aria-label={tr("layout.userMenu")}
+            title={menu.noLogin ? tr("layout.noLogin") : identity.name || tr("layout.userMenu")}
+            className={`flex shrink-0 items-center gap-[8px] rounded-[8px] border border-transparent py-[4px] pr-[8px] pl-[4px] transition-colors data-popup-open:ring-[3px] data-popup-open:ring-primary/18 ${t.accountOpen} ${menu.noLogin ? t.chipWarn : ""}`}
           >
-            <span className="relative flex shrink-0">
-              <Avatar className="h-7 w-7">
-                <AvatarFallback className={`text-[13px] font-semibold ${menu.noLogin ? "bg-warning/20 text-warning" : t.avatar}`}>{initial}</AvatarFallback>
-              </Avatar>
+            <span className={`relative inline-flex size-7 items-center justify-center rounded-full ${menu.noLogin ? "bg-warning/20 text-warning" : t.accountIcon}`}>
+              <UserRound className="size-4" />
               {menu.noLogin && <span aria-hidden className={`absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-warning ring-2 ${t.chipDot}`} />}
             </span>
-            <span className="hidden text-[13px] font-medium sm:inline">{me?.name}</span>
+            <ChevronDown className="size-[12px] opacity-55" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuContent align="end" className="w-[288px] max-w-[calc(100vw-16px)] rounded-[12px] p-0 shadow-[0_12px_32px_-4px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] ring-0">
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="flex items-center gap-2.5 px-1.5 py-2 font-normal">
-                <Avatar className="h-8 w-8 shrink-0">
-                  <AvatarFallback className="bg-primary/10 text-[13px] font-semibold text-primary">{initial}</AvatarFallback>
-                </Avatar>
+              <DropdownMenuLabel className="flex items-center gap-[10px] px-[14px] pt-[12px] pb-[10px] font-normal">
+                <span className="flex size-[36px] shrink-0 items-center justify-center rounded-[10px] bg-primary text-[15px] font-semibold text-primary-foreground">{initial}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium text-foreground">{identity.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{tr(`layout.${identity.role}`)}</span>
-                  {identity.email && <span className="block truncate text-xs text-muted-foreground">{identity.email}</span>}
+                  <span className="block truncate text-sm font-medium text-popover-foreground">{identity.name}</span>
+                  <span className="mt-[2px] block truncate text-[11.5px] leading-[1.3] text-muted-foreground/75">
+                    {identity.email ? `${identity.email} · ` : ""}{tr(`layout.${identity.role}`)}
+                  </span>
                 </span>
               </DropdownMenuLabel>
+              {menu.noLogin && <div className="px-[14px] pb-[6px]"><Badge variant="warning" className="h-auto text-left whitespace-normal">{tr("layout.noLogin")}</Badge></div>}
             </DropdownMenuGroup>
-            {menu.noLogin && (
-              <>
-                <DropdownMenuSeparator />
-                <Badge variant="warning" className="h-auto w-full justify-start px-2 py-1 text-left leading-snug whitespace-normal">
-                  {tr("layout.noLogin")}
-                </Badge>
-              </>
-            )}
-            {userMenuLinks.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  {userMenuLinks.map(({ key, id, namespace, title, to }) => (
-                    <DropdownMenuLinkItem key={key} render={<Link to={to} />} closeOnClick>
-                      {tr(`${namespace}:userMenu.${id}`, { defaultValue: title })}
-                    </DropdownMenuLinkItem>
-                  ))}
-                </DropdownMenuGroup>
-              </>
-            )}
-            {widget.themeSettings === "user-menu" && <DropdownMenuItem onClick={onPreferences}><Palette className="size-4" />{tr("preferences.title")}</DropdownMenuItem>}
-            {widget.themeToggle === "user-menu" && <DropdownMenuItem onClick={toggleTheme}><SunMoon className="size-4" />{tr("preferences.widgetThemeToggle")}</DropdownMenuItem>}
-            {widget.language === "user-menu" && LOCALES.map(l => <DropdownMenuItem key={l.value} onClick={() => setLocale(l.value)}>
-              <Check className={`size-4 ${l.value === locale ? "" : "invisible"}`} />{l.label}
-            </DropdownMenuItem>)}
-            {menu.entries.map((entry) => {
-              const Icon = entry === "changePassword" ? KeyRound : LogOut;
-              return (
-                <Fragment key={entry}>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={entry === "changePassword" ? () => setChangePasswordOpen(true) : logout}>
-                    <Icon className="mr-2 h-4 w-4" />
-                    {tr(entry === "changePassword" ? "layout.changePassword" : "layout.logout")}
-                  </DropdownMenuItem>
-                </Fragment>
-              );
-            })}
+            <DropdownMenuGroup className="pb-[6px]">
+              {userMenuLinks.map(({ key, id, namespace, title, to }) => (
+                <DropdownMenuLinkItem key={key} className={accountRow} render={<Link to={to} />} closeOnClick>
+                  <ExternalLink className="size-[14px]" />{tr(`${namespace}:userMenu.${id}`, { defaultValue: title })}
+                </DropdownMenuLinkItem>
+              ))}
+              {menu.entries.includes("changePassword") && <DropdownMenuItem className={accountRow} onClick={() => setChangePasswordOpen(true)}>
+                <KeyRound className="size-[14px]" />{tr("layout.changePassword")}
+              </DropdownMenuItem>}
+              {widget.themeSettings === "user-menu" && <DropdownMenuItem className={accountRow} onClick={onPreferences}>
+                <Palette className="size-[14px]" />{tr("preferences.title")}
+              </DropdownMenuItem>}
+              {widget.themeToggle === "user-menu" && <DropdownMenuItem className={accountRow} onClick={toggleTheme}>
+                {getIsDark() ? <Sun className="size-[14px]" /> : <Moon className="size-[14px]" />}{tr("preferences.widgetThemeToggle")}
+                <span className="ml-auto text-[11px] text-muted-foreground/75">{tr(getIsDark() ? "preferences.modeDark" : "preferences.modeLight")}</span>
+              </DropdownMenuItem>}
+              {widget.language === "user-menu" && <DropdownMenuItem className={accountRow}
+                onClick={() => setLocale(LOCALES[(LOCALES.findIndex(l => l.value === locale) + 1) % LOCALES.length].value)}>
+                <Languages className="size-[14px]" />{LOCALES.find(l => l.value === locale)?.label}
+              </DropdownMenuItem>}
+            </DropdownMenuGroup>
+            {menu.entries.includes("logout") && <>
+              <DropdownMenuSeparator className="mx-[14px] my-0 bg-border/60" />
+              <DropdownMenuGroup className="pt-[6px] pb-[8px]">
+                <DropdownMenuItem variant="destructive" className={`${accountRow} data-[variant=destructive]:focus:bg-accent dark:data-[variant=destructive]:focus:bg-accent`} onClick={logout}>
+                  <LogOut className="size-[14px]" />{tr("layout.logout")}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

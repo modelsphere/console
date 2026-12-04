@@ -27,6 +27,7 @@
     "admin": "Administrator",
     "member": "Member",
     "changePassword": "Change password",
+    "userMenu": "User menu",
     "logout": "Sign out",
     "noLogin": "Sign-in off — acting as the administrator"
   },

@@ -62,7 +62,7 @@ describe("plug-in account menu links", () => {
     state.layout = layout;
     setLocale("en-US");
     const html = render();
-    expect(html).toMatch(/<a\b(?=[^>]*href="\/reports")(?=[^>]*role="menuitem")[^>]*>Open reports<\/a>/);
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/reports")(?=[^>]*role="menuitem")[^>]*>.*?Open reports<\/a>/);
     expect(html.indexOf("Open reports")).toBeLessThan(html.indexOf("Change password"));
     expect(html).toContain("Sign out");
   });
@@ -85,9 +85,11 @@ describe("plug-in account menu links", () => {
   });
 
   it("omits the link and the extra separator when the target is unauthorized", () => {
+    setLocale("en-US");
     state.permissions = [];
     const html = render();
     expect(html).not.toContain("Open reports");
-    expect(html.match(/data-slot="dropdown-menu-separator"/g)).toHaveLength(2);
+    expect(html.match(/data-slot="dropdown-menu-separator"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-variant="destructive"[^>]*>.*?Sign out/);
   });
 });

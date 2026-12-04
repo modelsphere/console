@@ -24,6 +24,7 @@
     "admin": "管理员",
     "member": "普通用户",
     "changePassword": "修改密码",
+    "userMenu": "用户菜单",
     "logout": "退出登录",
     "noLogin": "登录已关闭，当前为管理员身份"
   },
