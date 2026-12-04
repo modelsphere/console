@@ -210,6 +210,7 @@ export function ModelPage() {
               <VariantCard
                 key={v.id}
                 v={v}
+                highlighted={v.id === params.get("variant")}
                 modelResource={modelResource}
                 kind={variantKind(v, m.tuning)}
                 version={shared ? undefined : v.version}
@@ -257,6 +258,7 @@ export function ModelPage() {
 
 function VariantCard({
   v,
+  highlighted,
   modelResource,
   kind,
   version,
@@ -269,6 +271,7 @@ function VariantCard({
   onDelete,
 }: {
   v: ModelVariant;
+  highlighted: boolean;
   modelResource: CatalogModelResource;
   kind: Kind;
   // The variant's own version, when the model's variants are not all at one.
@@ -293,7 +296,7 @@ function VariantCard({
   const hasExtensionActions = extensionActions.length > 0;
   return (
     <SectionCard
-      className={hasExtensionActions ? "flex flex-col" : undefined}
+      className={cn(hasExtensionActions && "flex flex-col", highlighted && "ring-2 ring-primary ring-offset-2 ring-offset-surface-page")}
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           <span className="font-mono">{v.id}</span>
