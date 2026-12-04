@@ -9,7 +9,7 @@
     {
       "source": "tokens/colors.js",
       "target": "tokens/colors.cjs",
-      "sha256": "40edff23ca6f7ceb6b16dd587a06dbb0266e680bd7d1e83d7b448aff72d95234",
+      "sha256": "664949d498bc900ec1196bef1cc81b294982aac45f2fc40de56c08b13b5e8b7f",
       "commentSourceSha256": "af9a8a49165eba920677fbd8ac8e1253373a1ad1b272aba057d5a312df13fe75",
       "commentEdits": {
         "48": "/** Neutral grayscale in OKLCH, with zero chroma. */",
@@ -44,7 +44,7 @@
         "234-238": "  // Light surfaces progress from page to section to toolbar. Borders and text use separate tokens.",
         "244-249": "  // Outer canvas behind the shell board. Layouts without a board use the page background.",
         "251-255": "  // Shell board behind the header and page content. Cards nested inside it still use the card token.",
-        "257-269": "",
+        "257-269": "  // Disabled surfaces communicate interaction state independently of the page and card elevation scale.",
         "295-297": "",
         "325-329": "",
         "340-341": "",
@@ -91,7 +91,7 @@
           "require('./design-tokens.cjs')"
         ]
       ],
-      "sha256": "3c9aa03a8a0d2d8f0bf544e0a3b440a384066ab6214d2d8e9b20316875090756",
+      "sha256": "38bb71f03b2f9e0ab116ce16e1685c757ba378a7bb29bd110777f28b47abf887",
       "commentSourceSha256": "2076757b2dbefec16f942a2d2f8c5efcaea19c823b49c9f68a3463c05e508582",
       "commentEdits": {
         "53": "/** Map camelCase cockpit keys to kebab-case --cockpit-* variables. */",
@@ -99,11 +99,11 @@
         "154": "",
         "173": "            // Preserve the hit area while the button scales down.",
         "1-30": "/** Emit base color variables before their .dark overrides so dark mode wins at equal specificity. */",
-        "72-82": "",
+        "72-82": "/** A continuous outward pulse marks transitional states such as starting or deleting. */",
         "85-90": "    /** Indeterminate progress for table refreshes that keep existing rows visible. */",
-        "122-129": "",
+        "122-129": "      // Keep the unqualified rounded utility in sync with the configured radius.",
         "163-164": "",
-        "198-210": "          // Derive the type scale from the configured base font size.",
+        "198-210": "          // Scale type with density while preserving minimum sizes for small labels.",
         "220-221": "          // Use unitless line heights so line boxes scale with the configured font size.",
         "230-241": "          // Expose radius variables for Tailwind v4 utilities.",
         "247-248": "          // Share the monospace stack between host styles and the editor.",
@@ -122,8 +122,28 @@
           "require('./colors.cjs')"
         ]
       ],
-      "sha256": "02993b6b494ec34d15bed5d0cfd7e6e90a603da95ddbb96a8b06dbe6691f68ac",
-      "omitUpstreamComments": true
+      "sha256": "4e1f2a446c13ea79de7fd763a1f01cc197a7f25870c779ba16f5bbbd26c677dc",
+      "commentSourceSha256": "ef204db443f4b5737bc1097230e6b0ab789f13ef9ec9a248ad4c278524ed8e9a",
+      "commentEdits": {
+        "55": "    // The canvas surrounds the board. Page and toolbar surfaces match the board itself.",
+        "57": "",
+        "71": "",
+        "93": "",
+        "199": "  default: null, // Inherit base theme variables.",
+        "1-25": "// Palettes override a coordinated set of surface and border tokens in light and dark mode.",
+        "29-51": "/** Cool slate distinguishes the light canvas and controls from the board. */\nconst SLATE_96 = 'oklch(0.968 0.007 247.9)'\nconst SLATE_93 = 'oklch(0.929 0.013 255.5)'",
+        "59-60": "",
+        "62-63": "",
+        "66-68": "",
+        "74-76": "",
+        "78-84": "    // The sidebar sits on the canvas, so its hover treatment must remain visible against that surface.",
+        "98-111": "/** The white palette relies on the board shadow for separation and shares the minimal dark palette. */",
+        "121-140": "/** Only the shell canvas uses a gradient. Content surfaces stay solid. */",
+        "145-154": "    // Keep the sidebar transparent so the canvas gradient is continuous across its edge.",
+        "163-164": "",
+        "172-182": "/** Pass the primary hue through --canvas-h. Set --canvas-c to zero for a neutral gradient. */",
+        "206-216": "/** Clear all keys from the previous palette when switching or resetting. Inline overrides otherwise survive the switch. */"
+      }
     },
     {
       "source": "src/components/ui/button.tsx",
@@ -236,8 +256,21 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "5f475b6b3bf25a4815ce503d1272d305461f348d1a250fc0fd4c4e1b97a29288",
-      "omitUpstreamComments": true
+      "sha256": "93aa26c844110e52768844982b53b77f249bd8349d9b271b9da570496afa3f56",
+      "commentSourceSha256": "a936cd5b79045510bffb865017f5f3c8f18464015e56a7c4dd28e7d95c831352",
+      "commentEdits": {
+        "18": "  /** Truncate the name by default. Set false to wrap it. */",
+        "20": "",
+        "22": "",
+        "35": "",
+        "49": "  /** Allow copying the full ID. Defaults to true. */",
+        "80": "",
+        "3-9": "// Name and optional ID for a resource row. The caller supplies badges and navigation callbacks.",
+        "24-28": "",
+        "30-33": "",
+        "37-47": "  /** Optional navigation cue for a clickable name when its color alone is hard to distinguish. */",
+        "100-105": "              /* Keep the ID visually secondary even when it opens a detail view. */"
+      }
     },
     {
       "source": "src/components/value-text.tsx",
@@ -254,14 +287,27 @@
         [
           "from \"../i18n/index.ts\"",
           "from \"../i18n/index\""
-        ],
-        [
-          "  display?: React.ReactNode",
-          "  /** Display override; copying always uses value. */\n  display?: React.ReactNode"
         ]
       ],
-      "sha256": "ba0467817e4f85783acb862c6e32b8ca150204b589fdffecebb495c9f54a649e",
-      "omitUpstreamComments": true
+      "sha256": "e0b7621969a60ad892b18175273c23ed74eef92320fdca54444d4f36793c11ff",
+      "commentSourceSha256": "53c7452b8d8c50663a3729e2f639fbb1bf87686eca3a57c899fbba88892579b9",
+      "commentEdits": {
+        "37": "",
+        "39": "  /** A custom display replaces the rendered value, including its masked presentation. Copy always uses the original value. */",
+        "41": "",
+        "49": "  /** Character limit for middle and start truncation. Defaults to 32. */",
+        "51": "",
+        "53": "",
+        "55": "  /** Use onClick for a button or href for a link. The button stops the containing row click. */",
+        "57": "",
+        "59": "  /** Open href in a new tab and show an external-link icon. */",
+        "61": "",
+        "112": "",
+        "10-32": "// Displays a value with optional truncation, masking, copying and navigation.",
+        "43-47": "  /** End truncation follows the container width. Middle and start shorten by character count. Set false to wrap the full value. */",
+        "94-97": "",
+        "128-131": "    // Bound the inline flex container so the value can shrink while the action buttons stay visible."
+      }
     },
     {
       "source": "src/components/value-text-model.ts",
@@ -272,8 +318,17 @@
           "from \"../utils\""
         ]
       ],
-      "sha256": "4ff89c686f9dd226189c320776013357a19a10001ce8416ac8533190cc125fdd",
-      "omitUpstreamComments": true
+      "sha256": "6d500a9208eeaa93ebd2cc07c52d295d0f23d8f075a248c458ae81e76f71163e",
+      "commentSourceSha256": "ea544ad684efe6abc4fe4f35266bdf846926d6da98229ea64f2923fbfec7393f",
+      "commentEdits": {
+        "14": "",
+        "16": "",
+        "18": "  /** Full hover text is omitted while the value is masked. */",
+        "58": "",
+        "22-34": "",
+        "38-53": "/** Links and buttons share a hover tint. With a neutral accent, an unhovered link can be hard to distinguish from plain text. */",
+        "67-74": "/** Even character-truncated values need a CSS ellipsis when the container is narrower than the result. */"
+      }
     },
     {
       "source": "src/components/ui/input.tsx",
@@ -293,8 +348,7 @@
     {
       "source": "src/components/ui/input-context.ts",
       "target": "src/components/ui/input-context.ts",
-      "sha256": "061bd580020a68cf40f3ddf38e2bed0d3fd3288d10a7e23333839fad91efd2c8",
-      "omitUpstreamComments": true
+      "sha256": "061bd580020a68cf40f3ddf38e2bed0d3fd3288d10a7e23333839fad91efd2c8"
     },
     {
       "source": "src/components/filter-select.tsx",
@@ -317,7 +371,7 @@
           ""
         ]
       ],
-      "sha256": "65f01a7fd686c5b91ea58b8b6064d8e0a5affeb415c7567739f658a6d05d79a3",
+      "sha256": "e4258e2651587d043eecf7f55aae895a691584aca23ef3f74238606b0c1ec535",
       "commentSourceSha256": "a4cfbb075fa56d2db61ec8f85d5333a78abf9d567c62818b4dd01174ce45c1ca",
       "commentEdits": {
         "39": "// Forward popup props and the ref to the trigger; keep clear buttons outside it.",
@@ -341,15 +395,36 @@
         "149-150": "      // FilterSelect disables search by default, overriding the combobox default.",
         "163-164": "      // Size the popup to its options independently of the trigger chip.",
         "173-174": "",
-        "183-191": "",
+        "183-191": "          {/* A circle marks a single-choice filter and a square marks multiple choice. */}",
         "243-248": "              {/* Allow clearing a single selection or values hidden behind +N. */}"
       }
     },
     {
       "source": "src/components/segmented-control.tsx",
       "target": "src/components/segmented-control.tsx",
-      "sha256": "b4e0c991df6c70bc80205a25bc949a8a3d0cf1d9c40f9694fdea59449dd04409",
-      "omitUpstreamComments": true
+      "sha256": "fdb5df1af8451f0019b0d849dac74cd89112dfcfda4e1fa399d8588a49ce3909",
+      "commentSourceSha256": "f2b016cee3c4637729c8c68dc1861b23996bb9658c1b18d966fa4db7ed503de3",
+      "commentEdits": {
+        "99": "          // Checked text keeps its contrast when hovered.",
+        "114": "",
+        "116": "  /** Each option needs a unique submitted value. */",
+        "118": "",
+        "120": "",
+        "122": "",
+        "124": "  /** Reserve room for an asynchronously loaded badge so a changing count does not resize its option. */",
+        "126": "",
+        "128": "  /** Hints open on icon hover or radio focus and share the radio’s keyboard focus target. */",
+        "145": "",
+        "147": "  /** Fires on a click even when the option is already selected. onValueChange reports changes only. */",
+        "149": "  /** Optional label inside the sliding track, before the choices. */",
+        "151": "  /** Disable the built-in indicator when the parent draws its own. */",
+        "180": "/** Measure the checked option after wrapping, resizing or a selection change. */",
+        "3-28": "// A single-choice radio group with arrow-key navigation and form submission through name.",
+        "37-53": "/** Both width and maximum width fit the options, including inside form fields that stretch their controls. */",
+        "84-85": "",
+        "132-141": "",
+        "155-156": ""
+      }
     },
     {
       "source": "src/tokens/primary-theme.ts",
@@ -360,8 +435,25 @@
           "import { darkColors, lightColors } from \"../../tokens/colors.cjs\""
         ]
       ],
-      "sha256": "365e85ac426ae34012a413db7c260930889c97d41fd26dee0a150fda6f50ea0e",
-      "omitUpstreamComments": true
+      "sha256": "9b2b04283a3db7b4191996d248443a643abfd5e99cdda4d35c15accf36fd84ea",
+      "commentSourceSha256": "0b41e4d8a69d5091108cb10a4c122ffe1d47ce77aa2196d4273bdbc941ba3022",
+      "commentEdits": {
+        "22": "",
+        "28": "/** Complete OKLCH values for the primary and its foreground in light and dark mode. */",
+        "30": "",
+        "32": "",
+        "34": "",
+        "36": "",
+        "68": "",
+        "73": "",
+        "103": "",
+        "111": "",
+        "1-20": "/** Resolve a primary color and its contrasting foreground for each color mode. */",
+        "40-49": "/** Select the foreground from the accent luminance independently in each mode. */\nconst FG_ON_DARK_COLOR = lightColors[\"primary-foreground\"]\nconst FG_ON_LIGHT_COLOR = darkColors[\"primary-foreground\"]",
+        "51-57": "/** Use the dark foreground when white contrast falls below 3.5. */",
+        "77-85": "/** Invalid hex falls back to the default primary. Near-neutral colors use zero hue and chroma. */",
+        "117-136": "/** Supply a second hex for a separate dark accent. Otherwise both modes use the same input. */"
+      }
     },
     {
       "source": "src/components/confirm-dialog.tsx",

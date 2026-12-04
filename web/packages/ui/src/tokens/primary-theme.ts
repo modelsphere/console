@@ -1,5 +1,8 @@
+/** Resolve a primary color and its contrasting foreground for each color mode. */
+
 import { darkColors, lightColors } from "../../tokens/colors.cjs"
 
+/** Complete OKLCH values for the primary and its foreground in light and dark mode. */
 export interface PrimaryTheme {
   light: string
   dark: string
@@ -7,9 +10,11 @@ export interface PrimaryTheme {
   fgDark: string
 }
 
+/** Select the foreground from the accent luminance independently in each mode. */
 const FG_ON_DARK_COLOR = lightColors["primary-foreground"]
 const FG_ON_LIGHT_COLOR = darkColors["primary-foreground"]
 
+/** Use the dark foreground when white contrast falls below 3.5. */
 const WHITE_CONTRAST_FLOOR = 3.5
 
 function parseHex(hex: string): [number, number, number] | null {
@@ -27,6 +32,7 @@ const round = (x: number, n: number) => {
   return Object.is(v, -0) ? 0 : v
 }
 
+/** Invalid hex falls back to the default primary. Near-neutral colors use zero hue and chroma. */
 export function hexToOklch(hex: string): string {
   const rgb = parseHex(hex)
   if (!rgb) return lightColors.primary
@@ -56,6 +62,7 @@ function pickForeground(hex: string): string {
   return contrastWithWhite < WHITE_CONTRAST_FLOOR ? FG_ON_LIGHT_COLOR : FG_ON_DARK_COLOR
 }
 
+/** Supply a second hex for a separate dark accent. Otherwise both modes use the same input. */
 export function buildPrimaryTheme(light: string, dark: string = light): PrimaryTheme {
   return {
     light: hexToOklch(light),

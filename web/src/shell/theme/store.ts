@@ -116,6 +116,7 @@ export function getIsDark(): boolean {
 
 function init(): void {
   if (typeof window === 'undefined') return
+  // Apply preference changes and resets from other tabs to this tab’s shell.
   window.addEventListener("storage", (event) => {
     if (event.key !== PREFERENCES_STORAGE_KEY && event.key !== null) return
     snapshot = readStored()

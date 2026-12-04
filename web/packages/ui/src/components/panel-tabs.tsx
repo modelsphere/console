@@ -121,7 +121,7 @@ const INDICATOR: Record<PanelTabsVariant, string | null> = {
   ghost: "bottom-0 h-0.5 rounded-full bg-primary",
 };
 
-/** Detect when the tab bar sticks so it can display a shadow. */
+/** Compare the bar with its nearest scroll container so the shadow appears only after the page header scrolls away. */
 function useStuck(ref: React.RefObject<HTMLElement | null>) {
   const [stuck, setStuck] = React.useState(false);
 

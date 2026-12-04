@@ -2,7 +2,7 @@
 
 ## Comments
 
-- Write source comments in English. Keep only non-obvious behavior, public API contracts, and compatibility constraints.
+- Write source comments in English. Preserve functional descriptions, design conclusions, public API contracts, compatibility constraints, open TODOs and known limitations when removing implementation history.
 - No narrative paragraphs above functions, no package essays, no restating the next line.
 - Rationale belongs in `docs/swiss-design.md`, not in source. Code goes stale silently; the doc can be edited.
 

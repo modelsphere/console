@@ -1,5 +1,7 @@
 "use client"
 
+// A single-choice radio group with arrow-key navigation and form submission through name.
+
 import * as React from "react"
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
@@ -7,6 +9,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../utils"
 import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip"
 
+/** Both width and maximum width fit the options, including inside form fields that stretch their controls. */
 const rootVariants = cva("inline-flex w-fit max-w-fit", {
   variants: {
     variant: {
@@ -50,6 +53,7 @@ const itemVariants = cva(
           "h-9 px-3 rounded-md border border-input bg-background text-foreground/80",
           "hover:border-primary/50 hover:text-foreground",
           "data-checked:border-primary data-checked:bg-primary/5 data-checked:text-primary",
+          // Checked text keeps its contrast when hovered.
           "data-checked:hover:text-primary data-checked:hover:border-primary",
         ],
         tabs: [
@@ -65,12 +69,15 @@ const itemVariants = cva(
 )
 
 export interface SegmentedOption {
+  /** Each option needs a unique submitted value. */
   value: string
   label: React.ReactNode
   icon?: React.ReactNode
   badge?: React.ReactNode
+  /** Reserve room for an asynchronously loaded badge so a changing count does not resize its option. */
   reserveBadgeSpace?: boolean
   disabled?: boolean
+  /** Hints open on icon hover or radio focus and share the radio’s keyboard focus target. */
   hint?: { content: React.ReactNode; icon: React.ReactNode; contentClassName?: string }
 }
 
@@ -78,11 +85,13 @@ export interface SegmentedControlProps
   extends Omit<RadioGroupPrimitive.Props, "children">,
     VariantProps<typeof rootVariants> {
   options: SegmentedOption[]
+  /** Fires on a click even when the option is already selected. onValueChange reports changes only. */
   onValueClick?: (value: string) => void
+  /** Optional label inside the sliding track, before the choices. */
   leadingLabel?: React.ReactNode
+  /** Disable the built-in indicator when the parent draws its own. */
   slidingIndicator?: boolean
 }
-
 
 function SegmentedRadio({ hint, children, trailing, ...props }: React.ComponentProps<typeof RadioPrimitive.Root> & { hint?: SegmentedOption['hint']; trailing?: React.ReactNode }) {
   const [open, setOpen] = React.useState(false)
@@ -107,6 +116,7 @@ function SegmentedRadio({ hint, children, trailing, ...props }: React.ComponentP
 
 interface TabIndicator { left: number; top: number; width: number; height: number; value: string }
 
+/** Measure the checked option after wrapping, resizing or a selection change. */
 function SlidingTabs({ className, options, leadingLabel, variant = 'pill', slidingIndicator = true, onValueClick, ...props }: SegmentedControlProps) {
   const root = React.useRef<HTMLDivElement>(null)
   const [indicator, setIndicator] = React.useState<TabIndicator | null>(null)

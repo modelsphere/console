@@ -258,6 +258,7 @@ const LAYOUTS: { value: LayoutType; labelKey: string; hintKey: string }[] = [
   { value: 'minimal', labelKey: 'preferences.layoutMinimal', hintKey: 'preferences.layoutMinimalTip' },
 ]
 
+/** Non-modal so appearance changes can be previewed on the current page while the panel is open. */
 export function PreferencesPanel({
   open,
   onOpenChange,

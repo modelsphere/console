@@ -263,7 +263,7 @@ export interface ResourceTableProps<T> {
   isRowActivatable?: (row: T) => boolean
 
   // Card header
-  /** Optional card heading. Omit it when the page banner already identifies the list. */
+  /** Use the built-in card heading for an embedded table. A standalone list can use its page banner. */
   title?: React.ReactNode
   /** Icon to the left of the card title. */
   titleIcon?: React.ReactNode
@@ -453,7 +453,10 @@ const ROW_BG = cn(
 // Sticky cells paint their own bottom border because their background covers the row separator.
 const STICKY_CELL = "bg-inherit border-b"
 
-/** Clip the inner content so the sticky cell can draw its shadow outside its bounds. */
+/**
+ * Clip content inside the cell so the pinned edge shadow stays visible.
+ * Known limitation: the vertical clip can cut off the outer ring of a StatusIndicator.
+ */
 const CELL_INNER = "truncate -mx-1.5 px-1.5"
 
 /** Add a native title on hover only when the cell's text is actually truncated. */
@@ -464,7 +467,7 @@ function overflowTitle(e: React.MouseEvent<HTMLElement>) {
   if (clipped) el.setAttribute("title", el.textContent ?? "")
   else el.removeAttribute("title")
 }
-/** Show the pinned boundary shadow only when content extends beyond that edge. */
+/** Use pseudo-elements for shadows with collapsed borders. Show each shadow only while content is hidden past its edge. */
 const EDGE_BASE =
   "relative after:pointer-events-none after:absolute after:top-0 after:bottom-0 after:w-[30px] after:transition-shadow"
 /** Draw the left pinned region's shadow outside its right edge. */
@@ -1057,6 +1060,7 @@ export function ResourceTable<T extends Record<string, any>>({
           <div className={cn(inlineToolbar ? 'flex flex-wrap items-center justify-end gap-2' : 'contents')}>
           {toolbarLeft}
 
+          {/* Keep batch actions discoverable before any rows are selected. */}
           {selectable && batchActions && batchActions.length > 0 && (
             <>
               <span className="mx-1 h-5 w-px bg-border" aria-hidden />

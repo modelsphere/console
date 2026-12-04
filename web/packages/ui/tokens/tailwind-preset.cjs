@@ -40,6 +40,7 @@ const topologyVars = (c) => ({
   '--node-foreground': c.nodeForeground,
 })
 
+/** A continuous outward pulse marks transitional states such as starting or deleting. */
 const statusHalo = {
   keyframes: {
     /** Indeterminate progress for table refreshes that keep existing rows visible. */
@@ -74,6 +75,7 @@ const localPreset = {
         interface: ['var(--text-interface)', { lineHeight: '1.6' }],
         'page-title': ['var(--text-page-title)', { lineHeight: '1.25' }],
       },
+      // Keep the unqualified rounded utility in sync with the configured radius.
       borderRadius: {
         ...radius,
         DEFAULT: 'calc(var(--radius) - 2px)',
@@ -138,7 +140,7 @@ const localPreset = {
           'initial-value': '0',
         },
         ':root': {
-          // Derive the type scale from the configured base font size.
+          // Scale type with density while preserving minimum sizes for small labels.
           '--text-xs': 'max(11px, calc(var(--font-size-base) * 0.75))',
           '--text-page-title': 'calc(var(--font-size-base) * 1.5)',
           '--text-interface': 'max(12px, calc(var(--font-size-base) * 0.8125))',

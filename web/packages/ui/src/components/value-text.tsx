@@ -7,19 +7,25 @@ import { cn } from "../utils"
 import { useUiT } from "../i18n/index"
 import { interactiveValueClassName, resolveValuePresentation, type TruncateMode } from "./value-text-model"
 
+// Displays a value with optional truncation, masking, copying and navigation.
+
 export type { TruncateMode }
 
 export interface ValueTextProps {
   value: string
-  /** Display override; copying always uses value. */
+  /** A custom display replaces the rendered value, including its masked presentation. Copy always uses the original value. */
   display?: React.ReactNode
   mono?: boolean
+  /** End truncation follows the container width. Middle and start shorten by character count. Set false to wrap the full value. */
   truncate?: TruncateMode
+  /** Character limit for middle and start truncation. Defaults to 32. */
   truncateAt?: number
   copyable?: boolean
   masked?: boolean
+  /** Use onClick for a button or href for a link. The button stops the containing row click. */
   onClick?: () => void
   href?: string
+  /** Open href in a new tab and show an external-link icon. */
   external?: boolean
   valueClassName?: string
   className?: string
@@ -82,6 +88,7 @@ export function ValueText({
   )
 
   return (
+    // Bound the inline flex container so the value can shrink while the action buttons stay visible.
     <span className={cn("inline-flex min-w-0 max-w-full items-center gap-1", className)}>
       {valueNode}
       {external && href && <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />}

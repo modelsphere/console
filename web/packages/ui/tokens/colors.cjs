@@ -114,6 +114,7 @@ const lightColors = {
   'surface-canvas': 'oklch(0.967 0 0)',
   // Shell board behind the header and page content. Cards nested inside it still use the card token.
   'surface-shell': N[100],
+  // Disabled surfaces communicate interaction state independently of the page and card elevation scale.
   'surface-disabled': 'oklch(0.961 0 0)',
 }
 

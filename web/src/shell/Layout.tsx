@@ -140,6 +140,7 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
   );
 }
 
+// The account button marks disabled authentication with a warning dot ringed in the current header color.
 const TONE = {
   light: {
     bar: "border-b bg-card text-[var(--shell-foreground)]",

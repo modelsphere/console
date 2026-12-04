@@ -131,6 +131,7 @@ export function FilterSelect({
             className
           )}
         >
+          {/* A circle marks a single-choice filter and a square marks multiple choice. */}
           {multiple ? (
             <SquarePlus className="size-4 shrink-0 text-muted-foreground" />
           ) : (

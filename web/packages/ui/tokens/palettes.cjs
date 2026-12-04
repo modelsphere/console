@@ -1,10 +1,14 @@
+// Palettes override a coordinated set of surface and border tokens in light and dark mode.
+
 const { N } = require('./colors.cjs')
 
+/** Cool slate distinguishes the light canvas and controls from the board. */
 const SLATE_96 = 'oklch(0.968 0.007 247.9)'
 const SLATE_93 = 'oklch(0.929 0.013 255.5)'
 
 const minimal = {
   light: {
+    // The canvas surrounds the board. Page and toolbar surfaces match the board itself.
     '--surface-canvas': SLATE_96,
     '--surface-shell': N[100],
     '--surface-page': N[100],
@@ -15,6 +19,7 @@ const minimal = {
     '--border': SLATE_93,
     '--input': SLATE_93,
     '--sidebar': N[100],
+    // The sidebar sits on the canvas, so its hover treatment must remain visible against that surface.
     '--sidebar-accent': SLATE_96,
     '--sidebar-border': SLATE_93,
   },
@@ -27,6 +32,7 @@ const minimal = {
   },
 }
 
+/** The white palette relies on the board shadow for separation and shares the minimal dark palette. */
 const minimalWhite = {
   light: {
     ...minimal.light,
@@ -36,10 +42,12 @@ const minimalWhite = {
   dark: minimal.dark,
 }
 
+/** Only the shell canvas uses a gradient. Content surfaces stay solid. */
 const minimalGradient = {
   light: {
     ...minimal.light,
     '--surface-canvas': 'oklch(0.93 0.01 202)',
+    // Keep the sidebar transparent so the canvas gradient is continuous across its edge.
     '--surface-canvas-image':
       'linear-gradient(180deg, oklch(0.932 0.006 197) 0%, oklch(0.906 0.014 202.4) 20%, ' +
       'oklch(0.909 0.014 202.4) 32%, oklch(0.929 0.012 209.8) 46%, oklch(0.952 0.006 211) 60%, ' +
@@ -55,6 +63,7 @@ const minimalGradient = {
   },
 }
 
+/** Pass the primary hue through --canvas-h. Set --canvas-c to zero for a neutral gradient. */
 const minimalPrimary = {
   light: {
     ...minimal.light,
@@ -71,13 +80,14 @@ const minimalPrimary = {
 }
 
 const PALETTES = {
-  default: null,
+  default: null, // Inherit base theme variables.
   minimal,
   'minimal-white': minimalWhite,
   'minimal-gradient': minimalGradient,
   'minimal-primary': minimalPrimary,
 }
 
+/** Clear all keys from the previous palette when switching or resetting. Inline overrides otherwise survive the switch. */
 const PALETTE_VARS = [
   ...new Set(
     Object.values(PALETTES)

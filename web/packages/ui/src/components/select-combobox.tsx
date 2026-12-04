@@ -273,7 +273,7 @@ export function SelectCombobox<T extends SelectComboboxOption = SelectComboboxOp
     <ComboboxPrimitive.Root
       open={open}
       onOpenChange={handleOpenChange}
-      multiple={multiple as never /* Base UI 的 Multiple 泛型与联合受控值不好合一，值由下方受控分支给 */}
+      multiple={multiple as never /* The controlled value below follows the single- or multi-select branch. */}
       items={displayed.map((o) => o.value)}
       // The displayed list is already filtered; turn off the primitive's filter.
       filter={null}
