@@ -218,6 +218,8 @@ export interface ExportConfig<T> {
 export interface ResourceExpandable<T> {
   /** 展开后渲染什么。拿到整行数据，返回任意节点 */
   render: (row: T) => React.ReactNode
+  /** 鼠标停留时临时展开，保留按钮供键盘和触屏使用。 */
+  trigger?: "hover"
   /**
    * 哪些行可展开。返回 false 的行渲染**空格子**，不渲染置灰箭头 ——
    * 一个点不动的箭头比没有箭头更让人困惑（"是坏了还是我没权限？"）。
@@ -646,6 +648,9 @@ const EXPAND_BTN = cn(
 
 /** 展开箭头的字形参数（14px，见上方注释）。 */
 const EXPAND_ICON = "size-3.5 transition-transform duration-150 ease-out"
+const EXPAND_HOVER_DELAY = 500
+const EXPAND_HOVER_CLOSE_DELAY = 180
+const EXPAND_PANEL_MOTION = "grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-350 ease-[cubic-bezier(0.2,0,0.2,1)] starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
 
 const ROW_BG = cn(
   "bg-card",
@@ -981,17 +986,72 @@ export function ResourceTable<T extends Record<string, any>>({
 
   // ── 展开 ──────────────────────────────────────────────────────────────────
   const expandMode = expandable?.mode ?? "multiple"
+  const hoverExpand = expandable?.trigger === "hover"
   const [innerExpanded, setInnerExpanded] = React.useState<string[]>(
     () => expandable?.defaultExpandedKeys ?? []
   )
   const expandedCtl = expandable?.expandedKeys !== undefined
   const expandedKeys = expandedCtl ? expandable!.expandedKeys! : innerExpanded
   const expandedSet = React.useMemo(() => new Set(expandedKeys), [expandedKeys])
+  const [hoveredRow, setHoveredRow] = React.useState<string | null>(null)
+  const [focusedPanel, setFocusedPanel] = React.useState<string | null>(null)
+  const temporaryExpansion = hoverExpand ? focusedPanel ?? hoveredRow : null
+  const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const hoverCloseTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearHoverTimer = React.useCallback(() => {
+    clearTimeout(hoverTimer.current)
+    hoverTimer.current = undefined
+  }, [])
+  const clearHoverCloseTimer = React.useCallback(() => {
+    clearTimeout(hoverCloseTimer.current)
+    hoverCloseTimer.current = undefined
+  }, [])
+  React.useEffect(() => () => {
+    clearHoverTimer()
+    clearHoverCloseTimer()
+  }, [clearHoverTimer, clearHoverCloseTimer, hoverExpand])
+  const rowExpandable = expandable?.rowExpandable
+  React.useEffect(() => {
+    if (hoveredRow === null && focusedPanel === null) return
+    const visible = (key: string) => hoverExpand && !error && pageRows.some((row) =>
+      keyOf(row) === key && rowExpandable?.(row) !== false,
+    )
+    if (hoveredRow !== null && !visible(hoveredRow)) setHoveredRow(null)
+    if (focusedPanel !== null && !visible(focusedPanel)) setFocusedPanel(null)
+  }, [error, focusedPanel, hoverExpand, hoveredRow, keyOf, pageRows, rowExpandable])
+
+  function movesWithinExpansion(event: React.PointerEvent<HTMLTableRowElement>, key: string, fromPanel: boolean) {
+    const { currentTarget, relatedTarget } = event
+    if (!(relatedTarget instanceof Node)) return false
+    const paired = fromPanel ? currentTarget.previousElementSibling : currentTarget.nextElementSibling
+    return paired?.getAttribute("data-hover-expansion") === key && paired.contains(relatedTarget)
+  }
+
+  function enterHoverExpansion(event: React.PointerEvent<HTMLTableRowElement>, key: string, fromPanel = false) {
+    if (event.pointerType !== "mouse") return
+    clearHoverCloseTimer()
+    if (movesWithinExpansion(event, key, fromPanel)) return
+    clearHoverTimer()
+    const row = event.currentTarget
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = undefined
+      if (row.isConnected) setHoveredRow(key)
+    }, EXPAND_HOVER_DELAY)
+  }
+
+  function leaveHoverExpansion(event: React.PointerEvent<HTMLTableRowElement>, key: string, fromPanel = false) {
+    if (event.pointerType !== "mouse" || movesWithinExpansion(event, key, fromPanel)) return
+    clearHoverTimer()
+    clearHoverCloseTimer()
+    hoverCloseTimer.current = setTimeout(() => {
+      hoverCloseTimer.current = undefined
+      setHoveredRow((current) => current === key ? null : current)
+    }, EXPAND_HOVER_CLOSE_DELAY)
+  }
 
   const toggleExpand = React.useCallback(
-    (k: string) => {
-      const has = expandedSet.has(k)
-      const next = has
+    (k: string, open: boolean) => {
+      const next = !open
         ? expandedKeys.filter((x: string) => x !== k)
         : expandMode === "single"
           ? [k]
@@ -999,7 +1059,7 @@ export function ResourceTable<T extends Record<string, any>>({
       if (!expandedCtl) setInnerExpanded(next)
       expandable?.onExpandedChange?.(next)
     },
-    [expandedSet, expandedKeys, expandMode, expandedCtl, expandable]
+    [expandedKeys, expandMode, expandedCtl, expandable]
   )
 
   /**
@@ -1825,7 +1885,10 @@ export function ResourceTable<T extends Record<string, any>>({
                   const k = keyOf(row)
                   const isSel = selected.has(k)
                   const canExpand = expandable && expandable.rowExpandable?.(row) !== false
-                  const isOpen = expandedSet.has(k)
+                  const canHoverExpand = canExpand && hoverExpand
+                  const isOpen = canHoverExpand && expandMode === "single" && temporaryExpansion !== null
+                    ? temporaryExpansion === k
+                    : expandedSet.has(k) || Boolean(canHoverExpand && (hoveredRow === k || focusedPanel === k))
                   const actions =
                     typeof rowActions === "function" ? rowActions(row) : rowActions
                   const canActivateRow = isRowActivationEnabled(
@@ -1838,6 +1901,9 @@ export function ResourceTable<T extends Record<string, any>>({
                     <TableRow
                       data-selected={isSel || undefined}
                       data-expanded={isOpen || undefined}
+                      data-hover-expansion={canHoverExpand ? k : undefined}
+                      onPointerEnter={canHoverExpand ? (event) => enterHoverExpansion(event, k) : undefined}
+                      onPointerLeave={canHoverExpand ? (event) => leaveHoverExpansion(event, k) : undefined}
                       onClick={
                         canActivateRow && onRowClick
                           ? (event) => {
@@ -1903,11 +1969,19 @@ export function ResourceTable<T extends Record<string, any>>({
                               aria-expanded={isOpen}
                               aria-label={isOpen ? t("resourceTable.row.collapse", { key: k }) : t("resourceTable.row.expand", { key: k })}
                               className={EXPAND_BTN}
-                              onClick={() => toggleExpand(k)}
+                              onClick={() => {
+                                if (canHoverExpand) {
+                                  clearHoverTimer()
+                                  clearHoverCloseTimer()
+                                  if (expandMode === "single" || hoveredRow === k) setHoveredRow(null)
+                                  if (expandMode === "single" || focusedPanel === k) setFocusedPanel(null)
+                                }
+                                if (!isOpen || expandedSet.has(k)) toggleExpand(k, !isOpen)
+                              }}
                             >
                               <ChevronRight
                                 strokeWidth={2.5}
-                                className={cn(EXPAND_ICON, isOpen && "rotate-90")}
+                                className={cn(EXPAND_ICON, isOpen && "rotate-90", canHoverExpand && "duration-350 motion-reduce:transition-none")}
                               />
                             </button>
                           )}
@@ -1968,6 +2042,15 @@ export function ResourceTable<T extends Record<string, any>>({
                     {expandable && isOpen && canExpand && (
                       <TableRow
                         data-expanded=""
+                        data-hover-expansion={canHoverExpand ? k : undefined}
+                        onPointerEnter={canHoverExpand ? (event) => enterHoverExpansion(event, k, true) : undefined}
+                        onPointerLeave={canHoverExpand ? (event) => leaveHoverExpansion(event, k, true) : undefined}
+                        onFocus={canHoverExpand ? () => setFocusedPanel(k) : undefined}
+                        onBlur={canHoverExpand ? (event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget)) {
+                            setFocusedPanel((current) => current === k ? null : current)
+                          }
+                        } : undefined}
                         // hover 不跟随：面板不是"一行数据"，鼠标扫过去不该亮
                         className={cn(ROW_BG, "hover:bg-inherit")}
                       >
@@ -2018,8 +2101,10 @@ export function ResourceTable<T extends Record<string, any>>({
                               非表格内容（属性行这类）自己给内边距。
                               **页面不要自己画外壳**（底色 / 边框 / 竖线一律由这里给）。
                             */}
-                            <div className="bg-surface-section dark:bg-surface-toolbar">
-                              {expandable.render(row)}
+                            <div className={cn("bg-surface-section dark:bg-surface-toolbar", canHoverExpand && EXPAND_PANEL_MOTION)}>
+                              {canHoverExpand ? (
+                                <div className="min-h-0 overflow-hidden">{expandable.render(row)}</div>
+                              ) : expandable.render(row)}
                             </div>
                           </div>
                         </TableCell>

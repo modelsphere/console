@@ -57,6 +57,34 @@ export default {
 import { Button, PageBanner, ResourceTable } from "@modelsphere/ui";
 ```
 
+## Shared list and detail behavior
+
+Plugins import these APIs from `@modelsphere/ui`; they do not depend on Console modules or its router.
+
+| API | Contract |
+|---|---|
+| `DetailLoadState` | Keeps the detail title, back action and controlled tabs visible. Omit `situation` for a loading skeleton; pass `error`, `forbidden` or `unavailable` for an `EmptyState`. `onRetry` supplies the retry action. Labels and messages come from the caller; built-in state labels use UI i18n. |
+| `useListState(list, entry, initial)` | Returns `[value, setValue]`, including functional updates. `list` identifies the list and `entry` identifies the navigation history entry, such as React Router's `location.key`. Remounting the latest entry restores search, pagination, sorting, column visibility and expanded keys. A new entry or list starts with its own defaults. Only the latest entry per list is cached in memory; browser reloads and older history entries are not persisted. Do not store credentials or server data in this view state. |
+| `ResourceTable` → `expandable.trigger: "hover"` | Opt-in mouse preview after 500 ms; leaving closes it after 180 ms. Moving into the panel or keeping focus inside it leaves it open. Preview does not call `onExpandedChange` or change controlled keys. Explicitly expanded rows remain open; `mode: "single"` temporarily replaces the pinned row and restores it on leave. Click expansion remains the default, and buttons remain available for keyboard and touch users. |
+
+```tsx
+const [view, setView] = useListState("model-services", location.key, {
+  search: "", page: 1, expanded: [] as string[],
+});
+
+<ResourceTable
+  data={services} columns={columns} rowKey="id"
+  expandable={{
+    trigger: "hover",
+    expandedKeys: view.expanded,
+    onExpandedChange: (expanded) => setView((previous) => ({ ...previous, expanded })),
+    render: (service) => <MemberList service={service} />,
+  }}
+/>
+```
+
+CI builds the Model Fleet plugin at a pinned commit against a fresh Console checkout, including a newly built SDK and the unbuilt UI package. Update that pin deliberately when changing the consumer contract. Runtime backend compatibility is separate from this frontend build check.
+
 ## Languages
 
 Components render their built-in text (pagination, empty states, confirm buttons, placeholders) through a store the host plugs its i18n into. Without it they render Chinese.
