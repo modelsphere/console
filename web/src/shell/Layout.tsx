@@ -29,7 +29,11 @@ import type { ApplicationItem } from "./applications";
 import { applicationNavigation } from "./application-navigation";
 import { LOCALES, navLabel, useLocale, useT } from "@/shell/i18n";
 
-// Keep sidebar and preference panel state across layout changes.
+// Rise Global shell layouts, selected in Preferences:
+// minimal: the sidebar sits on the canvas. The header and page share a rounded surface.
+// mixed-nav: a full-width header sits above the bordered sidebar and page.
+// classic: a full-width header sits above an inset, rounded sidebar and the page.
+// Two-column layouts add a navigation rail for applications or groups.
 export function Layout({ modules, children }: { modules: ConsoleModule[]; children: ReactNode }) {
   const { has } = usePermissions();
   const t = useT("shell");
@@ -41,6 +45,7 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
   const subTone = useShellTheme("sidebar-sub");
 
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
+  // Sidebar collapse and preferences-panel visibility are shared across layout variants.
   const [mobileCollapsed, setMobileCollapsed] = useState(true);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
