@@ -1,42 +1,42 @@
-# Console 与插件页面开发规范
+# Console and plugin page guidelines
 
-新增页面时，从最接近的列表、详情或表单实例开始。Console 负责把用户的主题偏好应用到页面根节点，`@modelsphere/ui` 提供 token 和公共组件，功能模块或插件负责业务数据、权限和交互含义。
+Start with the list, detail, or form example closest to the page you are building. Console applies theme preferences to the page root. `@modelsphere/ui` supplies tokens and shared components. The feature module or plugin owns the data, permissions, and behavior.
 
-## 1. 选择基准与接入方式
+## 1. Use the shared design system
 
-| 开发位置 | 做法 | 参考 |
+| Where you are working | How to use the design system | Reference |
 | --- | --- | --- |
-| Console 功能模块 | 从 `@modelsphere/ui` 具名导入组件。页面沿用宿主加载的基础样式、Tailwind preset 和主题偏好。 | [推理服务列表](../../web/src/modules/inferences/InferenceList.tsx) |
-| 远程插件 | 使用同样的具名导入，通过 `definePluginConfig` 构建。SDK 把 UI 导入映射到宿主实例，插件页面可以直接使用表格的筛选上下文和主题。插件自有 Tailwind 类用共享 preset 编译，把生成的 CSS 随插件交付，选择器限定到插件范围。 | [插件开发与样式交付](plugins.md)、[SDK 共享导入](../../web/packages/plugin-sdk/src/shared-imports.ts) |
-| 维护公共 UI | 在锁定的 Rise 版本中查 token、组件源码和页面实例。以锁文件中的 `files` 为同步范围，其中列出了源文件、目标文件和本地适配。其余组合组件按 ModelSphere 的公开 API 使用。 | [Rise 锁定清单](../../web/packages/ui/rise.lock.json)、[公共 UI 的同步方式与页面对照表](../../web/packages/ui/README.md) |
+| Console feature module | Import named components from `@modelsphere/ui`. The host supplies the base styles, Tailwind preset, and theme preferences. | [Inference list](../../web/src/modules/inferences/InferenceList.tsx) |
+| Remote plugin | Use the same named imports and build with `definePluginConfig`. The SDK resolves UI imports to the host instance, so plugin components share the host theme and table filter context. Compile the plugin’s own Tailwind classes with the shared preset, scope its selectors, and ship the generated CSS with the plugin. | [Plugin development and CSS delivery](plugins.md) · [SDK shared imports](../../web/packages/plugin-sdk/src/shared-imports.ts) |
+| Shared UI package | Consult the pinned Rise revision for tokens, component source, and page examples. The lockfile’s `files` entries identify each synchronized source, destination, and local adaptation. Use ModelSphere’s public API for other composite components. | [Rise lockfile](../../web/packages/ui/rise.lock.json) · [UI package and page examples](../../web/packages/ui/README.md) |
 
-## 2. 按含义选 token
+## 2. Choose tokens by meaning
 
-先判断颜色要告诉用户什么，再挑组件变体。切换主题时，交互强调随主色变化；运行状态和业务结果保留各自的含义。
+Interactive emphasis follows the selected accent. Status and result colors communicate the same meaning across themes.
 
-| 页面需要表达什么 | 使用方式 | 模型服务示例 |
+| Purpose | Tokens and components | Model service example |
 | --- | --- | --- |
-| 当前可操作、被选中或被关联 | 链接用 `text-primary`，主操作用默认 `Button`，键盘焦点沿用组件的 `ring`。局部强调用 `primary` 的浅底和半透明边框。 | A100 标签平时用 `Badge variant="outline"`；匹配时文字用主色，边框用 50% 主色，底色用 10% 主色。 |
-| 一整行与当前对象匹配 | 从主色和卡片底色派生背景。本次关联行采用 `color-mix(in oklab, var(--primary) 6%, var(--card))`，指针直接悬停该行时提高到 10%。 | 聚焦父行的 A100 标签，高亮同一服务中的 A100 实例。切换到紫色主题时，两处同时变紫。 |
-| 静态属性、运行状态、业务结果 | 型号与类别优先用中性 `outline`。动态状态用带文字的 `StatusIndicator`。业务结果由调用方选 `Badge` 的语义变体。 | 「已就绪」用成功色。「调优」按产品约定默认用 `success`，包括未提供提升率和提升率为零；仅在提升率小于零时用 `warning`。 |
-| 背景、文字、间距与圆角 | 页面和面板使用 `bg-surface-page`、`bg-card`，正文和辅助文字使用 `text-foreground`、`text-muted-foreground`。优先使用组件的尺寸变体及 preset 的间距、圆角和字体档位。 | 页面从宿主继承明暗色、密度和圆角；插件无需再保存一份主题选择。 |
+| Action, selection, or related item | Use `text-primary` for links, the default `Button` for the primary action, and the component’s `ring` for keyboard focus. Use a light primary fill and a translucent primary border for local emphasis. | An A100 hardware tag normally uses `Badge variant="outline"`. When it matches an instance, use primary for the text, 50% primary for the border, and 10% primary for the fill. |
+| Row associated with the active item | Blend the accent with the card background. Associated rows use `color-mix(in oklab, var(--primary) 6%, var(--card))`. Increase the primary share to 10% on direct hover. | Focusing an A100 tag highlights the A100 instances in that service. Switching to a violet theme changes both the tag and the row highlight. |
+| Attribute, runtime status, or business result | Use a neutral `outline` badge for a model or category, a labeled `StatusIndicator` for runtime status, and a semantic `Badge` variant for a result. | A ready service uses the success color. A tuned recipe uses `success` for positive, zero, or unspecified uplift. Negative uplift uses `warning`. |
+| Surfaces, text, spacing, and corners | Use `bg-surface-page` and `bg-card` for surfaces, `text-foreground` for body text, and `text-muted-foreground` for secondary text. Use component size variants and the preset’s spacing, radius, and typography scales. | Plugin pages inherit color mode, density, and corner radius from the host. |
 
-把主题从橙色切到紫色时，服务名称、焦点和关联高亮应一起变化，正负提升仍能用文字及状态色辨认。[主题变量的应用](../../web/src/shell/theme/contract.ts) · [公共表格的行样式](../../web/packages/ui/src/components/resource-table.tsx)
+Test the distinction by switching from orange to violet. Service links, focus indicators, and associated row highlights should change together. Uplift should remain identifiable from its label and semantic color. [Theme variables](../../web/src/shell/theme/contract.ts) · [Table row styling](../../web/packages/ui/src/components/resource-table.tsx)
 
-## 3. 按页面类型复用布局
+## 3. Reuse the page layout
 
-| 页面类型 | 组件组合与约定 | 可运行实例的源码 |
+| Page | Layout and behavior | Example |
 | --- | --- | --- |
-| 资源列表 | 顶层放 `PageBanner`，下方内容区容纳 `ResourceTable`。搜索和 `FilterSelect` 进 `filters`，创建或部署进 `toolbarLeft`，刷新、列设置、分页交给表格。名称与「详情」使用同一条包含资源标识和命名空间的路由，展开箭头只控制子行。 | [InferenceList](../../web/src/modules/inferences/InferenceList.tsx) |
-| 资源详情 | `DetailHeader` 放名称、状态、返回和主要操作；有多个内容区时用 `Tabs`、`PanelTabs` 与 `TabsContent`。概览字段用 `SectionCard`、`PropertyList`，成员列表继续用 `ResourceTable`。 | [InferenceDetail](../../web/src/modules/inferences/InferenceDetail.tsx) |
-| 创建或编辑抽屉 | `SheetHeader` 放标题与说明，`SheetBody` 承载可滚动表单，`SheetFooter` 放取消、提交。页面负责字段验证、未保存的更改、权限和提交结果。 | [DeploySheet](../../web/src/modules/inferences/components/DeploySheet.tsx) |
+| Resource list | Place `PageBanner` above the content area containing `ResourceTable`. Put search and `FilterSelect` in `filters` and the create or deploy action in `toolbarLeft`. Let the table handle refresh, column visibility, and pagination. The name and Details action open the same route with the resource identifier and namespace. The disclosure control expands child rows. | [InferenceList](../../web/src/modules/inferences/InferenceList.tsx) |
+| Resource detail | Put the name, status, back navigation, and primary actions in `DetailHeader`. Use `Tabs`, `PanelTabs`, and `TabsContent` for multiple sections. Use `SectionCard` and `PropertyList` for overview fields and `ResourceTable` for members. | [InferenceDetail](../../web/src/modules/inferences/InferenceDetail.tsx) |
+| Create or edit drawer | Put the title and description in `SheetHeader`, the scrollable form in `SheetBody`, and Cancel and Submit in `SheetFooter`. The page handles validation, unsaved changes, permissions, and submission results. | [DeploySheet](../../web/src/modules/inferences/components/DeploySheet.tsx) |
 
-下面是列表页的 JSX 骨架。例中的 `rows` 是调用方按 `query` 筛选后的数据，`columns`、文案和操作权限也由页面提供。
+In this list layout, the page filters `rows` by `query` and supplies the columns, labels, and action permissions.
 
 ```tsx
 import { Button, Input, PageBanner, ResourceTable } from "@modelsphere/ui";
 
-// 放在页面组件的返回值中
+// Return this layout from the page component.
 <div className="flex h-full min-h-0 flex-col bg-surface-page">
   <PageBanner title={title} />
   <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
@@ -57,38 +57,38 @@ import { Button, Input, PageBanner, ResourceTable } from "@modelsphere/ui";
 </div>
 ```
 
-- 父容器提供高度，内容区用 `min-h-0` 让表体滚动。服务端分页时传 `mode="remote"`、当前页、每页条数、总数和翻页回调。筛选条件改变时回到第一页。
-- 筛选区的共享 `Input` 会在聚焦时展开，并响应系统的减少动态效果偏好。页面管理查询值、可选条件、已选条件及清除行为。[筛选输入框](../../web/packages/ui/src/components/ui/input.tsx)
-- 示例中的自有布局类在插件中按其构建配置加作用域。例如模型服务插件将 `flex` 写为 `fleet:flex`，`ResourceTable`、`Input` 等宿主组件使用相同的 props。
+- Give the parent a height and the content area `min-h-0` so the table body can scroll. For server-side pagination, pass `mode="remote"`, the current page, page size, total count, and page change handler. Return to the first page when filters change.
+- The shared search input expands on focus and respects the system’s reduced-motion preference. The page manages the query, available and selected filters, and clear action. [Filter input](../../web/packages/ui/src/components/ui/input.tsx)
+- Apply the plugin’s configured prefix to its own layout classes. For example, the model service plugin uses `fleet:flex` for `flex`. Host components such as `ResourceTable` and `Input` accept the same props in either context.
 
-## 4. 决定业务组件放在哪里
+## 4. Keep business logic with its owner
 
-评审一个候选公共组件时，先写出它需要的 props。如果标题、值、视觉状态、插槽和回调就能描述组件，可复用已有公共组件，或把多个调用方共有的表现提到 `@modelsphere/ui`。如果实现需要解释资源类型、查 API、判权限、拼业务路由或匹配父子对象，把这部分留在所属插件或 Console 功能模块。
+Start by listing a component’s props. If a title, value, visual state, slots, and callbacks describe its behavior, reuse a shared component or extract presentation shared by multiple callers into `@modelsphere/ui`. Keep resource interpretation, API calls, permission checks, route construction, and parent–child matching in the plugin or Console feature module that owns them.
 
-| 需求 | 公共层负责 | 业务层负责 |
+| Interaction | Shared UI | Feature or plugin |
 | --- | --- | --- |
-| 名称可以进入详情 | `ResourceNameCell`、`ValueText` 提供名称、标识、截断与复制的排版。 | 根据资源名和命名空间生成目标地址，名称链接和操作列共用；保留键盘导航。 |
-| 硬件标签与实例行联动 | `Badge` 提供标签形状和变体，`ResourceTable` 提供展开区。 | 模型服务插件的 `HardwareTag` 与 `FleetHardwareProvider` 按服务、型号、成员匹配激活对象，同时响应鼠标和键盘。 |
-| 配方调优、服务开关机 | `Badge`、`StatusIndicator`、`Button`、确认对话框负责呈现。 | 插件解释提升率和运行阶段，决定颜色、文案、可用操作、权限与请求。 |
+| Open details from a resource name | `ResourceNameCell` and `ValueText` handle names, identifiers, truncation, and copying. | Build the destination from the resource name and namespace. Use it for both the name link and the action column, and preserve keyboard navigation. |
+| Highlight instances from a hardware tag | `Badge` supplies the tag shape and variants. `ResourceTable` supplies the expanded row area. | The model service plugin’s `HardwareTag` and `FleetHardwareProvider` match the active service, hardware model, and member in response to pointer or keyboard input. |
+| Show recipe tuning or change a service’s power state | `Badge`, `StatusIndicator`, `Button`, and the confirmation dialog render the controls and feedback. | Interpret uplift and lifecycle state to determine color, wording, available actions, permissions, and requests. |
 
-例如，模型服务插件可以用下面的组件统一列表、快速创建和部署确认中的提升率判定。调用方决定配方是否已调优，公共 `Badge` 接收最终的 `variant`。
+The model service plugin can use one tuning badge in its list, quick-create flow, and deployment confirmation. The caller determines whether the recipe is tuned. The shared badge renders the chosen variant.
 
 ```tsx
 import { Badge } from "@modelsphere/ui";
 
-// 放在插件内。label 由调用方提供，例如「调优」或「调优 -3%」。
+// The plugin supplies a localized label, such as "Tuned" or "Tuned -3%".
 function TuningBadge({ uplift, label }: { uplift?: number; label: string }) {
   const variant = uplift !== undefined && uplift < 0 ? "warning" : "success";
   return <Badge variant={variant}>{label}</Badge>;
 }
 ```
 
-新增公共能力时，同时核对 UI 包的具名导出和目标 Console 宿主提供的版本。[公共导出](../../web/packages/ui/src/index.ts) · [宿主 UI 接入](../../web/src/shell/global-sdk/host.tsx)
+When adding a shared capability, check that the UI package exports it and that the target Console host supplies that version. [UI exports](../../web/packages/ui/src/index.ts) · [Host UI integration](../../web/src/shell/global-sdk/host.tsx)
 
-## 5. 提交前如何验证
+## 5. Verify the change
 
-| 改动 | 验证 |
+| Change | Checks |
 | --- | --- |
-| 修改锁定的 token 或组件 | 在 `console/web` 执行 `npm run ui:check`。与本地上游检出比对时用 `npm run ui:check -- --upstream /path/to/rise-global`，随改动审阅锁定版本和适配差异。 |
-| 新增 Console 页面或插件页面 | 运行对应工程的类型检查和构建。用两种主色和深色模式检查链接、焦点与状态色；用键盘操作搜索、名称链接与展开按钮。列表覆盖加载、错误、空结果、有数据，以及窄屏下的滚动和分页。 |
-| 修改远程插件样式 | 在本地 Console 中打开安装后的插件，确认宿主实际提供了本次的 JS 和 CSS。用同一条业务数据验证宿主主题切换、标签与关联行是否同步。 |
+| Locked token or component | Run `npm run ui:check` from `console/web`. To compare against a local Rise checkout, run `npm run ui:check -- --upstream /path/to/rise-global`. Review the pinned revision and local adaptations in the diff. |
+| Console or plugin page | Run the project’s type check and build. Check links, focus indicators, and status colors with two accents and in dark mode. Use the search field, name links, and disclosure controls with a keyboard. Exercise loading, error, empty, and populated list states, plus scrolling and pagination on a narrow screen. |
+| Remote plugin styles | Open the installed plugin in a local Console and verify that the host serves the updated JavaScript and CSS. Keep the same service visible while switching themes and check that its tag and associated row highlight change together. |

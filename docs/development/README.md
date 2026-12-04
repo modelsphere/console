@@ -13,7 +13,7 @@ local-development ──▶ development-workflow ──▶ pull-requests ──�
 | [local-development.md](local-development.md) | toolchain, a dev cluster, running the server and the UI, reaching in-cluster backends, Telepresence debugging, images |
 | [development-workflow.md](development-workflow.md) | fork or branch, sync, Conventional Commits, push, open a PR, releases |
 | [coding-conventions.md](coding-conventions.md) | Go, logging, web, the swiss copy, the chart, tests, file naming |
-| [Console 与插件页面开发规范](ui-page-guidelines.md) | Rise design tokens, shared UI components, page layouts and plugin business components |
+| [Console and plugin page guidelines](ui-page-guidelines.md) | Rise design tokens, shared UI components, page layouts and plugin business components |
 | [issues.md](issues.md) | before filing, templates, a good issue, labels, triage, lifecycle |
 | [pull-requests.md](pull-requests.md) | before you open one, small PRs, the description, release notes, review and merge, backports |
 | [code-review.md](code-review.md) | the standard, what to look for, writing comments |
