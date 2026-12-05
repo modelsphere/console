@@ -15,7 +15,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Spinner,
+  LoadingBlock,
 } from "@modelsphere/ui";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useModulePath } from "@/shell";
@@ -75,7 +75,7 @@ function Body({ target, onClose, onSaved }: { target: VariantEdit; onClose: () =
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{edit ? t("variantWrite.editTitle", { id }) : t("variantWrite.addTitle", { model })}</SheetTitle>
           <SheetDescription>{t("variantWrite.path", { path: variantPath(model, id || "…"), catalog })}</SheetDescription>
@@ -84,9 +84,7 @@ function Body({ target, onClose, onSaved }: { target: VariantEdit; onClose: () =
           {source.error ? (
             <WriteErrorAlert error={source.error} />
           ) : !source.data ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             <>
               {write.error && <WriteErrorAlert error={write.error} onReload={edit ? reload : undefined} />}

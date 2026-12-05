@@ -1,3 +1,4 @@
+import { LoadingBlock } from "@modelsphere/ui";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
@@ -27,7 +28,7 @@ function ClusterWarnings() {
 export function SwissScope({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
-      <Gate>
+      <Gate pending={<LoadingBlock />}>
         <div className="flex h-full flex-col">
           <ClusterWarnings />
           <div className="min-h-0 flex-1">{children}</div>

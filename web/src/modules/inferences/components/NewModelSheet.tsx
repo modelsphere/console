@@ -14,7 +14,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Spinner,
+  LoadingBlock,
 } from "@modelsphere/ui";
 import { CircleCheck } from "lucide-react";
 import { useT } from "@/modules/inferences/i18n";
@@ -80,16 +80,14 @@ export function NewModelSheet({
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{t("newModel.title", { catalog })}</SheetTitle>
           <SheetDescription>{t("newModel.description")}</SheetDescription>
         </SheetHeader>
         <SheetBody className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
           {loading ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             <>
               {write.error && <WriteErrorAlert error={write.error} />}

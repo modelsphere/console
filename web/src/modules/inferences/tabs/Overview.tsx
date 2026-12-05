@@ -123,6 +123,7 @@ export function Overview({
       <div className="space-y-4">
       <SectionCard
         title={t("events.recent")}
+        loading={events.isPending && !events.error}
         summary={t("events.recentHint", { n: RECENT })}
         actions={
           <Button variant="outline" size="sm" onClick={onAllEvents}>
@@ -132,8 +133,6 @@ export function Overview({
       >
         {events.error ? (
           <p className="text-sm text-muted-foreground">{t("events.noAccess", { error: events.error.message })}</p>
-        ) : events.isPending ? (
-          <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>
         ) : events.events.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("events.empty")}</p>
         ) : (
@@ -146,6 +145,7 @@ export function Overview({
       </SectionCard>
       <SectionCard
         title={t("overview.recent")}
+        loading={runs.isPending}
         summary={t("overview.recentHint", { n: RECENT })}
         actions={
           <Button variant="outline" size="sm" onClick={onAllRuns}>
@@ -153,16 +153,15 @@ export function Overview({
           </Button>
         }
       >
-        <RecentRuns runs={runs.data?.runs.slice(0, RECENT)} hasStore={runs.data?.hasStore ?? true} loading={runs.isPending} />
+        <RecentRuns runs={runs.data?.runs.slice(0, RECENT)} hasStore={runs.data?.hasStore ?? true} />
       </SectionCard>
       </div>
     </div>
   );
 }
 
-function RecentRuns({ runs, hasStore, loading }: { runs?: Run[]; hasStore: boolean; loading: boolean }) {
+function RecentRuns({ runs, hasStore }: { runs?: Run[]; hasStore: boolean }) {
   const t = useT();
-  if (loading) return <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>;
   if (!hasStore) return <p className="text-sm text-muted-foreground">{t("overview.noStore")}</p>;
   if (!runs?.length) return <p className="text-sm text-muted-foreground">{t("overview.noRuns")}</p>;
   return (

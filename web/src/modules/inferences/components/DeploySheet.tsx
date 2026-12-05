@@ -18,6 +18,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  LoadingBlock,
   Spinner,
   Switch,
   cn,
@@ -525,9 +526,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
           </Alert>
         )}
         {loading ? (
-          <div className="flex justify-center py-16">
-            <Spinner size="lg" />
-          </div>
+          <LoadingBlock className="bg-transparent" />
         ) : step === "form" ? (
           <>
             <DeployForm

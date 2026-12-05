@@ -32,6 +32,7 @@ export function Events({ namespace, release, pods }: { namespace: string; releas
   return (
     <SectionCard
       title={t("events.title")}
+      loading={q.isPending && !q.error}
       summary={t("events.summary", { n: q.events.length, w: warnings(q.events) })}
       hint={t("events.retention")}
       actions={
@@ -55,8 +56,6 @@ export function Events({ namespace, release, pods }: { namespace: string; releas
         </div>
         {q.error ? (
           <p className="text-sm text-destructive">{t("events.noAccess", { error: q.error.message })}</p>
-        ) : q.isPending ? (
-          <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>
         ) : shown.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{t(onlyWarnings ? "events.emptyWarnings" : "events.empty")}</p>
         ) : (

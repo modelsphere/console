@@ -75,7 +75,8 @@
     "deploy": "Deploy a model",
     "empty": "No inference services yet",
     "columns": {
-      "name": "Name / Model",
+      "name": "Name",
+      "model": "Model",
       "state": "State",
       "namespace": "Namespace",
       "route": "Route",

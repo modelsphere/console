@@ -64,7 +64,8 @@
     "deploy": "部署模型",
     "empty": "还没有推理服务",
     "columns": {
-      "name": "名称 / 模型",
+      "name": "名称",
+      "model": "模型",
       "state": "状态",
       "namespace": "命名空间",
       "route": "路由",

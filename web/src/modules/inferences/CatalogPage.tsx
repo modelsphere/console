@@ -18,7 +18,8 @@ import {
   FilterSelect,
   Input,
   PageBanner,
-  Spinner,
+  LoadingBlock,
+  LoadingOverlay,
   Toggle,
   cn,
 } from "@modelsphere/ui";
@@ -27,8 +28,9 @@ import type { CatalogModelResource } from "../../../packages/plugin-sdk/src/type
 import { useResourcePresentations } from "@/extensions/surface";
 import { useModulePath } from "@/shell";
 import { api, type CatalogInfo, type CatalogSchema } from "@swiss/lib/api";
-import { facetsOf, formatUplift, sorters, type Facets } from "@swiss/lib/catalog";
+import { facetsOf, sorters, type Facets } from "@swiss/lib/catalog";
 import { useCatalogChoice } from "@swiss/components/CatalogChoice";
+import { TuningBadge } from "./components/TuningBadge";
 import { useT } from "@/modules/inferences/i18n";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
 import { writableCatalogs } from "@/modules/inferences/catalog-write-lib";
@@ -164,11 +166,10 @@ export function CatalogPage() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto p-4">
+          <div className="relative min-h-0 flex-1 overflow-auto p-4">
+            <LoadingOverlay loading={catalog.isRefetching} className="top-0" />
             {choice.isPending || catalog.isPending && !!choice.selected ? (
-              <div className="flex justify-center py-16">
-                <Spinner size="lg" />
-              </div>
+              <LoadingBlock className="bg-transparent" />
             ) : choice.error || catalog.error ? (
               <Alert variant="destructive">
                 <TriangleAlert />
@@ -326,7 +327,7 @@ function ModelCard({ x, catalog, schema, to, onDeploy }: {
 
       <div className="mt-auto flex flex-wrap items-center gap-1.5">
         {x.deprecated && <Badge variant="warning">{t("catalog.deprecated")}</Badge>}
-        {x.cmp?.uplift != null && <Badge variant="success">{t("catalog.uplift", { pct: formatUplift(x.cmp.uplift) })}</Badge>}
+        {(x.cmp || Object.values(x.kinds).some((kind) => kind.optimized)) && <TuningBadge result={x.cmp} />}
         {(m.tags ?? []).slice(0, 3).map((tag) => (
           <Badge key={tag} variant="secondary">
             {tag}

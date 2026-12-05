@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, AlertDescription, DetailHeader, PanelTabs, SectionCard, Skeleton, Tabs, TabsContent } from "@modelsphere/ui";
+import { Alert, AlertDescription, DetailHeader, PanelTabs, SectionCard, LoadingBlock, Tabs, TabsContent } from "@modelsphere/ui";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useModulePath } from "@/shell";
 import { api } from "@swiss/lib/api";
@@ -90,7 +90,7 @@ export function InferenceDetail() {
     return (
       <Page>
         {back}
-        <Skeleton className="h-32 w-full" />
+        <LoadingBlock className="flex-1" />
       </Page>
     );
   }
@@ -217,7 +217,7 @@ export function InferenceDetail() {
 function Page({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-full overflow-auto bg-surface-page">
-      <div className="flex flex-col gap-4 p-4">{children}</div>
+      <div className="flex min-h-full flex-col gap-4 p-4">{children}</div>
     </div>
   );
 }
