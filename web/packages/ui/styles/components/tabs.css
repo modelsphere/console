@@ -1,0 +1,117 @@
+@layer components {
+  .ms-tabs-trigger {
+    position: relative;
+    display: inline-flex;
+    height: calc(100% - 1px);
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: --spacing(1.5);
+    border-radius: var(--radius-md);
+    padding-inline: --spacing(1.5);
+    padding-block: --spacing(0.5);
+    white-space: nowrap;
+    @apply border border-transparent text-sm font-medium text-foreground/60 transition-all;
+
+    @variant hover {
+      @apply text-foreground;
+    }
+
+    @variant dark {
+      @apply text-muted-foreground;
+
+      @variant hover {
+        @apply text-foreground;
+      }
+    }
+
+    @variant focus-visible {
+      @apply border-ring ring-[3px] ring-ring/50 outline-1 outline-ring;
+    }
+
+    &:disabled,
+    &[aria-disabled="true"] {
+      pointer-events: none;
+      opacity: 0.5;
+    }
+
+    &:has([data-icon="inline-end"]) {
+      padding-right: --spacing(1);
+    }
+
+    &:has([data-icon="inline-start"]) {
+      padding-left: --spacing(1);
+    }
+
+    & svg {
+      pointer-events: none;
+      flex-shrink: 0;
+    }
+
+    & svg:not([class*="size-"]) {
+      width: --spacing(4);
+      height: --spacing(4);
+    }
+
+    @variant data-active {
+      @apply bg-background text-primary;
+
+      @variant dark {
+        @apply border-input bg-input/30 text-primary;
+      }
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      background-color: var(--primary);
+      opacity: 0;
+      @apply transition-opacity;
+    }
+  }
+
+  :where([data-slot="tabs"][data-orientation="vertical"]) .ms-tabs-trigger {
+    width: 100%;
+    justify-content: flex-start;
+
+    &::after {
+      top: 0;
+      bottom: 0;
+      right: calc(--spacing(1) * -1);
+      width: --spacing(0.5);
+    }
+  }
+
+  :where([data-slot="tabs"][data-orientation="horizontal"]) .ms-tabs-trigger::after {
+    left: 0;
+    right: 0;
+    bottom: -5px;
+    height: --spacing(0.5);
+  }
+
+  :where([data-slot="tabs-list"][data-variant="default"]) .ms-tabs-trigger {
+    @variant data-active {
+      @apply shadow-sm;
+    }
+  }
+
+  :where([data-slot="tabs-list"][data-variant="line"]) .ms-tabs-trigger {
+    background-color: transparent;
+
+    @variant data-active {
+      background-color: transparent;
+      @apply shadow-none;
+
+      &::after {
+        opacity: 1;
+      }
+    }
+
+    @variant dark {
+      @variant data-active {
+        border-color: transparent;
+        background-color: transparent;
+      }
+    }
+  }
+}

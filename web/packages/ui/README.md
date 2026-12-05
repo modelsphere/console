@@ -31,7 +31,10 @@ A second batch came from `rise-global/design` commit `f9c21d1b`, also with appro
 | `src/locales/` | component strings, `ui.zh-CN.ts` (source) and `ui.en-US.ts` (typed `typeof zhCN`, so a missing or extra key fails `tsc`) |
 | `src/i18n/` | the string store; `i18n-host.ts` is the host's entry |
 | `tokens/` | colours (OKLCH), radius, shadows, fonts, motion; `tailwind-preset.cjs` |
-| `styles/base.css` | Base UI's `data-*` variants, focus and cursor rules |
+| `styles/base.css` | Base UI's `data-*` variants, focus and cursor rules, and component stylesheet imports |
+| `styles/components/` | Complex component styles in `@layer components`; `ms-` classes with utility overrides |
+
+Style changes follow the [Tailwind and component style rules](../../../docs/development/coding-conventions.md#tailwind-and-component-styles).
 
 See the [design decisions for Swiss pages](../../../docs/swiss-design.md) for the history and rationale behind theme colors, resource names, and segmented choices.
 

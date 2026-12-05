@@ -1,3 +1,5 @@
+@import "./components/tabs.css";
+
 /*
   @modelsphere/ui base styles. Import once, after `@import "tailwindcss"`:
 

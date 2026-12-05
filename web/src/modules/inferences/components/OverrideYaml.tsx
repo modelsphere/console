@@ -261,18 +261,18 @@ function OverrideDialog({ value, source, onClose, onSave }: {
         <Tabs value={tab} onValueChange={(v) => switchTab(v as Tab)} className="min-h-0 min-w-0 flex-1 gap-2">
           <div className="flex items-center gap-2">
             <TabsList>
-              <TabsTrigger value="defaults" className="text-muted-foreground">
+              <TabsTrigger value="defaults" className="text-muted-foreground hover:text-foreground data-active:text-primary">
                 <Lock className="size-3 opacity-60" />
                 {o("chart")}
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] text-muted-foreground">{o("readOnly")}</Badge>
               </TabsTrigger>
-              <TabsTrigger value="overrides" className="text-muted-foreground">
+              <TabsTrigger value="overrides" className="text-muted-foreground hover:text-foreground data-active:text-primary">
                 <Lock className="size-3 opacity-60" />
                 {o("swiss")}
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] text-muted-foreground">{o("readOnly")}</Badge>
               </TabsTrigger>
               <TabsTrigger value="edit">{o("edit")}</TabsTrigger>
-              <TabsTrigger value="final" className="text-primary data-active:text-primary">
+              <TabsTrigger value="final" className="text-primary hover:text-foreground data-active:text-primary dark:text-muted-foreground dark:hover:text-foreground dark:data-active:text-primary">
                 {o("final")}
                 <Badge variant="info" className="h-4 px-1.5 text-[10px]">{o("recommended")}</Badge>
               </TabsTrigger>

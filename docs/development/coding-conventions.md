@@ -58,6 +58,20 @@ r.log.Warn("gateway unresolved", "backend", r.backend.Name, "err", err)
 | API calls | through the module's `api.ts`, same-origin (`/api/...`, `/oauth/...`); no absolute URLs |
 | Text | UI strings in the same language and wording as the existing menus |
 
+### Tailwind and component styles
+
+New or modified style definitions must remain readable; the lack of a column limit does not permit unbounded class lists. The 12-class cap below is a repository rule, not a Tailwind requirement.
+
+- **At most 12 utility classes per JSX element.** Count the combined list across `cn()` arguments and string fragments. Wrapping a giant list, assigning it to a constant, or moving it unchanged into `@apply` does not satisfy this rule.
+- Use short utility lists for local layout and small overrides. Use consistent class ordering; the [official Prettier plugin](https://tailwindcss.com/blog/automatic-class-sorting-with-prettier) can automate sorting, but sorting does not reduce complexity.
+- Extract repeated structure and styling into a reusable React component. Keep feature pages focused on composition and behavior. See [Tailwind: using components](https://tailwindcss.com/docs/styling-with-utility-classes#using-components).
+- Use CVA to express real, named component variants such as size or appearance, with short base and variant definitions. Do not introduce a variant helper solely to conceal an oversized base string.
+- When states, ancestor selectors, orientation, dark mode, or pseudo-elements dominate a component, put its styling in a component CSS file. For `@modelsphere/ui`, use `styles/components/<component>.css`, import it through `styles/base.css`, and scope rules with an `ms-` component class. Keep state rules together so they can be reviewed independently.
+- Put component defaults in `@layer components` so caller utilities can override them. Use theme tokens and `@variant` for configured states; use short `@apply` groups only when they clarify the rule. Avoid unlayered overrides and `!important` to force precedence. See [Tailwind: adding component classes](https://tailwindcss.com/docs/adding-custom-styles#adding-component-classes).
+- Preserve the component's `className` extension point. When moving utilities into CSS, check cascade changes at existing call sites and make intended state overrides explicit.
+- Verify affected light/dark, active/inactive, hover, focus, disabled, orientation, and appearance states, including caller overrides. Passing TypeScript alone does not verify CSS behavior.
+- These rules also apply when editing copied shadcn components. Existing oversized lists can be migrated as their style definitions are touched; unrelated components do not need a bulk rewrite.
+
 ### The swiss module is a copy
 
 `web/src/modules/swiss` mirrors [modelsphere/swiss](https://github.com/modelsphere/swiss)'s UI (see "Bringing swiss in" in [console-design.md](../console-design.md#bringing-swiss-in)). A change to its pages belongs upstream in swiss, then a resync here; edits made only here are undone by the next sync. Console-side glue (`lib/host`, `components/ui/rise`) is changed here.
