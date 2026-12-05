@@ -28,10 +28,10 @@ afterEach(async () => {
   container.remove();
 });
 
-it("keeps the detail title, back navigation and tabs while showing the loading skeleton", async () => {
+it("keeps the detail title, back navigation and tabs while showing the loading state", async () => {
   await act(() => root.render(<DetailLoadState {...props} />));
   expect(container.textContent).toContain("Qwen service");
-  expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  expect(container.querySelector('[role="status"]')).not.toBeNull();
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
   const back = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Services"))!;
   await act(() => back.click());
@@ -41,11 +41,11 @@ it("keeps the detail title, back navigation and tabs while showing the loading s
   expect(onTabChange).toHaveBeenCalledWith("members");
 });
 
-it.each(["forbidden", "unavailable", "error"] as const)("shows the %s state in place of the skeleton", async (situation) => {
+it.each(["forbidden", "unavailable", "error"] as const)("shows the %s state in place of the loading indicator", async (situation) => {
   await act(() => root.render(<DetailLoadState {...props} situation={situation} message="Cannot load this service" onRetry={situation === "error" ? onRetry : undefined} />));
   expect(container.textContent).toContain("Cannot load this service");
   expect(container.textContent).toContain("Qwen service");
-  expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
+  expect(container.querySelector('[role="status"]')).toBeNull();
   if (situation === "error") {
     const retry = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("重试"))!;
     await act(() => retry.click());

@@ -50,6 +50,6 @@ describe("resource table previews", () => {
     const html = render(false);
     expect(html).toContain("Qwen3");
     expect(html).not.toContain('data-slot="pagination"');
-    expect(html).toContain("border-border bg-card");
+    expect(html).toContain('data-slot="table-container"');
   });
 });

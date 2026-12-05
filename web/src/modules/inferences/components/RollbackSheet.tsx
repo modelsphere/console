@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, AlertDescription, Button, FloatingField, Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Spinner, Switch } from "@modelsphere/ui";
+import { Alert, AlertDescription, Button, FloatingField, Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, LoadingBlock, Switch } from "@modelsphere/ui";
 import { TriangleAlert } from "lucide-react";
 import { api, deployApi } from "@swiss/lib/api";
 import { releaseCatalog } from "@swiss/components/CatalogChoice";
@@ -60,9 +60,7 @@ function Body({ target, onClose }: { target: RollbackTarget; onClose: () => void
             </Alert>
           )}
           {archived.isPending ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             archived.data && (
               <>

@@ -5,14 +5,15 @@ import {
   Badge,
   Button,
   PageBanner,
+  ResourceNameCell,
   ResourceTable,
+  ValueText,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
   type ResourceColumn,
   type ResourceRowAction,
 } from "@modelsphere/ui";
-import { Bot, Plus } from "lucide-react";
 import { formatDateTime, useModulePath } from "@/shell";
 import { api, type Deployment } from "@swiss/lib/api";
 import { isUninstalling } from "@swiss/lib/phase";
@@ -58,39 +59,51 @@ export function InferenceList() {
     {
       key: "release",
       title: t("list.columns.name"),
-      width: 300,
+      width: 232,
+      fixed: "left",
       hideable: false,
       render: (d) => (
         <div className="min-w-0">
-          <Link to={p(detailPath(d.release, d.namespace))} className="block truncate font-medium text-primary hover:underline">
-            {d.release}
-          </Link>
-          <div className="truncate text-xs text-muted-foreground" title={modelLine(d) || undefined}>{modelLine(d) || t("list.untracked")}</div>
+          <ResourceNameCell name={
+            <Link to={p(detailPath(d.release, d.namespace))} title={d.release} className="block truncate rounded text-primary hover:bg-foreground/[0.06]">
+              {d.release}
+            </Link>
+          } />
           {d.editedInPlace && <div className="truncate text-xs text-muted-foreground">{t("list.editedInPlace")}</div>}
           <ResourceExtensionSurface resourceType="inference-service" resourceKey={`${d.namespace}/${d.release}`} resource={d} placement="collection.row" />
         </div>
       ),
     },
-    { key: "state", title: t("list.columns.state"), width: 110, render: (d) => <StatusDot state={rowState(d)} /> },
-    { key: "namespace", title: t("list.columns.namespace"), width: 150 },
+    { key: "state", title: t("list.columns.state"), width: 80, align: "center", render: (d) => <StatusDot state={rowState(d)} /> },
+    {
+      key: "model",
+      title: t("list.columns.model"),
+      render: (d) => d.model ? (
+        <div title={modelLine(d)}>
+          <div className="truncate">{d.model}</div>
+          <div className="truncate text-xs text-muted-foreground">{[d.version && `v${d.version}`, d.variant].filter(Boolean).join(" · ")}</div>
+        </div>
+      ) : t("list.untracked"),
+    },
+    { key: "namespace", title: t("list.columns.namespace"), width: 86 },
     {
       key: "route",
       title: t("list.columns.route"),
-      width: 160,
-      render: (d) => (d.route ? <span className="font-mono text-xs">/{d.route}/</span> : <span className="text-muted-foreground">-</span>),
+      render: (d) => (d.route ? <ValueText value={`/${d.route}/`} mono truncate valueClassName="text-xs" /> : <span className="text-muted-foreground">-</span>),
     },
-    { key: "chart", title: t("list.columns.chart"), width: 180, render: (d) => <span className="text-sm">{d.chart || "-"}</span> },
-    { key: "revision", title: t("list.columns.revision"), width: 70, align: "right", render: (d) => <span className="tabular-nums">{d.revision ?? "-"}</span> },
+    { key: "chart", title: t("list.columns.chart"), width: 106, render: (d) => <span className="text-sm">{d.chart || "-"}</span> },
+    { key: "revision", title: t("list.columns.revision"), width: 50, render: (d) => <span className="tabular-nums">{d.revision ?? "-"}</span> },
     {
       key: "updated",
       title: t("list.columns.updated"),
-      width: 170,
+      width: 150,
       render: (d) => (d.updated ? formatDateTime(d.updated) : "-"),
     },
     {
       key: "drift",
       title: t("list.columns.catalog"),
-      width: 110,
+      width: 84,
+      align: "center",
       render: (d) =>
         d.drift ? (
           <Tooltip>
@@ -127,20 +140,21 @@ export function InferenceList() {
 
   const deploy = (
     <Button onClick={() => navigate(p("catalog"))}>
-      <Plus className="size-4" /> {t("list.deploy")}
+      {t("list.deploy")}
     </Button>
   );
 
   return (
-    <div className="flex h-full flex-col">
-      <PageBanner title={t("list.title")} description={t("list.description")} icon={<Bot className="size-5" />} />
+    <div className="flex h-full flex-col bg-surface-page">
+      <PageBanner title={t("list.title")} description={t("list.description")} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
         <ResourceTable<Row>
           height="fill"
           toolbarLayout="inline"
+          unpinBelow={640}
           mode="remote"
           data={rows}
-          loading={list.isPending}
+          loading={list.isFetching}
           error={list.error}
           onRetry={() => void list.refetch()}
           rowKey="key"

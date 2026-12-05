@@ -57,12 +57,24 @@ function render() {
   );
 }
 
+describe("sidebar collapse control", () => {
+  it.each(["minimal", "classic", "mixed-nav", "vertical-two-column-nav", "sidebar-mixed-nav", "header-mixed-nav", "sidebar-header-mixed-nav"])(
+    "renders one toggle below the sidebar navigation in %s", layout => {
+      state.layout = layout;
+      setLocale("en-US");
+      const html = render();
+      expect(html.match(/aria-label="Collapse sidebar"/g)).toHaveLength(1);
+      expect(html.match(/<aside\b[^>]*>[\s\S]*?<\/aside>/)?.[0]).toMatch(/<\/nav>[\s\S]*aria-label="Collapse sidebar"/);
+    },
+  );
+});
+
 describe("plug-in account menu links", () => {
   it.each(["minimal", "classic", "mixed-nav"])("renders the resolved link before the account actions in %s", layout => {
     state.layout = layout;
     setLocale("en-US");
     const html = render();
-    expect(html).toMatch(/<a\b(?=[^>]*href="\/reports")(?=[^>]*role="menuitem")[^>]*>Open reports<\/a>/);
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/reports")(?=[^>]*role="menuitem")[^>]*>.*?Open reports<\/a>/);
     expect(html.indexOf("Open reports")).toBeLessThan(html.indexOf("Change password"));
     expect(html).toContain("Sign out");
   });
@@ -85,9 +97,11 @@ describe("plug-in account menu links", () => {
   });
 
   it("omits the link and the extra separator when the target is unauthorized", () => {
+    setLocale("en-US");
     state.permissions = [];
     const html = render();
     expect(html).not.toContain("Open reports");
-    expect(html.match(/data-slot="dropdown-menu-separator"/g)).toHaveLength(2);
+    expect(html.match(/data-slot="dropdown-menu-separator"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-variant="destructive"[^>]*>.*?Sign out/);
   });
 });

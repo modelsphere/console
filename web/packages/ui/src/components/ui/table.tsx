@@ -2,19 +2,7 @@ import * as React from "react"
 
 import { cn } from "../../utils"
 
-/**
- * 本仓适配：把**滚动容器**暴露出去（`containerRef` / `containerClassName`）。
- *
- * 生成版把 `<table>` 包在一个 `overflow-x-auto` 的 div 里，但不给外部任何句柄 ——
- * 于是消费方无法监听横向滚动，也无法给滚动条设样式。而横向滚动的可发现性
- * （「用户根本不知道右边还有列」）必须靠这两件事解决：滚动位置驱动的边缘阴影 +
- * 常显滚动条。className 落在 `<table>` 上，够不着容器。
- *
- * 上游没有这个口子，故在此补。改动只是转发两个可选属性，不动任何默认行为。
- *
- * 本仓适配二：`TableHead` 去掉上游的 `font-medium text-foreground`，改 `text-xs text-muted-foreground`
- * （辅助档 400，PATTERNS §5.4）。理由见 TableHead 处的注释；`shadcn add table` 会盖掉它。
- */
+/** containerRef and containerClassName target the scroll wrapper. className targets the table. */
 function Table({
   className,
   containerRef,
@@ -32,7 +20,7 @@ function Table({
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
+        className={cn("w-full caption-bottom text-sm font-normal text-foreground/80", className)}
         {...props}
       />
     </div>
@@ -43,7 +31,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
+      className={cn("[&_tr]:border-b [&_tr]:bg-card [&_tr]:hover:bg-card", className)}
       {...props}
     />
   )
@@ -77,18 +65,9 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        // ⚠️ 上游 shadcn 这里还有一条 `has-aria-expanded:bg-muted/50`，**已移除**：
-        //
-        // 1. `has-aria-expanded` 匹配的是属性**存在**，不是它的值 —— 行内只要有一个
-        //    带 `aria-expanded` 的按钮（展开箭头就必须带，那是 disclosure 的 ARIA 契约），
-        //    这行就永久灰底，跟展没展开无关。
-        // 2. 它是**半透明**的 `/50`，而固定列靠 `bg-inherit` 取行背景 ——
-        //    行背景一旦半透明，下层单元格的文字就会从固定列里透上来叠成一团。
-        //    这是本文件 STICKY_CELL 那段反复强调的同一个坑。
-        //
-        // 行的展开态该由用它的组件自己决定要不要上色（ResourceTable 的结论是：不上色），
-        // 不该由基类替所有人做主。
+        // Consumers style expanded rows explicitly. A disclosure inside a cell has its own aria-expanded state.
         "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
+        "[&>td]:h-16",
         className
       )}
       {...props}
@@ -101,11 +80,8 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        // 表头是「辅助」档：xs + 灰 + **400**（PATTERNS §5.4 角色表，LF 2026-09-08 试看、
-        // 2026-09-09 去掉 font-medium）—— 表头说的是「这一列是什么」，要退到数据后面；
-        // 正文 sm 主色留给单元格，**500 留给资源名**。表头也 500 时，名称只剩颜色能
-        // 和表头分开，列表看着「一片同样重」。本仓适配：上游是 `font-medium`。
-        "h-10 px-2 text-left align-middle text-xs whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        // Keep header labels at regular weight even inside a bold header cell.
+        "h-10 px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground",
         className
       )}
       {...props}
@@ -118,7 +94,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "px-2 py-3.5 align-middle whitespace-nowrap",
         className
       )}
       {...props}

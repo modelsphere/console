@@ -14,7 +14,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Spinner,
+  LoadingBlock,
 } from "@modelsphere/ui";
 import { CircleCheck } from "lucide-react";
 import { useT } from "@/modules/inferences/i18n";
@@ -60,7 +60,7 @@ function Body({ target, onClose, onSaved }: { target: FileTarget; onClose: () =>
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} dismissible>
-      <SheetContent size="lg" className="gap-0">
+      <SheetContent size="2xl" className="gap-0">
         <SheetHeader className="border-b px-5 py-3.5">
           <SheetTitle>{target.title}</SheetTitle>
           <SheetDescription>{target.description}</SheetDescription>
@@ -69,9 +69,7 @@ function Body({ target, onClose, onSaved }: { target: FileTarget; onClose: () =>
           {source.error ? (
             <WriteErrorAlert error={source.error} />
           ) : !source.data ? (
-            <div className="flex justify-center py-16">
-              <Spinner size="lg" />
-            </div>
+            <LoadingBlock className="bg-transparent" />
           ) : (
             <>
               {write.error && <WriteErrorAlert error={write.error} onReload={reload} />}

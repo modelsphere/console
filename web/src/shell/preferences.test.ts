@@ -22,7 +22,7 @@ describe("readLayout", () => {
   });
 
   it("falls back for a Global layout this console does not render", () => {
-    expect(readLayout(memoryStorage({ v: 4, theme: { layout: "sidebar-mixed-nav" } }))).toBe(DEFAULT_LAYOUT);
+    expect(readLayout(memoryStorage({ v: 4, theme: { layout: "unsupported-layout" } }))).toBe(DEFAULT_LAYOUT);
   });
 
   it("survives corrupt storage", () => {

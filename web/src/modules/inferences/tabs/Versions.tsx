@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, ResourceTable, Tabs, TabsContent, TabsList, TabsTrigger, type ResourceColumn, type ResourceRowAction } from "@modelsphere/ui";
+import { LoadingBlock, Badge, ResourceTable, Tabs, TabsContent, TabsList, TabsTrigger, type ResourceColumn, type ResourceRowAction } from "@modelsphere/ui";
 import { formatDateTime } from "@/shell";
 import { api } from "@swiss/lib/api";
 import { useT } from "@/modules/inferences/i18n";
@@ -61,7 +61,7 @@ export function Versions({ namespace, release, rollbackBlocked }: { namespace: s
       title={t("versions.title")}
       titleSummary={t("versions.hint")}
       data={rows}
-      loading={revisions.isPending}
+      loading={revisions.isFetching}
       error={revisions.error}
       onRetry={() => void revisions.refetch()}
       rowKey="revision"
@@ -81,7 +81,7 @@ function RevisionValues({ namespace, release, revision }: { namespace: string; r
     queryKey: ["revisionValues", namespace, release, revision],
     queryFn: () => api.revisionValues(namespace, release, revision),
   });
-  if (values.isPending) return <p className="text-sm text-muted-foreground">{t("common:status.loading")}</p>;
+  if (values.isPending) return <LoadingBlock className="min-h-16 bg-transparent" />;
   if (values.error) return <p className="text-sm text-destructive">{values.error.message}</p>;
   const v = values.data;
   return (

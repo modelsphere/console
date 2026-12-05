@@ -33,7 +33,7 @@ export function Users() {
   const t = useT();
   const { me } = useAuth();
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["users"], queryFn: api.listUsers });
+  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["users"], queryFn: api.listUsers });
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<User | null>(null);
@@ -81,7 +81,7 @@ export function Users() {
           height="fill"
           toolbarLayout="inline"
           data={rows}
-          loading={isLoading}
+          loading={isFetching}
           error={error}
           onRetry={() => void refetch()}
           rowKey="name"

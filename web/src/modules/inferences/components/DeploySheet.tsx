@@ -18,6 +18,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  LoadingBlock,
   Spinner,
   Switch,
   cn,
@@ -501,7 +502,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
       {step === "form" && !loading && !error && (
         <div className={cn("flex gap-1 border-b px-5 py-2", nav.scrolled && "shadow-sm")}>
           {SECTIONS.map((s) => (
-            <Button key={s} variant="ghost" size="sm" disabled={prefilling} className={cn("text-muted-foreground", nav.active === s && "bg-muted text-foreground")} onClick={() => nav.go(s)}>
+            <Button key={s} variant="ghost" size="sm" disabled={prefilling} className={cn("text-muted-foreground", nav.active === s && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")} onClick={() => nav.go(s)}>
               {t(`deploy.sections.${upgrade && s === "basic" ? "target" : s}`)}
             </Button>
           ))}
@@ -525,9 +526,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
           </Alert>
         )}
         {loading ? (
-          <div className="flex justify-center py-16">
-            <Spinner size="lg" />
-          </div>
+          <LoadingBlock className="bg-transparent" />
         ) : step === "form" ? (
           <>
             <DeployForm

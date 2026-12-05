@@ -13,9 +13,9 @@ const module: ConsoleModule = {
   ],
 };
 
-function render(path: string, board = false, collapsed = false): string {
+function render(path: string, board = false, collapsed = false, flattenOnCollapse = false): string {
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}>
-    <Sidebar groups={navGroups([module], () => true)} board={board} collapsed={collapsed} />
+    <Sidebar groups={navGroups([module], () => true)} board={board} collapsed={collapsed} flattenOnCollapse={flattenOnCollapse} />
   </MemoryRouter>);
 }
 
@@ -45,8 +45,15 @@ describe("recursive sidebar", () => {
     expect(html).toMatch(/id="[^"]+" hidden=""/);
   });
 
-  it("keeps every level reachable in icon-only navigation", () => {
+  it("collapses a navigation group to a single named menu trigger", () => {
     const html = render("/billing/runs", false, true);
+    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(navGroups([module], () => true).length);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('href="/billing/runs"');
+  });
+
+  it("keeps every level visible when the group already has its own rail", () => {
+    const html = render("/billing/runs", false, true, true);
     for (const path of ["/example/tools", "/example/jobs", "/billing/runs"]) expect(html).toContain(`href="${path}"`);
     expect(html).toContain('title="Runs"');
     expect(html).not.toContain("aria-expanded");

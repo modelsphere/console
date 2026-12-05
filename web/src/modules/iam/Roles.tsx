@@ -54,7 +54,7 @@ export function Roles() {
   const t = useT();
   const { me } = useAuth();
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["roles"], queryFn: api.listRoles });
+  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["roles"], queryFn: api.listRoles });
   const [createOpen, setCreateOpen] = useState(false);
   const [membersRole, setMembersRole] = useState<Role | null>(null);
   const [search, setSearch] = useState("");
@@ -86,7 +86,7 @@ export function Roles() {
           height="fill"
           toolbarLayout="inline"
           data={rows}
-          loading={isLoading}
+          loading={isFetching}
           error={error}
           onRetry={() => void refetch()}
           rowKey="name"

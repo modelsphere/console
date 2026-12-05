@@ -2,7 +2,7 @@
 
 ## Comments
 
-- Minimal. Only where the *why* cannot be read off the code.
+- Write source comments in English. Preserve functional descriptions, design conclusions, public API contracts, compatibility constraints, open TODOs and known limitations when removing implementation history.
 - No narrative paragraphs above functions, no package essays, no restating the next line.
 - Rationale belongs in `docs/swiss-design.md`, not in source. Code goes stale silently; the doc can be edited.
 
@@ -10,6 +10,7 @@
 
 - No 80-column limit. Wrap where it reads well; `gofmt` and `prettier` decide the rest.
 - Go: `gofmt -w`. Web: `npm run typecheck` before claiming done.
+- Web class lists: at most 12 utility classes per JSX element, counting combined `cn()` fragments. No giant lists hidden by wrapping or constants. Use components for reuse, CVA for real variants, and component CSS for complex states/selectors; see [Tailwind rules](docs/development/coding-conventions.md#tailwind-and-component-styles).
 
 ## Docs and long comments
 

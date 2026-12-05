@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { PageBanner, Skeleton } from "@modelsphere/ui";
+import { PageBanner, LoadingBlock } from "@modelsphere/ui";
 import { Settings2 } from "lucide-react";
 import { useModulePath } from "@/shell";
 import { api, type ProfileResponse } from "@swiss/lib/api";
@@ -19,9 +19,7 @@ export function SetupPage() {
       {template.data?.profile ? (
         <Setup start={template.data} />
       ) : (
-        <Scroll>
-          <Skeleton className="h-96 w-full" />
-        </Scroll>
+        <LoadingBlock className="flex-1" />
       )}
     </div>
   );
