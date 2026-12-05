@@ -1,10 +1,10 @@
 import { DetailHeader } from "./detail-header";
 import { EmptyState, type EmptyStateProps } from "./empty-state";
-import { PanelTabs, type PanelTabsItem } from "./panel-tabs";
 import { LoadingBlock } from "./loading-block";
+import { PanelTabs, type PanelTabsItem } from "./panel-tabs";
 import { Tabs, TabsContent } from "./ui/tabs";
 
-interface DetailLoadStateProps {
+export interface DetailLoadStateProps {
   title: string;
   backLabel: string;
   onBack: () => void;
@@ -19,7 +19,7 @@ interface DetailLoadStateProps {
 export function DetailLoadState({ title, backLabel, onBack, tabs, tab, onTabChange, message, situation, onRetry }: DetailLoadStateProps) {
   return (
     <div className="h-full overflow-auto bg-surface-page">
-      <Tabs value={tab} onValueChange={onTabChange} className="min-h-full flex-col gap-4 p-4">
+      <Tabs value={tab} onValueChange={(value) => onTabChange(value)} className="min-h-full flex-col gap-4 p-4">
         <DetailHeader title={title} backLabel={backLabel} onBack={onBack} />
         <PanelTabs items={tabs} />
         <TabsContent value={tab} className="flex flex-1 flex-col p-0">

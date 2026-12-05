@@ -798,3 +798,13 @@ in [#145](https://github.com/modelsphere/console/issues/145) and the
 | P7 | Container management modules, moved over from Rise Global. |
 
 Each phase is independently committable and verifiable.
+
+## Shared UI support for remote plugins
+
+Model Fleet builds against the same `@modelsphere/ui` source that Console exposes at runtime.
+
+| Decision | Reason |
+|---|---|
+| Export `DetailLoadState` and its props from the UI package | Loading and unavailable detail pages retain the same title, navigation and tabs without importing Console modules. |
+| Keep `useListState` independent of the router | A caller supplies its list and history-entry identities; only the latest entry per list is retained in memory. |
+| Make hover expansion opt-in | Existing click-only tables keep their behavior. Mouse previews do not mutate controlled expansion keys, while keyboard and touch controls stay available. |
