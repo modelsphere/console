@@ -102,23 +102,23 @@ func TestPlaygroundAcrossPlainRoutes(t *testing.T) {
 	admin := login(t, h, "admin", "admin-pw")
 
 	// One list, from every route that answered: "broken" is left out, not fatal.
-	if got := ids(t, do(h, "GET", "/api/llm/v1/models", admin, "")); got != "qwen-a,qwen-b" {
+	if got := ids(t, do(h, "GET", "/v1/models", admin, "")); got != "qwen-a,qwen-b" {
 		t.Fatalf("models = %s", got)
 	}
-	rec := do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"qwen-b","stream":true}`)
+	rec := do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen-b","stream":true}`)
 	if v := decode(t, rec); v["route"] != "qwen-b" || v["path"] != "/v1/chat/completions" {
 		t.Fatalf("qwen-b went to %v", v)
 	}
-	if v := decode(t, do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"qwen-a"}`)); v["route"] != "qwen-a" {
+	if v := decode(t, do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen-a"}`)); v["route"] != "qwen-a" {
 		t.Fatalf("qwen-a went to %v", v)
 	}
 
-	rec = do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"nope"}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "qwen-a, qwen-b") {
+	rec = do(h, "POST", "/v1/chat/completions", admin, `{"model":"nope"}`)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "model_not_found") {
 		t.Fatalf("unknown model: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"messages":[]}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "name a model") {
+	rec = do(h, "POST", "/v1/chat/completions", admin, `{"messages":[]}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "names no model") {
 		t.Fatalf("no model: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -171,14 +171,14 @@ func TestNewModelIsFoundWithoutWaitingForTheTTL(t *testing.T) {
 	clock := time.Now()
 	srv.models.now = func() time.Time { return clock }
 
-	do(h, "GET", "/api/llm/v1/models", admin, "")
+	do(h, "GET", "/v1/models", admin, "")
 	gw.serve("qwen-b", "qwen-b", "qwen-c")
 
-	if rec := do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"qwen-c"}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen-c"}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("within the miss window the old list stands: %d", rec.Code)
 	}
 	clock = clock.Add(catalogMissRefresh)
-	if v := decode(t, do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"qwen-c"}`)); v["route"] != "qwen-b" {
+	if v := decode(t, do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen-c"}`)); v["route"] != "qwen-b" {
 		t.Fatalf("qwen-c went to %v", v)
 	}
 }
@@ -191,15 +191,15 @@ func TestLateRouteJoinsTheListSoon(t *testing.T) {
 	clock := time.Now()
 	srv.models.now = func() time.Time { return clock }
 
-	if got := ids(t, do(h, "GET", "/api/llm/v1/models", admin, "")); got != "qwen-a,qwen-b" {
+	if got := ids(t, do(h, "GET", "/v1/models", admin, "")); got != "qwen-a,qwen-b" {
 		t.Fatalf("models = %s", got)
 	}
 	gw.serve("broken", "qwen-late")
 	clock = clock.Add(catalogMissRefresh)
-	do(h, "GET", "/api/llm/v1/models", admin, "") // stale answer, refresh behind it
+	do(h, "GET", "/v1/models", admin, "") // stale answer, refresh behind it
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		got := ids(t, do(h, "GET", "/api/llm/v1/models", admin, ""))
+		got := ids(t, do(h, "GET", "/v1/models", admin, ""))
 		if got == "qwen-a,qwen-b,qwen-late" {
 			break
 		}
@@ -221,7 +221,7 @@ func TestPlaygroundByRoute(t *testing.T) {
 	var body struct {
 		Routes []routeModels `json:"routes"`
 	}
-	rec := do(h, "GET", "/api/llm/routes", admin, "")
+	rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/routes", admin, "")
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("%d %s: %v", rec.Code, rec.Body.String(), err)
 	}
@@ -237,15 +237,15 @@ func TestPlaygroundByRoute(t *testing.T) {
 	}
 
 	byRoute := func(route string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/api/llm/v1/chat/completions", strings.NewReader(`{"model":"qwen-a"}`))
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"qwen-a"}`))
 		req.Header.Set("Authorization", "Bearer "+admin)
-		req.Header.Set(routeHeader, route)
+		req.Header.Set(router.RouteHeader, route)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec
 	}
 	// By name alone qwen-a goes to the first route serving it; the header picks.
-	if v := decode(t, do(h, "POST", "/api/llm/v1/chat/completions", admin, `{"model":"qwen-a"}`)); v["route"] != "qwen-a" {
+	if v := decode(t, do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen-a"}`)); v["route"] != "qwen-a" {
 		t.Fatalf("by name went to %v", v)
 	}
 	if v := decode(t, byRoute("qwen-b")); v["route"] != "qwen-b" || v["path"] != "/v1/chat/completions" {

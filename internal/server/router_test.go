@@ -59,7 +59,7 @@ type createdKey struct {
 
 func createKey(t *testing.T, h http.Handler, token, body string) createdKey {
 	t.Helper()
-	rec := do(h, "POST", "/api/router/apikeys", token, body)
+	rec := do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", token, body)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create key: %d %s", rec.Code, rec.Body.String())
 	}
@@ -76,9 +76,9 @@ func TestAPIKeyManagementIsForAdmins(t *testing.T) {
 	admin, bob := login(t, h, "admin", "admin-pw"), login(t, h, "bob", "bob-pw")
 
 	for _, rec := range []*httptest.ResponseRecorder{
-		do(h, "GET", "/api/router/apikeys", bob, ""),
-		do(h, "POST", "/api/router/apikeys", bob, `{"name":"x","expiresInDays":7}`),
-		do(h, "DELETE", "/api/router/apikeys/0123456789abcdef", bob, ""),
+		do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", bob, ""),
+		do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", bob, `{"name":"x","expiresInDays":7}`),
+		do(h, "DELETE", "/oapis/router.modelsphere.dev/v1alpha1/apikeys/0123456789abcdef", bob, ""),
 	} {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("bob: %d %s", rec.Code, rec.Body.String())
@@ -89,17 +89,17 @@ func TestAPIKeyManagementIsForAdmins(t *testing.T) {
 	if !strings.HasPrefix(key.Value, "ms_"+key.ID+"_") || key.ExpiresAt == nil || key.CreatedBy != "admin" {
 		t.Fatalf("created %+v", key)
 	}
-	if rec := do(h, "POST", "/api/router/apikeys", admin, `{"name":"ci","expiresInDays":0}`); rec.Code != http.StatusConflict {
+	if rec := do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", admin, `{"name":"ci","expiresInDays":0}`); rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate name: %d", rec.Code)
 	}
-	if rec := do(h, "POST", "/api/router/apikeys", admin, `{"name":"x","expiresInDays":1}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", admin, `{"name":"x","expiresInDays":1}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expiry outside the offered ones: %d", rec.Code)
 	}
-	if rec := do(h, "POST", "/api/router/apikeys", admin, `{"name":" ","expiresInDays":0}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", admin, `{"name":" ","expiresInDays":0}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("blank name: %d", rec.Code)
 	}
 
-	rec := do(h, "GET", "/api/router/apikeys", admin, "")
+	rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", admin, "")
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || !strings.Contains(body, `"maskedValue": "ms_`+key.ID[:4]+`***"`) {
 		t.Fatalf("list: %d %s", rec.Code, body)
@@ -111,10 +111,10 @@ func TestAPIKeyManagementIsForAdmins(t *testing.T) {
 		}
 	}
 
-	if rec := do(h, "DELETE", "/api/router/apikeys/"+key.ID, admin, ""); rec.Code != http.StatusNoContent {
+	if rec := do(h, "DELETE", "/oapis/router.modelsphere.dev/v1alpha1/apikeys/"+key.ID, admin, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "DELETE", "/api/router/apikeys/"+key.ID, admin, ""); rec.Code != http.StatusNotFound {
+	if rec := do(h, "DELETE", "/oapis/router.modelsphere.dev/v1alpha1/apikeys/"+key.ID, admin, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("delete twice: %d", rec.Code)
 	}
 }
@@ -153,7 +153,7 @@ func TestV1SwapsTheKeyForTheGateways(t *testing.T) {
 		t.Fatalf("leaked headers %v", got.header)
 	}
 
-	do(h, "DELETE", "/api/router/apikeys/"+key.ID, admin, "")
+	do(h, "DELETE", "/oapis/router.modelsphere.dev/v1alpha1/apikeys/"+key.ID, admin, "")
 	if rec := do(h, "POST", "/v1/chat/completions", key.Value, `{"model":"qwen"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("deleted key: %d", rec.Code)
 	}
@@ -165,9 +165,10 @@ func TestV1RejectsWhatIsNotAKey(t *testing.T) {
 	admin := login(t, h, "admin", "admin-pw")
 
 	for name, token := range map[string]string{
-		"none":          "",
-		"console login": admin,
-		"made up":       "ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
+		"none":      "",
+		"bogus":     "sk-not-a-valid-key",
+		"made up":   "ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
+		"short key": "ms_1234_5678",
 	} {
 		rec := do(h, "GET", "/v1/models", token, "")
 		var body struct {
@@ -178,8 +179,75 @@ func TestV1RejectsWhatIsNotAKey(t *testing.T) {
 			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
+
+	// A bogus or invalid API key in Authorization MUST NOT fall back to a valid browser session cookie.
+	for name, authVal := range map[string]string{
+		"invalid ms key with cookie": "ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
+		"bogus bearer with cookie":   "sk-wrong-key",
+	} {
+		req := httptest.NewRequest("GET", "/v1/models", nil)
+		req.Header.Set("Authorization", "Bearer "+authVal)
+		req.AddCookie(&http.Cookie{Name: "token", Value: admin})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: got %d, want 401: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+
 	if len(*seen) != 0 {
 		t.Fatalf("%d requests reached the gateway", len(*seen))
+	}
+}
+
+func TestV1AcceptsAuthorizedSessionAndRouterMetadata(t *testing.T) {
+	up, seen := gatewayUpstream(t)
+	h := inferenceServer(t, up.URL, 0).Handler()
+	admin := login(t, h, "admin", "admin-pw")
+	bob := login(t, h, "bob", "bob-pw")
+
+	// Bob lacks backends/llm permission: /v1 returns 403 permission_error in OpenAI envelope.
+	if rec := do(h, "GET", "/v1/models", bob, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("bob /v1/models: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/v1/chat/completions", bob, `{"model":"qwen"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("bob /v1/chat/completions: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin session via Bearer JWT works on /v1/models and /v1/chat/completions.
+	if rec := do(h, "GET", "/v1/models", admin, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"qwen"`) {
+		t.Fatalf("admin bearer /v1/models: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin session via browser Cookie alone works and strips Cookie / X-ModelSphere-Route upstream.
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"qwen","stream":true}`))
+	req.AddCookie(&http.Cookie{Name: "token", Value: admin})
+	req.Header.Set("X-Session-Id", "pg-sess-1")
+	req.Header.Set(router.RouteHeader, "llm")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != `{"from":"gateway"}` {
+		t.Fatalf("admin cookie /v1/chat/completions: %d %s", rec.Code, rec.Body.String())
+	}
+	var got seenRequest
+	for _, r := range *seen {
+		if r.path == "/llm/v1/chat/completions" {
+			got = r
+		}
+	}
+	if got.header.Get("Authorization") != "Bearer gw-key" || got.header.Get("Cookie") != "" || got.header.Get(router.RouteHeader) != "" || got.header.Get("X-Session-Id") != "pg-sess-1" {
+		t.Fatalf("unexpected forwarded headers: %v", got.header)
+	}
+
+	// /oapis/router.modelsphere.dev/v1alpha1/routes serves route metadata to authorized users.
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/routes", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous router routes: %d", rec.Code)
+	}
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/routes", bob, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("bob router routes: %d", rec.Code)
+	}
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/routes", admin, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"qwen"`) {
+		t.Fatalf("admin router routes: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -283,7 +351,7 @@ func TestRouterMetrics(t *testing.T) {
 		t.Fatal("metrics leak the key")
 	}
 
-	do(h, "DELETE", "/api/router/apikeys/"+key.ID, admin, "")
+	do(h, "DELETE", "/oapis/router.modelsphere.dev/v1alpha1/apikeys/"+key.ID, admin, "")
 	if out := scrape(t, srv); strings.Contains(out, key.ID) {
 		t.Fatal("a deleted key's series remain")
 	}

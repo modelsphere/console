@@ -52,7 +52,7 @@ describe("playground api.streamChat", () => {
     await call(() => {});
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/llm/v1/chat/completions");
+    expect(url).toBe("/v1/chat/completions");
     const headers = new Headers(init?.headers);
     // The gateway pins a conversation to one backend on this header.
     expect(headers.get("X-Session-Id")).toBe("conv-1");
@@ -68,6 +68,26 @@ describe("playground api.streamChat", () => {
       top_p: 0.9,
       max_tokens: 64,
     });
+  });
+
+  it("sends a custom API key without session cookies when provided", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => sse([`data: [DONE]\n\n`]));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.streamChat({
+      messages,
+      params,
+      sessionId: "conv-2",
+      apiKey: "ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
+      signal: new AbortController().signal,
+      onDelta: () => {},
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/v1/chat/completions");
+    expect(init?.credentials).toBe("omit");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer ms_0123456789abcdef_0123456789abcdef0123456789abcdef");
+    expect(headers.get("X-Session-Id")).toBe("conv-2");
   });
 
   it("stops sending parameters that were cleared", async () => {

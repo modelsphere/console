@@ -40,7 +40,7 @@ describe("deployment history using published swissd APIs", () => {
     expect(result.complete).toBe(true);
     expect(timelineTotals(result)).toEqual({ started: 1, updated: 0, failed: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toBe(`/api/deploy/runs?limit=${HISTORY_LIMIT}`);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`/oapis/swiss.modelsphere.dev/v1alpha1/runs?limit=${HISTORY_LIMIT}`);
   });
 
   it("zero-fills a known empty persisted history over the requested window", async () => {

@@ -10,14 +10,16 @@ import (
 	"github.com/modelsphere/console/internal/cluster"
 )
 
+const resourcesAPIPrefix = "/oapis/resources.modelsphere.dev/v1alpha1"
+
 // Read-only workload views for the module pages: a release's events, its pods'
 // containers and their logs. Authorized as console resources, not by the
 // backend they describe, so a role can grant them on their own.
 func (s *Server) mountWorkload(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/k8s/namespaces/{ns}/events", s.handleEvents)
-	mux.HandleFunc("GET /api/k8s/namespaces/{ns}/pods", s.handlePods)
-	mux.HandleFunc("GET /api/k8s/namespaces/{ns}/pods/{pod}", s.handlePod)
-	mux.HandleFunc("GET /api/k8s/namespaces/{ns}/pods/{pod}/log", s.handlePodLog)
+	mux.HandleFunc("GET "+resourcesAPIPrefix+"/namespaces/{ns}/events", s.handleEvents)
+	mux.HandleFunc("GET "+resourcesAPIPrefix+"/namespaces/{ns}/pods", s.handlePods)
+	mux.HandleFunc("GET "+resourcesAPIPrefix+"/namespaces/{ns}/pods/{pod}", s.handlePod)
+	mux.HandleFunc("GET "+resourcesAPIPrefix+"/namespaces/{ns}/pods/{pod}/log", s.handlePodLog)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

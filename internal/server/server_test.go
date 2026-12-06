@@ -141,7 +141,7 @@ func TestLoginAndMe(t *testing.T) {
 	h := srv.Handler()
 	token := login(t, h, "admin", "admin-pw")
 
-	rec := do(h, "GET", "/api/me", token, "")
+	rec := do(h, "GET", "/oapis/console.modelsphere.dev/v1alpha1/me", token, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("me: %d", rec.Code)
 	}
@@ -165,19 +165,19 @@ func TestChangeOwnPassword(t *testing.T) {
 	h := srv.Handler()
 	token := login(t, h, "admin", "admin-pw")
 
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"","newPassword":"NewPass1!"}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"","newPassword":"NewPass1!"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty old password: expected 400, got %d (body %s)", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"admin-pw","newPassword":""}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"admin-pw","newPassword":""}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty new password: expected 400, got %d (body %s)", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"wrong","newPassword":"NewPass1!"}`); rec.Code != http.StatusUnauthorized {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"wrong","newPassword":"NewPass1!"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong old password: expected 401, got %d (body %s)", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"admin-pw","newPassword":"weak"}`); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"admin-pw","newPassword":"weak"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("weak new password: expected 400, got %d (body %s)", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"admin-pw","newPassword":"NewPass1!"}`); rec.Code != http.StatusOK {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"admin-pw","newPassword":"NewPass1!"}`); rec.Code != http.StatusOK {
 		t.Fatalf("change password: expected 200, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 
@@ -191,7 +191,7 @@ func TestChangeOwnPassword(t *testing.T) {
 	if u.RequiresPasswordReset() || u.Annotations[iam.RequirePasswordResetAnnotation] != "" {
 		t.Fatalf("require-password-reset annotation was not cleared: %v", u.Annotations)
 	}
-	if rec := do(h, "GET", "/api/iam/users", token, ""); rec.Code != http.StatusOK {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", token, ""); rec.Code != http.StatusOK {
 		t.Fatalf("same token after password change: expected 200, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 	_ = login(t, h, "admin", "NewPass1!")
@@ -203,12 +203,12 @@ func TestChangeOwnPasswordToTheSamePassword(t *testing.T) {
 	srv := testServer(t)
 	h := srv.Handler()
 	token := login(t, h, "admin", "admin-pw")
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"admin-pw","newPassword":"Same-Pass1"}`); rec.Code != http.StatusOK {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"admin-pw","newPassword":"Same-Pass1"}`); rec.Code != http.StatusOK {
 		t.Fatalf("set a complex password: expected 200, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 	setRequirePasswordReset(t, srv, true)
 
-	if rec := do(h, "POST", "/api/me/password", token, `{"oldPassword":"Same-Pass1","newPassword":"Same-Pass1"}`); rec.Code != http.StatusOK {
+	if rec := do(h, "POST", "/oapis/console.modelsphere.dev/v1alpha1/me/password", token, `{"oldPassword":"Same-Pass1","newPassword":"Same-Pass1"}`); rec.Code != http.StatusOK {
 		t.Fatalf("same password: expected 200, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 	u, err := srv.store.GetUser(t.Context(), "admin")
@@ -233,7 +233,7 @@ func TestMePermissionsFromBoundRoles(t *testing.T) {
 		`{"name":"role-viewer","rules":[],"uiPermissions":["roles.view","shared.view"]}`,
 	}
 	for _, role := range roles {
-		if rec := do(h, "POST", "/api/iam/roles", admin, role); rec.Code != http.StatusCreated {
+		if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamroles", admin, role); rec.Code != http.StatusCreated {
 			t.Fatalf("create role: %d, %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -242,12 +242,12 @@ func TestMePermissionsFromBoundRoles(t *testing.T) {
 		`{"name":"bob-roles","role":"role-viewer","subjects":[{"kind":"User","name":"bob"}]}`,
 	}
 	for _, binding := range bindings {
-		if rec := do(h, "POST", "/api/iam/rolebindings", admin, binding); rec.Code != http.StatusCreated {
+		if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, binding); rec.Code != http.StatusCreated {
 			t.Fatalf("create binding: %d, %s", rec.Code, rec.Body.String())
 		}
 	}
 
-	rec := do(h, "GET", "/api/me", bob, "")
+	rec := do(h, "GET", "/oapis/console.modelsphere.dev/v1alpha1/me", bob, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("me: %d, %s", rec.Code, rec.Body.String())
 	}
@@ -343,7 +343,7 @@ func TestListLoginRecordsRequiresAuthorizationAndFiltersUser(t *testing.T) {
 		t.Fatalf("missing user login: got %d", rec.Code)
 	}
 
-	rec = do(h, "GET", "/api/iam/loginrecords?user=missing", admin, "")
+	rec = do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/loginrecords?user=missing", admin, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list login records: %d, %s", rec.Code, rec.Body.String())
 	}
@@ -361,7 +361,7 @@ func TestListLoginRecordsRequiresAuthorizationAndFiltersUser(t *testing.T) {
 	}
 
 	bob := login(t, h, "bob", "bob-pw")
-	if rec := do(h, "GET", "/api/iam/loginrecords", bob, ""); rec.Code != http.StatusForbidden {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/loginrecords", bob, ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("unauthorized list: expected 403, got %d", rec.Code)
 	}
 }
@@ -393,11 +393,11 @@ func TestRequestSourceIP(t *testing.T) {
 
 func TestGuardsAPI(t *testing.T) {
 	h := testServer(t).Handler()
-	if rec := do(h, "GET", "/api/iam/users", "", ""); rec.Code != http.StatusUnauthorized {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", "", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated list: expected 401, got %d", rec.Code)
 	}
 	token := login(t, h, "admin", "admin-pw")
-	if rec := do(h, "GET", "/api/iam/users", token, ""); rec.Code != http.StatusOK {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", token, ""); rec.Code != http.StatusOK {
 		t.Fatalf("authenticated list: %d", rec.Code)
 	}
 }
@@ -408,13 +408,13 @@ func TestPasswordResetGuardUsesLiveUserState(t *testing.T) {
 	token := login(t, h, "admin", "admin-pw")
 	setRequirePasswordReset(t, srv, true)
 
-	rec := do(h, "GET", "/api/iam/users", token, "")
+	rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", token, "")
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "请先修改初始密码") {
 		t.Fatalf("reset-required list: expected explicit 403, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 
 	setRequirePasswordReset(t, srv, false)
-	if rec := do(h, "GET", "/api/iam/users", token, ""); rec.Code != http.StatusOK {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", token, ""); rec.Code != http.StatusOK {
 		t.Fatalf("same token after reset cleared: expected 200, got %d (body %s)", rec.Code, rec.Body.String())
 	}
 }
@@ -432,9 +432,9 @@ func TestDeletedTokenUserIsUnauthenticated(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{method: "GET", path: "/api/me"},
-		{method: "POST", path: "/api/me/password", body: `{"oldPassword":"admin-pw","newPassword":"NewPass1!"}`},
-		{method: "GET", path: "/api/iam/users"},
+		{method: "GET", path: "/oapis/console.modelsphere.dev/v1alpha1/me"},
+		{method: "POST", path: "/oapis/console.modelsphere.dev/v1alpha1/me/password", body: `{"oldPassword":"admin-pw","newPassword":"NewPass1!"}`},
+		{method: "GET", path: "/oapis/iam.theriseunion.io/v1alpha1/users"},
 	} {
 		rec := do(h, request.method, request.path, token, request.body)
 		if rec.Code != http.StatusUnauthorized || rec.Body.String() != "{\n  \"error\": \"unauthenticated\"\n}\n" {
@@ -449,26 +449,26 @@ func TestRBACGrantsViaRole(t *testing.T) {
 	bob := login(t, h, "bob", "bob-pw")
 
 	// Before any grant, bob cannot list users.
-	if rec := do(h, "GET", "/api/iam/users", bob, ""); rec.Code != http.StatusForbidden {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", bob, ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("bob list before grant: expected 403, got %d", rec.Code)
 	}
 
 	// Admin creates a read-only role over users and binds bob to it.
 	role := `{"name":"user-viewer","rules":[{"verbs":["list","get"],"apiGroups":["iam.theriseunion.io"],"resources":["users"]}]}`
-	if rec := do(h, "POST", "/api/iam/roles", admin, role); rec.Code != http.StatusCreated {
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamroles", admin, role); rec.Code != http.StatusCreated {
 		t.Fatalf("create role: %d, %s", rec.Code, rec.Body.String())
 	}
 	binding := `{"name":"bob-viewer","role":"user-viewer","subjects":[{"kind":"User","name":"bob"}]}`
-	if rec := do(h, "POST", "/api/iam/rolebindings", admin, binding); rec.Code != http.StatusCreated {
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, binding); rec.Code != http.StatusCreated {
 		t.Fatalf("create binding: %d, %s", rec.Code, rec.Body.String())
 	}
 
 	// Now bob can list users, but still cannot create them (no create verb).
-	if rec := do(h, "GET", "/api/iam/users", bob, ""); rec.Code != http.StatusOK {
+	if rec := do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/users", bob, ""); rec.Code != http.StatusOK {
 		t.Fatalf("bob list after grant: expected 200, got %d", rec.Code)
 	}
 	body := `{"name":"eve","password":"x"}`
-	if rec := do(h, "POST", "/api/iam/users", bob, body); rec.Code != http.StatusForbidden {
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/users", bob, body); rec.Code != http.StatusForbidden {
 		t.Fatalf("bob create after grant: expected 403, got %d", rec.Code)
 	}
 }
@@ -479,13 +479,13 @@ func TestUserCRUDRequiresAdmin(t *testing.T) {
 
 	// A non-admin (bob) is forbidden from creating users.
 	bob := login(t, h, "bob", "bob-pw")
-	if rec := do(h, "POST", "/api/iam/users", bob, body); rec.Code != http.StatusForbidden {
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/users", bob, body); rec.Code != http.StatusForbidden {
 		t.Fatalf("bob create: expected 403, got %d", rec.Code)
 	}
 
 	// Admin can, and the password hash never comes back.
 	admin := login(t, h, "admin", "admin-pw")
-	rec := do(h, "POST", "/api/iam/users", admin, body)
+	rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/users", admin, body)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("admin create: %d, body %s", rec.Code, rec.Body.String())
 	}

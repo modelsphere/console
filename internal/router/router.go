@@ -32,21 +32,41 @@ type Backend interface {
 	Target(ctx context.Context, model string) (*Target, error)
 }
 
+// RouteBackend is an optional extension of Backend that pins a request to a
+// named gateway route (used by Playground when two deployments share a model).
+type RouteBackend interface {
+	Backend
+	TargetRoute(ctx context.Context, route string) (*Target, error)
+}
+
+// RouteHeader names a specific gateway route on /v1 requests. It is stripped
+// before forwarding upstream.
+const RouteHeader = "X-ModelSphere-Route"
+
+// SessionAuth authenticates a logged-in Console user on /v1 when no API key is
+// presented (matching GPUStack's unified /v1 session + API key model).
+// On success it returns a synthetic Key and status == 0; on failure it returns
+// the HTTP status, OpenAI error code, and message.
+type SessionAuth func(r *http.Request) (key Key, status int, code, message string)
+
 var (
 	ErrUnknownModel = errors.New("model not served")
 	ErrNoModel      = errors.New("request names no model")
+	ErrUnknownRoute = errors.New("route not served")
 )
 
-// Router serves /v1: the caller's API key is checked here and replaced by the
-// backend's own credential, so the gateway keeps one key and needs no change.
+// Router serves /v1: the caller's API key (or an authorized Console session
+// when no API key is sent) is checked here and replaced by the backend's own
+// credential, so the gateway keeps one key and needs no change.
 // Errors use the OpenAI envelope, since the callers are SDKs.
 type Router struct {
-	keys    *Store
-	backend Backend
-	maxBody int64
-	log     *slog.Logger
-	metrics *metrics
-	proxy   *httputil.ReverseProxy
+	keys        *Store
+	backend     Backend
+	maxBody     int64
+	log         *slog.Logger
+	metrics     *metrics
+	proxy       *httputil.ReverseProxy
+	sessionAuth SessionAuth
 }
 
 // New builds a router; a nil backend answers 503 for every call.
@@ -54,6 +74,12 @@ func New(keys *Store, backend Backend, maxBody int64, log *slog.Logger, reg prom
 	rt := &Router{keys: keys, backend: backend, maxBody: maxBody, log: log, metrics: newMetrics(reg)}
 	rt.proxy = rt.newProxy()
 	return rt
+}
+
+// SetSessionAuth enables Console session authentication on /v1 when the caller
+// does not present an API key.
+func (rt *Router) SetSessionAuth(fn SessionAuth) {
+	rt.sessionAuth = fn
 }
 
 // call is what the handler decided, for the proxy to act on.
@@ -69,20 +95,13 @@ func callFrom(ctx context.Context) *call {
 }
 
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key, err := rt.keys.Verify(r.Context(), apiKeyOf(r))
-	switch {
-	case errors.Is(err, ErrExpired):
-		rt.reject(w, "expired", http.StatusUnauthorized, "invalid_request_error", "expired_api_key", "API key has expired")
-		return
-	case errors.Is(err, ErrInvalid):
-		rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
-		return
-	case err != nil:
-		rt.log.Error("api keys unavailable", "err", err)
-		rt.reject(w, "keys_unavailable", http.StatusServiceUnavailable, "server_error", "service_unavailable", "API keys cannot be checked right now")
+	key, isSession, ok := rt.authenticate(w, r)
+	if !ok {
 		return
 	}
-	rt.metrics.lastRequest.WithLabelValues(key.ID, key.Name).SetToCurrentTime()
+	if !isSession {
+		rt.metrics.lastRequest.WithLabelValues(key.ID, key.Name).SetToCurrentTime()
+	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, rt.maxBody))
 	if err != nil {
@@ -115,8 +134,22 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.reject(w, "model_not_allowed", http.StatusForbidden, "permission_error", "model_not_allowed", msg)
 		return
 	}
-	target, err := rt.backend.Target(r.Context(), model)
+
+	var target *Target
+	if wantRoute := strings.TrimSpace(r.Header.Get(RouteHeader)); wantRoute != "" {
+		r.Header.Del(RouteHeader)
+		if rb, ok := rt.backend.(RouteBackend); ok {
+			target, err = rb.TargetRoute(r.Context(), wantRoute)
+		} else {
+			target, err = rt.backend.Target(r.Context(), model)
+		}
+	} else {
+		target, err = rt.backend.Target(r.Context(), model)
+	}
 	switch {
+	case errors.Is(err, ErrUnknownRoute):
+		rt.reject(w, "unknown_route", http.StatusBadRequest, "invalid_request_error", "invalid_route", "Requested route is not served by the inference gateway")
+		return
 	case errors.Is(err, ErrUnknownModel):
 		rt.reject(w, "unknown_model", http.StatusNotFound, "invalid_request_error", "model_not_found", fmt.Sprintf("The model %q does not exist", model))
 		return
@@ -138,6 +171,47 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		model = ""
 	}
 	rt.metrics.requests.WithLabelValues(key.ID, key.Name, model, strconv.Itoa(sw.status)).Inc()
+}
+
+func (rt *Router) authenticate(w http.ResponseWriter, r *http.Request) (Key, bool, bool) {
+	rawKey := apiKeyOf(r)
+	if _, _, isKeyFormat := Parse(rawKey); isKeyFormat {
+		key, err := rt.keys.Verify(r.Context(), rawKey)
+		switch {
+		case errors.Is(err, ErrExpired):
+			rt.reject(w, "expired", http.StatusUnauthorized, "invalid_request_error", "expired_api_key", "API key has expired")
+			return Key{}, false, false
+		case errors.Is(err, ErrInvalid):
+			rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
+			return Key{}, false, false
+		case err != nil:
+			rt.log.Error("api keys unavailable", "err", err)
+			rt.reject(w, "keys_unavailable", http.StatusServiceUnavailable, "server_error", "service_unavailable", "API keys cannot be checked right now")
+			return Key{}, false, false
+		}
+		return key, false, true
+	}
+
+	if rt.sessionAuth != nil {
+		key, status, code, msg := rt.sessionAuth(r)
+		if status == 0 {
+			return key, true, true
+		}
+		typ := "invalid_request_error"
+		reason := "invalid_key"
+		if status == http.StatusForbidden {
+			typ = "permission_error"
+			reason = "session_forbidden"
+		} else if status >= http.StatusInternalServerError {
+			typ = "server_error"
+			reason = "session_error"
+		}
+		rt.reject(w, reason, status, typ, code, msg)
+		return Key{}, false, false
+	}
+
+	rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
+	return Key{}, false, false
 }
 
 func (rt *Router) reject(w http.ResponseWriter, reason string, status int, typ, code, message string) {

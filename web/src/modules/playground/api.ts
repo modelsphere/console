@@ -4,10 +4,11 @@ import { SSEParser } from "@/modules/playground/sse";
 import { joinTargets, type RouteModels, type Target } from "@/modules/playground/targets";
 import { api as swiss } from "@swiss/lib/api";
 
-// console proxies this prefix to llm-openresty's route (console.yaml backends:
-// llm), adding the gateway key it holds. The browser never sees that key.
-const GATEWAY = "/api/llm";
-const BASE = `${GATEWAY}/v1`;
+// Playground calls the unified OpenAI-compatible /v1 router directly (using
+// either the logged-in Console session or an optional custom API key), while
+// route readiness metadata comes from /oapis/router.modelsphere.dev/v1alpha1/routes.
+const BASE = "/v1";
+const ROUTES_URL = "/oapis/router.modelsphere.dev/v1alpha1/routes";
 
 export interface Model {
   id: string;
@@ -71,9 +72,20 @@ interface Chunk {
 }
 
 export const api = {
-  // llm-openresty answers this from the route's own model list, behind the same
-  // key as inference (lua/access.lua: serve_models after the key check).
-  models: async (): Promise<Model[]> => {
+  // Lists models served through /v1; when apiKey is supplied, sends it as the
+  // Bearer credential without attaching the Console login cookie.
+  models: async (apiKey?: string): Promise<Model[]> => {
+    const key = apiKey?.trim();
+    if (key) {
+      const res = await fetch(`${BASE}/models`, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: `Bearer ${key}` },
+        credentials: "omit",
+      });
+      if (!res.ok) throw new ApiError(res.status, await errorText(res));
+      const body = (await res.json()) as { data?: Model[] };
+      return body.data ?? [];
+    }
     const body = await request<{ data?: Model[] }>("GET", `${BASE}/models`);
     return body.data ?? [];
   },
@@ -84,38 +96,44 @@ export const api = {
   targets: async (): Promise<Target[]> => {
     const [deployments, routes] = await Promise.all([
       swiss.deployments(1, 100),
-      request<{ routes?: RouteModels[] }>("GET", `${GATEWAY}/routes`),
+      request<{ routes?: RouteModels[] }>("GET", ROUTES_URL),
     ]);
     return joinTargets(deployments.deployments ?? [], routes.routes ?? []);
   },
 
-  // streamChat posts one turn and reports deltas as they arrive. The
-  // conversation id rides X-Session-Id, which the gateway pins to a backend:
-  // every turn of a conversation hits the same engine, so its prefix cache is
-  // warm (llm-openresty's whole reason for existing).
+  // streamChat posts one turn to /v1/chat/completions and reports deltas as
+  // they arrive. X-Session-Id pins the conversation to one engine for prefix
+  // cache hits; an optional apiKey lets users test a specific Router API key.
   streamChat: async (args: {
     messages: ChatMessage[];
     params: ChatParams;
     sessionId: string;
+    apiKey?: string;
     signal: AbortSignal;
     onDelta: (delta: Delta) => void;
   }): Promise<StreamResult> => {
-    const { messages, params, sessionId, signal, onDelta } = args;
+    const { messages, params, sessionId, apiKey, signal, onDelta } = args;
     const started = performance.now();
     const payload = buildPayload(messages, params);
+    const customKey = apiKey?.trim();
 
     let res: Response;
     try {
-      res = await apiFetch(`${BASE}/chat/completions`, {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Session-Id": sessionId,
+        ...(params.route ? { "X-ModelSphere-Route": params.route } : {}),
+        ...(customKey ? { Authorization: `Bearer ${customKey}` } : {}),
+      };
+      const init: RequestInit = {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Session-Id": sessionId,
-          ...(params.route ? { "X-ModelSphere-Route": params.route } : {}),
-        },
+        headers,
         body: JSON.stringify(payload),
         signal,
-      });
+      };
+      res = customKey
+        ? await fetch(`${BASE}/chat/completions`, { ...init, credentials: "omit" })
+        : await apiFetch(`${BASE}/chat/completions`, init);
     } catch (err) {
       if (isAbort(err)) return aborted(started);
       throw err;

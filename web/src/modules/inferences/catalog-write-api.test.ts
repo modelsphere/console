@@ -20,7 +20,7 @@ describe("variant writes, through swissd", () => {
   it("reads the file with the digest a write names", async () => {
     fetchMock.mockResolvedValue(new Response("id: a\n", { headers: { ETag: '"sha256:1"' } }));
     expect(await readVariant("in ternal", "kimi", "a")).toEqual({ text: "id: a\n", etag: '"sha256:1"' });
-    expect(call().url).toBe("/api/deploy/catalogs/in%20ternal/api/v2/models/kimi/variants/a");
+    expect(call().url).toBe("/oapis/swiss.modelsphere.dev/v1alpha1/catalogs/in%20ternal/api/v2/models/kimi/variants/a");
   });
 
   it("replaces at the digest read, a message the header could not carry in the query", async () => {
@@ -28,7 +28,7 @@ describe("variant writes, through swissd", () => {
     await putVariant("c", "kimi", "a", "id: a\n", { etag: '"sha256:1"' }, { dryRun: true, message: " 调整显存 " });
     const c = call();
     expect(c.method).toBe("PUT");
-    expect(c.url).toBe(`/api/deploy/catalogs/c/api/v2/models/kimi/variants/a?dryRun=true&message=${encodeURIComponent("调整显存")}`);
+    expect(c.url).toBe(`/oapis/swiss.modelsphere.dev/v1alpha1/catalogs/c/api/v2/models/kimi/variants/a?dryRun=true&message=${encodeURIComponent("调整显存")}`);
     expect(c.headers.get("If-Match")).toBe('"sha256:1"');
     expect(c.headers.get("If-None-Match")).toBeNull();
     expect(c.body).toBe("id: a\n");
@@ -75,7 +75,7 @@ it("creates a model with its files as JSON, in the catalog's collection", async 
   await createModel("c", { metadata: "name: m\n", variants: ["id: a\n"] }, { message: "新增" });
   const c = call();
   expect(c.method).toBe("POST");
-  expect(c.url).toBe(`/api/deploy/catalogs/c/api/v2/models?message=${encodeURIComponent("新增")}`);
+  expect(c.url).toBe(`/oapis/swiss.modelsphere.dev/v1alpha1/catalogs/c/api/v2/models?message=${encodeURIComponent("新增")}`);
   expect(c.body).toBe('{"metadata":"name: m\\n","variants":["id: a\\n"]}');
 });
 
@@ -85,9 +85,9 @@ it("edits settings and a model's metadata at the digest read, and sets a catalog
   await putFile("c", metadataFile("kimi"), "name: kimi\n", { etag: '"sha256:2"' }, { dryRun: true });
   await initCatalog("c", { site: "https://c.example/", repo: "https://c.example" }, { dryRun: true });
   expect([0, 1, 2].map((i) => `${call(i).method} ${call(i).url}`)).toEqual([
-    "PUT /api/deploy/catalogs/c/api/v2/catalog",
-    "PUT /api/deploy/catalogs/c/api/v2/models/kimi/metadata?dryRun=true",
-    "POST /api/deploy/catalogs/c/api/v2/init?dryRun=true",
+    "PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/c/api/v2/catalog",
+    "PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/c/api/v2/models/kimi/metadata?dryRun=true",
+    "POST /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/c/api/v2/init?dryRun=true",
   ]);
   expect(call(0).headers.get("If-Match")).toBe('"sha256:1"');
   expect(call(2).body).toBe('{"site":"https://c.example/","repo":"https://c.example"}');
@@ -102,7 +102,7 @@ describe("swissd's Secret", () => {
   it("sets a catalog's token by updating the catalog", async () => {
     fetchMock.mockImplementation(async () => json({ name: "internal", tokenSet: true }));
     await putCatalog("internal", { token: "t0k" });
-    expect(call(0).url).toBe("/api/deploy/catalogs/internal");
+    expect(call(0).url).toBe("/oapis/swiss.modelsphere.dev/v1alpha1/catalogs/internal");
     expect(call(0).method).toBe("PUT");
     expect(call(0).body).toBe('{"token":"t0k"}');
   });
@@ -118,8 +118,8 @@ describe("swissd's Secret", () => {
     expect(Object.keys(refused)).toEqual(["b"]);
     expect(refused.b).toMatchObject({ status: 502 });
     expect(fetchMock.mock.calls.map((_, i) => `${call(i).method} ${call(i).url} ${call(i).body}`)).toEqual([
-      'PUT /api/deploy/catalogs/a?dryRun=true {"token":"tok-a","url":"https://a.example/"}',
-      'PUT /api/deploy/catalogs/b?dryRun=true {"token":"tok-b","url":"https://b.example/"}',
+      'PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/a?dryRun=true {"token":"tok-a","url":"https://a.example/"}',
+      'PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/b?dryRun=true {"token":"tok-b","url":"https://b.example/"}',
     ]);
   });
 
@@ -132,11 +132,11 @@ describe("swissd's Secret", () => {
     const after = { catalogs: [{ ...w("kept", "https://k/"), default: true }, w("moved", "https://new/"), w("retyped", "https://r2/"), w("after", "https://b/"), w("ro", "https://ro/", false)] };
     expect(await syncCatalogTokens(before, after, [{ name: "retyped", url: "https://r2/", token: "new" }])).toEqual({});
     expect(fetchMock.mock.calls.map((_, i) => `${call(i).method} ${call(i).url}`)).toEqual([
-      "PUT /api/deploy/catalogs/retyped",
-      "GET /api/deploy/secrets",
-      "DELETE /api/deploy/secrets/catalog.moved.token",
-      "DELETE /api/deploy/secrets/catalog.before.token",
-      "DELETE /api/deploy/secrets/catalog.ro.token",
+      "PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/retyped",
+      "GET /oapis/swiss.modelsphere.dev/v1alpha1/secrets",
+      "DELETE /oapis/swiss.modelsphere.dev/v1alpha1/secrets/catalog.moved.token",
+      "DELETE /oapis/swiss.modelsphere.dev/v1alpha1/secrets/catalog.before.token",
+      "DELETE /oapis/swiss.modelsphere.dev/v1alpha1/secrets/catalog.ro.token",
     ]);
   });
 
@@ -154,9 +154,9 @@ describe("swissd's Secret", () => {
     expect(Object.keys(refused)).toEqual(["a"]);
     expect(refused.a).toMatchObject({ status: 422, message: "catalog a does not take this token: that token is not in the server's tokensFile (HTTP 422)" });
     expect(fetchMock.mock.calls.map((_, i) => `${call(i).method} ${call(i).url} ${call(i).body ?? ""}`.trim())).toEqual([
-      'PUT /api/deploy/catalogs/a {"token":"typo"}',
-      'PUT /api/deploy/catalogs/b {"token":"good"}',
-      "GET /api/deploy/secrets",
+      'PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/a {"token":"typo"}',
+      'PUT /oapis/swiss.modelsphere.dev/v1alpha1/catalogs/b {"token":"good"}',
+      "GET /oapis/swiss.modelsphere.dev/v1alpha1/secrets",
     ]);
   });
 });
