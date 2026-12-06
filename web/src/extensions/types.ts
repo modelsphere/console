@@ -1,6 +1,26 @@
 import type { ComponentType } from "react";
 import type { ConsoleModule } from "@/shell/module";
+import type { SLOConfig } from "@swiss/lib/api";
 import type { PresentationExtensionRegistration } from "../../packages/plugin-sdk/src/types";
+
+export interface ServicePolicySLOSource {
+  namespace?: string;
+  name?: string;
+  serviceId?: string;
+}
+
+export interface ServicePolicySLO {
+  inherited?: boolean;
+  canEdit?: boolean;
+  source?: ServicePolicySLOSource;
+  config?: SLOConfig;
+}
+
+export interface ServicePolicy {
+  mutable?: boolean;
+  slo?: ServicePolicySLO;
+  editLayer?: Record<string, unknown>;
+}
 
 export interface ResourceExtensionContext<T = unknown> {
   resourceType: string;

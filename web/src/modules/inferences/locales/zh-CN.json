@@ -97,7 +97,9 @@
     "current": "这已经是当前版本",
     "sloOff": "部署时没有开启 SLO，可在升级时打开",
     "sloPending": "部署完成后才能查看 SLO",
-    "uninstalling": "这个服务正在卸载，等 Pod 消失后再操作"
+    "uninstalling": "这个服务正在卸载，等 Pod 消失后再操作",
+    "serviceManaged": "该服务由其他资源管理，请从所属资源修改配置或释放服务",
+    "serviceAssigned": "服务配置被占用，请先从所属资源解除占用"
   },
   "state": {
     "applied": "已应用",
@@ -239,6 +241,7 @@
     "suppliedError": "读取用户提供的 values 失败：{error}"
   },
   "slo": {
+    "inherited": "继承 {source}。请在生产候选服务中修改该 SLO。",
     "title": "{release} 的 SLO",
     "description": "扩缩容器据此决定副本数：要守住的延迟与吞吐，以及副本数的上下限。",
     "setup": "{release} 已开启 SLO 要求，请先在这里完成配置：扩缩容器和 openresty 都以它为目标。",
@@ -537,8 +540,8 @@
       "namespaceLocked": "升级时不能改：换命名空间等于另装一个",
       "createNamespace": "自动创建命名空间",
       "createNamespaceHint": "安装时由 helm 创建（计划里的 helmDefaults.createNamespace）",
-      "scaler": "伸缩执行器",
-      "scalerHint": "保持开启即可。安装后副本数由 SLO 配置驱动；最少/最多副本只是外层边界，应覆盖 SLO 中的副本范围。留空沿用 chart 的上下限",
+      "scaler": "自动伸缩",
+      "scalerHint": "与 SLO 要求独立。对照、候选等固定副本服务请关闭；副本上下限留空时沿用 chart 默认值。",
       "scalerMin": "最少副本",
       "scalerMax": "最多副本",
       "replicas": "副本数",
@@ -663,6 +666,8 @@
       "adaptiveCc": "自适应并发",
       "adaptiveCcHint": "按有效 TPS 做 AIMD 调整，默认开启",
       "adaptiveOff": "请先开启自适应并发，再添加此参数。",
+      "productionBindingLocked": "此服务是实验的生产目标，可保留自动伸缩。升级需保持 chart 与路由、Service 绑定不变；修改绑定或卸载服务前请先停止实验。",
+      "assignedAdaptiveOnly": "此服务被实验占用，升级仅允许修改「路由 → 自适应并发」。修改其他配置前请先停止实验。",
       "adaptiveChanged": "模型来源发生变化，或自适应参数未能清除，请重新生成计划后再应用。",
       "adaptiveCcMinFrac": "自适应下限比例",
       "adaptiveCcMinFracHint": "占静态并发上限的比例，0 < 值 ≤ 1，留空使用引擎默认值；设置了绝对下限时不使用",
@@ -1106,5 +1111,16 @@
     "truncated": "只显示最近 {n} 行，最多 2 MiB",
     "init": "初始化容器",
     "restarts": "重启 {n} 次"
+  },
+  "serviceOwner": {
+    "managed": "托管服务",
+    "assigned": "服务被占用",
+    "description": "配置与资源释放由所属资源管理。",
+    "anomaly": "归属信息不一致，请联系管理员核实。"
+  },
+  "serviceRelationship": {
+    "standalone": "独立服务",
+    "referenced": "被实验引用",
+    "owned": "实验所属服务"
   }
 }
