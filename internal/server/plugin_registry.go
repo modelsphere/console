@@ -2,11 +2,8 @@ package server
 
 import (
 	"bytes"
-	"fmt"
 	"net/http"
-	"net/http/httputil"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/modelsphere/console/internal/config"
@@ -33,62 +30,100 @@ func (s *Server) serveRegisteredPluginAsset(w http.ResponseWriter, r *http.Reque
 	return false
 }
 
-func (s *Server) pluginBackends(next http.Handler) http.Handler {
+func (s *Server) serveContentAddressedPluginAsset(w http.ResponseWriter, r *http.Request, group, apiVersion, name, hash, asset string) bool {
+	if s.plugins == nil {
+		return false
+	}
+	for _, entry := range s.plugins.Entries() {
+		meta := entry.Plugin.Status.PluginMeta
+		if meta == nil || meta.Group != group || meta.APIVersion != apiVersion || meta.Name != name || entry.ContentHash != hash {
+			continue
+		}
+		data, ok := entry.Files[asset]
+		if !ok || !config.ValidPluginAsset(asset) {
+			http.NotFound(w, r)
+			return true
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		http.ServeContent(w, r, asset, time.Time{}, bytes.NewReader(data))
+		return true
+	}
+	return false
+}
+
+// skipAuthReverseProxies runs before host authentication for ReverseProxy CRs
+// explicitly marked skipAuthentication: true (matching Global's skip-auth filter).
+func (s *Server) skipAuthReverseProxies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		request := localPluginRequest(r)
 		if s.plugins != nil {
-			for _, entry := range s.plugins.Entries() {
-				for _, route := range entry.Routes {
-					prefix := strings.TrimSuffix(route.Spec.Matcher.Path, "*")
-					method := route.Spec.Matcher.Method
-					if !strings.HasPrefix(request.URL.Path, prefix) || (method != "" && method != "*" && method != request.Method) {
-						continue
-					}
-					name := entry.Plugin.Status.PluginMeta.Name
-					if !route.Spec.Directives.SkipAuthentication && !s.allowPluginRequest(w, request, name) {
-						return
-					}
-					s.servePluginRoute(w, request, name, route)
+			request := localPluginRequest(r)
+			if route, name, ok := s.matchReverseProxyRoute(request, true); ok {
+				if !isCanonicalSkipAuthPath(request) {
+					writeError(w, http.StatusBadRequest, "invalid request path")
 					return
 				}
+				s.servePluginRoute(w, request, name, route)
+				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func (s *Server) servePluginRoute(w http.ResponseWriter, r *http.Request, name string, route pluginregistry.Route) {
-	upstream := route.Spec.Upstream
-	backend := config.Backend{Name: name, Prefix: route.Spec.Directives.StripPathPrefix, URL: fmt.Sprintf("%s://%s:%d", upstream.Scheme, upstream.Host, upstream.Port)}
-	if backend.Prefix == "" {
-		backend.Prefix = "/"
-	}
-	resolve, err := s.targetFunc(backend)
-	if err != nil {
-		s.log.Error("invalid plugin upstream", "plugin", name, "error", err)
-		writeError(w, http.StatusBadGateway, "invalid plugin upstream")
-		return
-	}
-	target, err := resolve(r.Context())
-	if err != nil {
-		s.log.Warn("plugin upstream unavailable", "plugin", name, "error", err)
-		writeError(w, http.StatusBadGateway, "plugin upstream unavailable")
-		return
-	}
-	proxy := s.backendProxy(backend)
-	if route.Spec.Directives.SkipAuthentication {
-		rewrite := proxy.Rewrite
-		proxy.Rewrite = func(request *httputil.ProxyRequest) {
-			rewrite(request)
-			request.Out.Header.Del("Authorization")
-			for key := range request.Out.Header {
-				if strings.HasPrefix(http.CanonicalHeaderKey(key), "X-Remote-") {
-					request.Out.Header.Del(key)
+func (s *Server) pluginBackends(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.plugins != nil {
+			request := localPluginRequest(r)
+			if route, name, ok := s.matchReverseProxyRoute(request, false); ok {
+				if !s.allowPluginRequest(w, request, name) {
+					return
 				}
+				s.servePluginRoute(w, request, name, route)
+				return
 			}
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+const (
+	reverseProxyBackendLabel         = "modelsphere.dev/backend"
+	reverseProxyWritePermissionLabel = "modelsphere.dev/write-permission"
+)
+
+func standaloneBackendName(route pluginregistry.Route) string {
+	if name := route.Labels[reverseProxyBackendLabel]; name != "" {
+		return name
 	}
-	proxy.ServeHTTP(w, r.WithContext(withTarget(r.Context(), target)))
+	return route.Name
+}
+
+func (s *Server) matchReverseProxyRoute(request *http.Request, skipAuth bool) (pluginregistry.Route, string, bool) {
+	for _, entry := range s.plugins.Entries() {
+		for _, route := range entry.Routes {
+			if route.Spec.Directives.SkipAuthentication != skipAuth {
+				continue
+			}
+			if !matchReverseProxy(route.Spec.Matcher, request) {
+				continue
+			}
+			name := entry.Plugin.Name
+			if entry.Plugin.Status.PluginMeta != nil && entry.Plugin.Status.PluginMeta.Name != "" {
+				name = entry.Plugin.Status.PluginMeta.Name
+			}
+			return route, name, true
+		}
+	}
+	for _, route := range s.plugins.StandaloneRoutes() {
+		if route.Spec.Directives.SkipAuthentication != skipAuth {
+			continue
+		}
+		if !matchReverseProxy(route.Spec.Matcher, request) {
+			continue
+		}
+		return route, standaloneBackendName(route), true
+	}
+	return pluginregistry.Route{}, "", false
 }
 
 func (s *Server) registeredBackends() []config.Backend {
@@ -96,19 +131,35 @@ func (s *Server) registeredBackends() []config.Backend {
 	if s.plugins == nil {
 		return backends
 	}
+	seen := make(map[string]struct{}, len(backends))
+	for _, backend := range backends {
+		seen[backend.Name] = struct{}{}
+	}
 	for _, entry := range s.plugins.Entries() {
 		if !slices.ContainsFunc(entry.Routes, func(route pluginregistry.Route) bool { return !route.Spec.Directives.SkipAuthentication }) {
 			continue
 		}
-		name := entry.Plugin.Status.PluginMeta.Name
-		found := false
-		for _, backend := range backends {
-			if backend.Name == name {
-				found = true
-			}
+		name := entry.Plugin.Name
+		if entry.Plugin.Status.PluginMeta != nil && entry.Plugin.Status.PluginMeta.Name != "" {
+			name = entry.Plugin.Status.PluginMeta.Name
 		}
-		if !found {
+		if _, ok := seen[name]; !ok {
+			seen[name] = struct{}{}
 			backends = append(backends, config.Backend{Name: name, URL: "registered", WritePermission: name + ".write"})
+		}
+	}
+	for _, route := range s.plugins.StandaloneRoutes() {
+		if route.Spec.Directives.SkipAuthentication {
+			continue
+		}
+		name := standaloneBackendName(route)
+		if _, ok := seen[name]; !ok {
+			seen[name] = struct{}{}
+			backends = append(backends, config.Backend{
+				Name:            name,
+				URL:             "registered",
+				WritePermission: route.Labels[reverseProxyWritePermissionLabel],
+			})
 		}
 	}
 	return backends

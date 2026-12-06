@@ -2,12 +2,13 @@ package pluginregistry
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"sort"
 	"strings"
 
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"github.com/modelsphere/console/internal/config"
-	"github.com/modelsphere/console/internal/iam"
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
 	"helm.sh/helm/v3/pkg/storage/driver"
@@ -15,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	typedcore "k8s.io/client-go/kubernetes/typed/core/v1"
-	sigyaml "sigs.k8s.io/yaml"
 )
 
 type contextSecrets struct {
@@ -63,15 +63,14 @@ func (r *Registry) load(ctx context.Context, plugin *pluginapi.Plugin) (*Entry, 
 	if installed.Chart.Metadata.Name != plugin.Spec.Chart.Name || (plugin.Spec.Version != "" && installed.Chart.Metadata.Version != plugin.Spec.Version) {
 		return nil, fmt.Errorf("installed Chart does not match registration")
 	}
+
 	entry := &Entry{Plugin: *plugin.DeepCopy(), Files: map[string][]byte{}}
-	meta := &pluginapi.PluginMeta{}
+	var metaBytes []byte
 	for _, file := range installed.Chart.Files {
 		if file.Name == "plugin.yaml" {
-			if err := sigyaml.UnmarshalStrict(file.Data, meta); err != nil {
-				return nil, fmt.Errorf("parse Global plugin metadata: %w", err)
-			}
+			metaBytes = file.Data
 		}
-		if strings.HasPrefix(file.Name, "frontend/") {
+		if strings.HasPrefix(file.Name, "frontend/") && file.Name != "frontend/" {
 			asset := strings.TrimPrefix(file.Name, "frontend/")
 			if !config.ValidPluginAsset(asset) {
 				return nil, fmt.Errorf("invalid frontend asset %q", asset)
@@ -79,11 +78,15 @@ func (r *Registry) load(ctx context.Context, plugin *pluginapi.Plugin) (*Entry, 
 			entry.Files[asset] = file.Data
 		}
 	}
-	if meta.Group != identity.Group || meta.Name != identity.Name || meta.APIVersion != "v1" {
-		return nil, fmt.Errorf("Chart plugin metadata does not match registration identity")
+	if len(metaBytes) == 0 {
+		return nil, fmt.Errorf("plugin.yaml is missing from installed Chart")
 	}
-	if meta.ImageContract != "" && meta.ImageContract != "v1" {
-		return nil, fmt.Errorf("unsupported plugin imageContract %q", meta.ImageContract)
+	meta, err := ParsePluginMeta(metaBytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse Global plugin metadata: %w", err)
+	}
+	if meta.Group != identity.Group || meta.Name != identity.Name {
+		return nil, fmt.Errorf("Chart plugin metadata does not match registration identity")
 	}
 	if meta.Frontend.Type != "component" || meta.Frontend.Runtime != "remote" || !config.ValidPluginAsset(meta.Frontend.Entry) {
 		return nil, fmt.Errorf("plugin requires a remote component frontend")
@@ -91,13 +94,33 @@ func (r *Registry) load(ctx context.Context, plugin *pluginapi.Plugin) (*Entry, 
 	if len(entry.Files[meta.Frontend.Entry]) == 0 {
 		return nil, fmt.Errorf("frontend entry missing from installed Chart")
 	}
-	entry.Routes, err = readRoutes(installed.Manifest, meta)
-	if err != nil {
-		return nil, err
+
+	entry.ContentHash = computeFrontendHash(entry.Files)
+	entryURL := fmt.Sprintf("/plugins/%s/%s/%s/%s/%s", meta.Group, meta.APIVersion, meta.Name, entry.ContentHash, meta.Frontend.Entry)
+	entry.Plugin.Status = pluginapi.PluginStatus{
+		Phase:              pluginapi.PluginPhaseInstalled,
+		ObservedGeneration: plugin.Generation,
+		ReleaseName:        installed.Name,
+		ReleaseVersion:     installed.Version,
+		PluginMeta:         meta,
+		FrontendStatus:     &pluginapi.FrontendStatus{Distributed: true, EntryURL: entryURL},
 	}
-	entry.Plugin.Status = pluginapi.PluginStatus{Phase: pluginapi.PluginPhaseInstalled, ObservedGeneration: plugin.Generation, ReleaseName: installed.Name, ReleaseVersion: installed.Version, PluginMeta: meta, FrontendStatus: &pluginapi.FrontendStatus{Distributed: true, EntryURL: "/plugins/" + plugin.Name + "/" + meta.Frontend.Entry}}
 	return entry, nil
 }
 
-// Route uses Global's ReverseProxy fields independently of the Plugin schema.
-type Route = iam.ReverseProxy
+// computeFrontendHash produces a deterministic sha256-<hex> content digest over
+// all frontend/ files for content-addressed, immutable bundle URLs.
+func computeFrontendHash(files map[string][]byte) string {
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, name := range names {
+		data := files[name]
+		fmt.Fprintf(h, "%d:%s:%d:", len(name), name, len(data))
+		_, _ = h.Write(data)
+	}
+	return "sha256-" + fmt.Sprintf("%x", h.Sum(nil))
+}
