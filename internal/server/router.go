@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/modelsphere/console/internal/config"
 	"github.com/modelsphere/console/internal/gateway"
@@ -116,12 +117,25 @@ func (s *Server) mountRouterMetadata(mux *http.ServeMux) {
 
 // v1SessionAuth authenticates logged-in Console users on /v1 when they do not
 // present an API key. An explicit non-session Authorization header (such as a
-// bogus API key) never falls back to a browser session cookie.
+// bogus API key, regardless of scheme casing) never falls back to a cookie.
 func (s *Server) v1SessionAuth(r *http.Request) (router.Key, int, string, string) {
-	if s.cfg.Server.Auth.Disabled && r.Header.Get("Authorization") != "" {
-		return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
+	var id *iam.Identity
+	if authzHeader := strings.TrimSpace(r.Header.Get("Authorization")); authzHeader != "" {
+		if s.cfg.Server.Auth.Disabled || s.signer == nil {
+			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
+		}
+		scheme, tok, ok := strings.Cut(authzHeader, " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(tok) == "" {
+			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
+		}
+		verified, err := s.signer.Verify(strings.TrimSpace(tok))
+		if err != nil {
+			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
+		}
+		id = verified
+	} else {
+		id = identityFrom(r.Context())
 	}
-	id := identityFrom(r.Context())
 	if id == nil {
 		return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
 	}
@@ -154,6 +168,27 @@ func (s *Server) v1SessionAuth(r *http.Request) (router.Key, int, string, string
 		return router.Key{}, http.StatusForbidden, "forbidden", fmt.Sprintf("forbidden: %s %s/%s", backendVerb(r.Method), backendResource, backendName)
 	}
 	return router.Key{ID: "session", Name: "session"}, 0, "", ""
+}
+
+func (s *Server) sessionInferenceRouter() *router.Router {
+	s.sessionRouterOnce.Do(func() {
+		backendName := s.cfg.Router.Backend
+		if backendName == "" {
+			backendName = "llm"
+		}
+		resolve := s.backendTargets()[backendName]
+		if resolve == nil {
+			return
+		}
+		maxBody := s.cfg.Router.MaxBodyBytes
+		if maxBody <= 0 {
+			maxBody = config.DefaultMaxBodyBytes
+		}
+		rt := router.New(nil, routerBackend{s: s, name: backendName, resolve: resolve}, maxBody, s.log, s.registry)
+		rt.SetSessionAuth(s.v1SessionAuth)
+		s.sessionRouter = rt
+	})
+	return s.sessionRouter
 }
 
 // routerBackend is the router's view of a backend: its models, and the route for

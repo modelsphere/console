@@ -1,6 +1,11 @@
 {{- include "console.swiss.validate" . -}}
 {{- $ext := .Values.externalSwiss -}}
-{{- if and (not .Values.swiss.enabled) $ext.url (default true $ext.reverseProxy.enabled) }}
+{{- $rp := $ext.reverseProxy | default dict -}}
+{{- $rpEnabled := true -}}
+{{- if hasKey $rp "enabled" -}}
+{{- $rpEnabled = $rp.enabled -}}
+{{- end -}}
+{{- if and (not .Values.swiss.enabled) $ext.url $rpEnabled }}
 {{- $parsed := urlParse $ext.url -}}
 {{- $scheme := $parsed.scheme | default "http" -}}
 {{- $hostPort := splitList ":" $parsed.host -}}

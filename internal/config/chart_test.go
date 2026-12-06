@@ -174,6 +174,14 @@ func TestHelmExternalSwissIsWiredIn(t *testing.T) {
 			t.Fatalf("swiss ReverseProxy missing %q:\n%s", want, rp)
 		}
 	}
+
+	disabled, err := helmTemplate(t, "--values", example, "--set", "externalSwiss.reverseProxy.enabled=false")
+	if err != nil {
+		t.Fatalf("helm template with reverseProxy disabled: %v\n%s", err, disabled)
+	}
+	if strings.Contains(disabled, "kind: ReverseProxy") {
+		t.Fatalf("externalSwiss.reverseProxy.enabled=false must not emit ReverseProxy:\n%s", disabled)
+	}
 }
 
 func TestHelmSwissTwiceIsRefused(t *testing.T) {

@@ -181,12 +181,14 @@ func TestV1RejectsWhatIsNotAKey(t *testing.T) {
 	}
 
 	// A bogus or invalid API key in Authorization MUST NOT fall back to a valid browser session cookie.
-	for name, authVal := range map[string]string{
-		"invalid ms key with cookie": "ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
-		"bogus bearer with cookie":   "sk-wrong-key",
+	for name, headerVal := range map[string]string{
+		"invalid ms key with cookie":   "Bearer ms_0123456789abcdef_0123456789abcdef0123456789abcdef",
+		"bogus bearer with cookie":     "Bearer sk-wrong-key",
+		"lowercase bearer with cookie": "bearer sk-wrong-key",
+		"basic auth with cookie":       "Basic dXNlcjpwYXNz",
 	} {
 		req := httptest.NewRequest("GET", "/v1/models", nil)
-		req.Header.Set("Authorization", "Bearer "+authVal)
+		req.Header.Set("Authorization", headerVal)
 		req.AddCookie(&http.Cookie{Name: "token", Value: admin})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -197,6 +199,30 @@ func TestV1RejectsWhatIsNotAKey(t *testing.T) {
 
 	if len(*seen) != 0 {
 		t.Fatalf("%d requests reached the gateway", len(*seen))
+	}
+}
+
+func TestV1SessionInferenceWorksWithoutAPIKeyRouter(t *testing.T) {
+	up, _ := gatewayUpstream(t)
+	cfg := &config.Config{
+		Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", URL: up.URL + "/llm"}},
+	}
+	srv := testServerWithConfig(t, cfg)
+	// Intentionally do NOT call srv.EnableRouter: API-key management is off, Playground /v1 still works.
+	h := srv.Handler()
+	admin := login(t, h, "admin", "admin-pw")
+
+	if rec := do(h, "GET", "/v1/models", admin, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"qwen"`) {
+		t.Fatalf("session /v1/models without key router: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/v1/chat/completions", admin, `{"model":"qwen"}`); rec.Code != http.StatusOK {
+		t.Fatalf("session /v1/chat/completions without key router: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "GET", "/v1/models", "ms_0123456789abcdef_0123456789abcdef0123456789abcdef", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("API key without key router: got %d, want 401", rec.Code)
+	}
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", admin, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("apikeys without key router: got %d, want 404", rec.Code)
 	}
 }
 
