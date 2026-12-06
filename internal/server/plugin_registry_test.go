@@ -387,3 +387,55 @@ func TestStandaloneSwissReverseProxyRoutingAndCapabilities(t *testing.T) {
 		t.Fatalf("swiss capability = %+v, want configured+read+write", caps["swiss"])
 	}
 }
+
+func TestReverseProxyRegexReplaceBodyAndSkipsSSE(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stream" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: /assets/keep.js\n\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<script src="/assets/app.js"></script>`))
+	}))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(target.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := &staticPluginRegistry{
+		ready: true,
+		standalone: []pluginregistry.Route{{
+			ObjectMeta: metav1.ObjectMeta{Name: "regex-proxy", Namespace: "console-system"},
+			Spec: iam.ReverseProxySpec{
+				Matcher:  iam.ReverseProxyMatcher{Method: "GET", Path: "/oapis/regex.modelsphere.dev/v1/*"},
+				Upstream: iam.ReverseProxyUpstream{Scheme: target.Scheme, Host: host, Port: int32(port)},
+				Directives: iam.ReverseProxyDirectives{
+					SkipAuthentication: true,
+					StripPathPrefix:    "/oapis/regex.modelsphere.dev/v1",
+					Replace:            []iam.ReverseProxyReplaceRule{{From: `/assets/([a-z]+\.js)`, To: "/plugin/$1"}},
+				},
+			},
+		}},
+	}
+	srv := testServer(t)
+	srv.SetPluginRegistry(registry)
+	handler := srv.Handler()
+
+	htmlResp := do(handler, "GET", "/oapis/regex.modelsphere.dev/v1/page", "", "")
+	if htmlResp.Code != http.StatusOK || !strings.Contains(htmlResp.Body.String(), `/plugin/app.js`) {
+		t.Fatalf("regex body replace got %d: %s", htmlResp.Code, htmlResp.Body.String())
+	}
+	sseResp := do(handler, "GET", "/oapis/regex.modelsphere.dev/v1/stream", "", "")
+	if sseResp.Code != http.StatusOK || !strings.Contains(sseResp.Body.String(), `/assets/keep.js`) {
+		t.Fatalf("SSE stream must bypass whole-body replace, got %d: %s", sseResp.Code, sseResp.Body.String())
+	}
+}

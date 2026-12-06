@@ -62,6 +62,7 @@ export function loadPluginCssContract(webRoot) {
     '@import "tailwindcss/theme.css" layer(theme) theme(reference);',
     '@import "tailwindcss/utilities.css" layer(utilities) source(none);',
     themeBlock,
+    "@custom-variant dark (&:where(.dark, .dark *));",
     ...customVariants,
   ].join("\n");
 

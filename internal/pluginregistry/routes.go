@@ -23,15 +23,16 @@ func ValidateReverseProxy(route Route) error {
 	if rawPath == "" || !strings.HasPrefix(rawPath, "/") {
 		return fmt.Errorf("ReverseProxy matcher.path must start with /")
 	}
-	prefix := strings.TrimSuffix(rawPath, "*")
-	prefix = strings.TrimSuffix(prefix, "/")
+	hasWildcard := strings.HasSuffix(rawPath, "*")
+	wildcardPrefix := strings.TrimSuffix(rawPath, "*")
+	prefix := strings.TrimSuffix(wildcardPrefix, "/")
 	if prefix == "" {
 		return fmt.Errorf("ReverseProxy matcher.path %q cannot match root", rawPath)
 	}
 	if path.Clean(prefix) != prefix || strings.ContainsAny(prefix, "%\\?#*") {
 		return fmt.Errorf("ReverseProxy matcher.path %q is not a clean path", rawPath)
 	}
-	if isConsoleReservedPrefix(prefix) {
+	if isConsoleReservedPath(prefix, hasWildcard, wildcardPrefix) {
 		return fmt.Errorf("ReverseProxy prefix %q is reserved by console", prefix)
 	}
 
@@ -69,11 +70,12 @@ func ValidateReverseProxy(route Route) error {
 	return nil
 }
 
-func isConsoleReservedPrefix(prefix string) bool {
+func isConsoleReservedPath(prefix string, hasWildcard bool, wildcardPrefix string) bool {
 	if prefix == "/api" || config.ReservedAPIPrefix(prefix) {
 		return true
 	}
 	for _, reserved := range []string{
+		"/api",
 		"/oauth",
 		"/v1",
 		"/plugins",
@@ -86,6 +88,9 @@ func isConsoleReservedPrefix(prefix string) bool {
 		"/oapis/resources.modelsphere.dev",
 	} {
 		if prefix == reserved || strings.HasPrefix(prefix, reserved+"/") {
+			return true
+		}
+		if hasWildcard && (strings.HasPrefix(reserved, wildcardPrefix) || strings.HasPrefix(reserved+"/", wildcardPrefix)) {
 			return true
 		}
 	}

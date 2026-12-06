@@ -160,7 +160,22 @@ func (s *Server) servePluginRoute(w http.ResponseWriter, r *http.Request, name s
 	}
 
 	upgrade := isUpgradeRequest(r)
-	hasReplace := len(directives.Replace) > 0 && !upgrade
+	type compiledRule struct {
+		re *regexp.Regexp
+		to string
+	}
+	var replaceRules []compiledRule
+	if !upgrade {
+		for _, rule := range directives.Replace {
+			if rule.From == "" {
+				continue
+			}
+			if re, compileErr := regexp.Compile(rule.From); compileErr == nil {
+				replaceRules = append(replaceRules, compiledRule{re: re, to: rule.To})
+			}
+		}
+	}
+	hasReplace := len(replaceRules) > 0
 
 	rp := &httputil.ReverseProxy{
 		Transport:     rt,
@@ -185,12 +200,9 @@ func (s *Server) servePluginRoute(w http.ResponseWriter, r *http.Request, name s
 			}
 
 			outQuery := pr.In.URL.RawQuery
-			for _, rule := range directives.Replace {
-				if rule.From == "" {
-					continue
-				}
-				if re, compileErr := regexp.Compile(rule.From); compileErr == nil && re.MatchString(outQuery) {
-					outQuery = re.ReplaceAllString(outQuery, rule.To)
+			for _, rule := range replaceRules {
+				if rule.re.MatchString(outQuery) {
+					outQuery = rule.re.ReplaceAllString(outQuery, rule.to)
 				}
 			}
 
@@ -242,11 +254,8 @@ func (s *Server) servePluginRoute(w http.ResponseWriter, r *http.Request, name s
 				return readErr
 			}
 			_ = resp.Body.Close()
-			for _, rule := range directives.Replace {
-				if rule.From == "" {
-					continue
-				}
-				body = bytes.ReplaceAll(body, []byte(rule.From), []byte(rule.To))
+			for _, rule := range replaceRules {
+				body = rule.re.ReplaceAll(body, []byte(rule.to))
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(body))
 			resp.ContentLength = int64(len(body))
@@ -313,7 +322,7 @@ func shouldRewriteBody(contentType string) bool {
 		ct = ct[:i]
 	}
 	ct = strings.TrimSpace(ct)
-	if ct == "" {
+	if ct == "" || ct == "text/event-stream" {
 		return false
 	}
 	if strings.HasPrefix(ct, "text/") {

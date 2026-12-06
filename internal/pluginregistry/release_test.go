@@ -84,6 +84,18 @@ func TestValidateReverseProxyRejectsUnsafeConfigurations(t *testing.T) {
 		{"root matcher", func(r *Route) {
 			r.Spec.Matcher.Path = "/*"
 		}},
+		{"wildcard overlapping /api", func(r *Route) {
+			r.Spec.Matcher.Path = "/a*"
+		}},
+		{"wildcard overlapping /oauth and /oapis", func(r *Route) {
+			r.Spec.Matcher.Path = "/o*"
+		}},
+		{"wildcard overlapping all /oapis", func(r *Route) {
+			r.Spec.Matcher.Path = "/oapis/*"
+		}},
+		{"wildcard overlapping /v1", func(r *Route) {
+			r.Spec.Matcher.Path = "/v*"
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

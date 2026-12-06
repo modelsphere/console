@@ -14,6 +14,7 @@ import (
 	"github.com/modelsphere/console/internal/iam"
 	"helm.sh/helm/v3/pkg/release"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -40,6 +41,12 @@ type Entry struct {
 	Routes      []Route
 }
 
+type pluginOwnership struct {
+	name             string
+	releaseName      string
+	releaseNamespace string
+}
+
 // Registry owns snapshots; callers must not mutate returned entries.
 type Registry struct {
 	client      dynamic.Interface
@@ -50,6 +57,7 @@ type Registry struct {
 
 	mu      sync.RWMutex
 	entries map[string]*Entry
+	owners  map[string]pluginOwnership
 	proxies map[string]Route
 	ready   atomic.Bool
 }
@@ -65,6 +73,7 @@ func New(client dynamic.Interface, read ReleaseReader, log *slog.Logger) *Regist
 		read:    read,
 		log:     log,
 		entries: map[string]*Entry{},
+		owners:  map[string]pluginOwnership{},
 		proxies: map[string]Route{},
 	}
 	reg.writeStatus.Store(true)
@@ -149,6 +158,11 @@ func (r *Registry) isOwnedByAnyPluginLocked(proxy Route) bool {
 	if proxy.Labels[pluginOwnerLabel] != "" {
 		return true
 	}
+	for _, owner := range r.owners {
+		if proxyOwnedBy(proxy, owner.name, owner.releaseName, owner.releaseNamespace) {
+			return true
+		}
+	}
 	for _, entry := range r.entries {
 		releaseName := entry.Plugin.Spec.Chart.ReleaseName
 		if releaseName == "" {
@@ -192,17 +206,13 @@ func (r *Registry) Run(ctx context.Context) {
 	}
 
 	syncChecks := []cache.InformerSynced{pluginInformer.HasSynced}
-	if r.reverseProxyCRDAvailable(ctx) {
-		proxyInformer := factory.ForResource(iam.ReverseProxiesGVR).Informer()
-		if _, err := proxyInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(obj any) { r.upsertProxy(obj) },
-			UpdateFunc: func(_, obj any) { r.upsertProxy(obj) },
-			DeleteFunc: func(obj any) { r.deleteProxy(obj) },
-		}); err != nil {
-			r.log.Error("watch reverse proxies", "error", err)
-		} else {
-			syncChecks = append(syncChecks, proxyInformer.HasSynced)
+	switch r.probeReverseProxyCRD(ctx) {
+	case crdAvailable:
+		if synced := r.attachReverseProxyInformer(factory); synced != nil {
+			syncChecks = append(syncChecks, synced)
 		}
+	case crdTransientError:
+		go r.watchReverseProxiesWithRetry(ctx)
 	}
 
 	factory.Start(ctx.Done())
@@ -245,13 +255,67 @@ func (r *Registry) Run(ctx context.Context) {
 	}
 }
 
-func (r *Registry) reverseProxyCRDAvailable(ctx context.Context) bool {
+type crdProbeResult int
+
+const (
+	crdAvailable crdProbeResult = iota
+	crdMissing
+	crdTransientError
+)
+
+func (r *Registry) probeReverseProxyCRD(ctx context.Context) crdProbeResult {
 	_, err := r.client.Resource(iam.ReverseProxiesGVR).List(ctx, metav1.ListOptions{Limit: 1})
-	if err != nil {
-		r.log.Warn("reverseproxy watch disabled: cannot list ReverseProxy CRs", "error", err)
-		return false
+	if err == nil {
+		return crdAvailable
 	}
-	return true
+	if apierrors.IsNotFound(err) || apimeta.IsNoMatchError(err) {
+		r.log.Warn("reverseproxy watch disabled: ReverseProxy CRD not installed", "error", err)
+		return crdMissing
+	}
+	r.log.Warn("reverseproxy probe failed transiently; retrying in background", "error", err)
+	return crdTransientError
+}
+
+func (r *Registry) attachReverseProxyInformer(factory dynamicinformer.DynamicSharedInformerFactory) cache.InformerSynced {
+	proxyInformer := factory.ForResource(iam.ReverseProxiesGVR).Informer()
+	if _, err := proxyInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(obj any) { r.upsertProxy(obj) },
+		UpdateFunc: func(_, obj any) { r.upsertProxy(obj) },
+		DeleteFunc: func(obj any) { r.deleteProxy(obj) },
+	}); err != nil {
+		r.log.Error("watch reverse proxies", "error", err)
+		return nil
+	}
+	return proxyInformer.HasSynced
+}
+
+func (r *Registry) watchReverseProxiesWithRetry(ctx context.Context) {
+	backoff := 200 * time.Millisecond
+	const maxBackoff = 30 * time.Second
+	for {
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		switch r.probeReverseProxyCRD(ctx) {
+		case crdAvailable:
+			factory := dynamicinformer.NewDynamicSharedInformerFactory(r.client, 30*time.Second)
+			if r.attachReverseProxyInformer(factory) != nil {
+				factory.Start(ctx.Done())
+			}
+			return
+		case crdMissing:
+			return
+		case crdTransientError:
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+		}
+	}
 }
 
 func (r *Registry) upsertProxy(obj any) {
@@ -306,7 +370,7 @@ func (r *Registry) reconcile(ctx context.Context, key string, store cache.Store)
 		return err
 	}
 	if !exists {
-		r.remove(key)
+		r.removeAll(key)
 		return nil
 	}
 	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
@@ -317,6 +381,7 @@ func (r *Registry) reconcile(ctx context.Context, key string, store cache.Store)
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &plugin); err != nil {
 		return err
 	}
+	r.setOwner(key, &plugin)
 	if !plugin.Spec.Enabled || !plugin.DeletionTimestamp.IsZero() {
 		r.remove(key)
 		return nil
@@ -332,7 +397,28 @@ func (r *Registry) reconcile(ctx context.Context, key string, store cache.Store)
 	return r.report(ctx, &plugin, entry, nil)
 }
 
+func (r *Registry) setOwner(key string, plugin *pluginapi.Plugin) {
+	releaseName := plugin.Spec.Chart.ReleaseName
+	if releaseName == "" {
+		releaseName = plugin.Name
+	}
+	r.mu.Lock()
+	r.owners[key] = pluginOwnership{
+		name:             plugin.Name,
+		releaseName:      releaseName,
+		releaseNamespace: plugin.Spec.Chart.Namespace,
+	}
+	r.mu.Unlock()
+}
+
 func (r *Registry) remove(key string) { r.mu.Lock(); delete(r.entries, key); r.mu.Unlock() }
+
+func (r *Registry) removeAll(key string) {
+	r.mu.Lock()
+	delete(r.entries, key)
+	delete(r.owners, key)
+	r.mu.Unlock()
+}
 
 func (r *Registry) report(ctx context.Context, plugin *pluginapi.Plugin, entry *Entry, cause error) error {
 	if !r.writeStatus.Load() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,12 +12,14 @@ import (
 	"github.com/modelsphere/console/internal/iam"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/release"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -325,4 +328,104 @@ func TestWatchObservesLiveReverseProxyCRs(t *testing.T) {
 	cancel()
 	<-done
 	t.Fatal("deleted ReverseProxy CR remained attached to plugin")
+}
+
+func TestDisabledPluginDoesNotLeakProxyToStandaloneRoutes(t *testing.T) {
+	registry, _, _ := registryFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); registry.Run(ctx) }()
+	waitEntries(t, registry, 1)
+
+	pluginProxy := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": iam.Group + "/" + iam.Version,
+		"kind":       "ReverseProxy",
+		"metadata": map[string]any{
+			"name":      "example-api",
+			"namespace": "console-system",
+			"annotations": map[string]any{
+				helmReleaseNameAnnotation:      "example",
+				helmReleaseNamespaceAnnotation: "console-system",
+			},
+		},
+		"spec": map[string]any{
+			"matcher":    map[string]any{"method": "*", "path": "/oapis/example.modelsphere.dev/v1/*"},
+			"upstream":   map[string]any{"scheme": "http", "host": "example.console-system.svc", "port": int64(8080)},
+			"directives": map[string]any{"authProxy": true},
+		},
+	}}
+	if _, err := registry.client.Resource(iam.ReverseProxiesGVR).Namespace("console-system").Create(ctx, pluginProxy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if entries := registry.Entries(); len(entries) == 1 && len(entries[0].Routes) == 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Disable the plugin; its Helm-annotated ReverseProxy must stay owned and not leak into StandaloneRoutes.
+	obj, err := registry.client.Resource(pluginapi.Resource).Get(ctx, "modelsphere.dev--example", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedField(obj.Object, false, "spec", "enabled"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.client.Resource(pluginapi.Resource).Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitEntries(t, registry, 0)
+	if standalone := registry.StandaloneRoutes(); len(standalone) != 0 {
+		t.Fatalf("disabled plugin proxy leaked into StandaloneRoutes: %+v", standalone)
+	}
+	cancel()
+	<-done
+}
+
+func TestReverseProxyWatchRetriesAfterTransientListFailure(t *testing.T) {
+	registry, _, _ := registryFixture(t)
+	var attempts atomic.Int32
+	registry.client.(*fake.FakeDynamicClient).PrependReactor("list", "reverseproxies", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if attempts.Add(1) == 1 {
+			return true, nil, apierrors.NewServiceUnavailable("apiserver temporarily unavailable")
+		}
+		return false, nil, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); registry.Run(ctx) }()
+	waitEntries(t, registry, 1)
+
+	standaloneProxy := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": iam.Group + "/" + iam.Version,
+		"kind":       "ReverseProxy",
+		"metadata": map[string]any{
+			"name":      "recovered-api",
+			"namespace": "console-system",
+		},
+		"spec": map[string]any{
+			"matcher":    map[string]any{"method": "GET", "path": "/oapis/recovered.modelsphere.dev/v1/*"},
+			"upstream":   map[string]any{"scheme": "http", "host": "recovered.console-system.svc", "port": int64(8080)},
+			"directives": map[string]any{"authProxy": true},
+		},
+	}}
+	if _, err := registry.client.Resource(iam.ReverseProxiesGVR).Namespace("console-system").Create(ctx, standaloneProxy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if routes := registry.StandaloneRoutes(); len(routes) == 1 && routes[0].Name == "recovered-api" {
+			cancel()
+			<-done
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	t.Fatal("ReverseProxy watch did not recover after transient list failure")
 }
