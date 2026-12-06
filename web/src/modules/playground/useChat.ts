@@ -34,13 +34,15 @@ export interface Chat {
   canSend: boolean;
 }
 
-export function useChat(params: ChatParams): Chat {
+export function useChat(params: ChatParams, apiKey?: string): Chat {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [sessionId, setSessionId] = useState(newId);
 
   const paramsRef = useRef(params);
   paramsRef.current = params;
+  const apiKeyRef = useRef(apiKey);
+  apiKeyRef.current = apiKey;
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const streamingRef = useRef(false);
@@ -83,7 +85,14 @@ export function useChat(params: ChatParams): Chat {
 
       const messages = historyOf(history);
       try {
-        const result = await api.streamChat({ messages, params: current, sessionId, signal: controller.signal, onDelta: pushDelta });
+        const result = await api.streamChat({
+          messages,
+          params: current,
+          sessionId,
+          apiKey: apiKeyRef.current,
+          signal: controller.signal,
+          onDelta: pushDelta,
+        });
         commit();
         setTurns((prev) => replaceLast(prev, (t) => ({ ...t, pending: false, stopped: result.aborted, stats: statsOf(result) })));
       } catch (err) {

@@ -19,6 +19,17 @@
     "messages": "{n, plural, one {# message} other {# messages}}",
     "emptyWithModel": "Type a message below to start chatting with {model}."
   },
+  "auth": {
+    "label": "Credential (/v1)",
+    "session": "Current login session (default)",
+    "paste": "Paste API key…",
+    "keyPlaceholder": "Paste API key (e.g. ms_...)",
+    "namePlaceholder": "Label (optional)",
+    "save": "Save",
+    "remove": "Remove from this browser",
+    "sessionHint": "Calls /v1 with your active login session — no API key required.",
+    "customHint": "Calls /v1 with the selected API key to verify its model scope and metrics; saved only in this browser."
+  },
   "composer": {
     "placeholderUser": "Enter to send, Shift+Enter for a new line",
     "placeholderAssistant": "Write a message as the assistant: \"Add\" only appends it, \"Send\" appends it and asks the model to continue",

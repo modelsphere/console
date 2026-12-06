@@ -22,12 +22,12 @@ describe("route options transport", () => {
   it("reads an existing route, preserves host defaults and derived state, and accepts unknown options", async () => {
     fetchMock.mockResolvedValue(response(catalog));
     expect(await readRouteOptions("model.with-dots")).toEqual(catalog);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/llm/route-options?route=model.with-dots");
+    expect(fetchMock.mock.calls[0][0]).toBe("/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model.with-dots");
   });
   it("uses a catalog-only probe for a new deployment", async () => {
     fetchMock.mockResolvedValue(response(catalog));
     await readRouteOptions();
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/llm/route-options");
+    expect(fetchMock.mock.calls[0][0]).toBe("/oapis/router.modelsphere.dev/v1alpha1/route-options");
   });
   it("uses legacy metadata only for a 404", async () => {
     fetchMock.mockResolvedValue(response({ error: "no catalog" }, 404));

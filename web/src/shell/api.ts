@@ -103,9 +103,11 @@ export async function login(username: string, password: string): Promise<void> {
   setToken(tok.access_token);
 }
 
+const CONSOLE_API = "/oapis/console.modelsphere.dev/v1alpha1";
+
 export const api = {
-  capabilities: () => request<Capabilities>("GET", "/api/capabilities"),
-  me: () => request<Me>("GET", "/api/me"),
+  capabilities: () => request<Capabilities>("GET", `${CONSOLE_API}/capabilities`),
+  me: () => request<Me>("GET", `${CONSOLE_API}/me`),
   changePassword: (passwords: ChangePasswordInput) =>
-    request<{ status: string }>("POST", "/api/me/password", passwords),
+    request<{ status: string }>("POST", `${CONSOLE_API}/me/password`, passwords),
 };

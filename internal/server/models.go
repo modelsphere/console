@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/modelsphere/console/internal/config"
 	"github.com/modelsphere/console/internal/router"
 )
 
@@ -242,89 +240,4 @@ type routeModels struct {
 	Route  string   `json:"route"`
 	Models []string `json:"models"`
 	Error  string   `json:"error,omitempty"`
-}
-
-// routeHeader names the route a request is for. The Playground lists deployments,
-// and two of them may serve the same model name; the name alone would always pick
-// the first.
-const routeHeader = "X-ModelSphere-Route"
-
-// modelList is the OpenAI shape of a model list.
-func modelList(ids []string) map[string]any {
-	data := make([]map[string]string, 0, len(ids))
-	for _, id := range ids {
-		data = append(data, map[string]string{"id": id, "object": "model", "owned_by": "modelsphere"})
-	}
-	return map[string]any{"object": "list", "data": data}
-}
-
-// routeByModel is a gateway backend's request as the Playground makes it: the
-// model list is answered here, and anything else goes to the route serving the
-// model its body names. It returns the target to proxy to, or nil once it has
-// answered itself.
-func (s *Server) routeByModel(w http.ResponseWriter, r *http.Request, b config.Backend, t *backendTarget) *backendTarget {
-	rest := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(b.Prefix, "/"))
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		if strings.TrimSuffix(rest, "/") == "/routes" {
-			c, err := s.models.get(r.Context(), b.Name, t, "")
-			if err != nil {
-				writeError(w, http.StatusBadGateway, fmt.Sprintf("backend %s: %v", b.Name, err))
-				return nil
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"routes": c.routes})
-			return nil
-		}
-		if strings.TrimSuffix(rest, "/") == "/v1/models" {
-			c, err := s.models.get(r.Context(), b.Name, t, "")
-			if err != nil {
-				writeError(w, http.StatusBadGateway, fmt.Sprintf("backend %s: %v", b.Name, err))
-				return nil
-			}
-			writeJSON(w, http.StatusOK, modelList(c.models))
-			return nil
-		}
-	}
-
-	if want := r.Header.Get(routeHeader); want != "" {
-		r.Header.Del(routeHeader)
-		if !slices.Contains(t.routes, want) {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("backend %s has no route %q", b.Name, want))
-			return nil
-		}
-		routed := *t
-		routed.url.Path = strings.TrimSuffix(t.url.Path, "/") + "/" + want
-		return &routed
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, config.DefaultMaxBodyBytes))
-	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "request body too large or unreadable")
-		return nil
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	var req struct {
-		Model string `json:"model"`
-	}
-	_ = json.Unmarshal(body, &req)
-
-	c, err := s.models.get(r.Context(), b.Name, t, req.Model)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("backend %s: %v", b.Name, err))
-		return nil
-	}
-	route, err := c.routeFor(req.Model, t)
-	switch {
-	case errors.Is(err, router.ErrUnknownModel):
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("model %q is not served by backend %s (it serves: %s)", req.Model, b.Name, strings.Join(c.models, ", ")))
-		return nil
-	case errors.Is(err, router.ErrNoModel):
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("backend %s serves several routes; the request has to name a model", b.Name))
-		return nil
-	}
-	routed := *t
-	if route != "" {
-		routed.url.Path = strings.TrimSuffix(t.url.Path, "/") + "/" + route
-	}
-	return &routed
 }

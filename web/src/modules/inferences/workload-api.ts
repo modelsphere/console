@@ -35,7 +35,7 @@ export interface LogQuery {
   previous?: boolean;
 }
 
-const ns = (namespace: string) => `/api/k8s/namespaces/${encodeURIComponent(namespace)}`;
+const ns = (namespace: string) => `/oapis/resources.modelsphere.dev/v1alpha1/namespaces/${encodeURIComponent(namespace)}`;
 
 export const workloadApi = {
   events: (namespace: string, prefix: string) => request<{ items: K8sEvent[] }>("GET", `${ns(namespace)}/events?prefix=${encodeURIComponent(prefix)}`),

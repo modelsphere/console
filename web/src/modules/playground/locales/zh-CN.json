@@ -13,6 +13,17 @@
     "messages": "{n, plural, other {# 条消息}}",
     "emptyWithModel": "在下方输入消息，开始与 {model} 对话。"
   },
+  "auth": {
+    "label": "调用凭据（/v1）",
+    "session": "当前登录会话（默认）",
+    "paste": "手动粘贴 API Key…",
+    "keyPlaceholder": "粘贴 API Key（如 ms_...）",
+    "namePlaceholder": "备注名称（可选）",
+    "save": "保存",
+    "remove": "从本浏览器移除",
+    "sessionHint": "使用当前登录会话直接调用 /v1，免手动配置 Key。",
+    "customHint": "使用所选 API Key 调用 /v1，可验证该 Key 的模型白名单与用量指标；仅保存在当前浏览器。"
+  },
   "composer": {
     "placeholderUser": "Enter 发送，Shift+Enter 换行",
     "placeholderAssistant": "以助手身份写一条消息：「添加」只追加，「发送」追加后请模型续写",

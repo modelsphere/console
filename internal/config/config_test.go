@@ -15,12 +15,14 @@ func TestValidateBackends(t *testing.T) {
 		wantErr string
 	}{
 		{"valid", []Backend{ok}, ""},
+		{"valid oapis", []Backend{{Name: "swiss", Prefix: "/oapis/swiss.modelsphere.dev/v1alpha1", URL: ok.URL}}, ""},
 		{"missing url", []Backend{{Name: "swiss", Prefix: "/api/deploy"}}, "needs url, or a gateway"},
 		{"missing name", []Backend{{Prefix: "/api/deploy", URL: ok.URL}}, "needs name and prefix"},
 		{"missing prefix", []Backend{{Name: "swiss", URL: ok.URL}}, "needs name and prefix"},
-		// Outside /api/ the auth middleware treats the path as a public SPA route.
-		{"prefix outside /api", []Backend{{Name: "swiss", Prefix: "/deploy", URL: ok.URL}}, "under /api/"},
-		{"prefix is /api itself", []Backend{{Name: "swiss", Prefix: "/api", URL: ok.URL}}, "under /api/"},
+		// Outside /api/ and /oapis/ the auth middleware treats the path as a public SPA route.
+		{"prefix outside /api", []Backend{{Name: "swiss", Prefix: "/deploy", URL: ok.URL}}, "under /api/ or /oapis/"},
+		{"prefix is /api itself", []Backend{{Name: "swiss", Prefix: "/api", URL: ok.URL}}, "under /api/ or /oapis/"},
+		{"prefix is /oapis itself", []Backend{{Name: "swiss", Prefix: "/oapis", URL: ok.URL}}, "under /api/ or /oapis/"},
 		{"prefix shadows iam", []Backend{{Name: "x", Prefix: "/api/iam", URL: ok.URL}}, "reserved"},
 		{"prefix shadows me", []Backend{{Name: "x", Prefix: "/api/me", URL: ok.URL}}, "reserved"},
 		{"prefix shadows router", []Backend{{Name: "x", Prefix: "/api/router", URL: ok.URL}}, "reserved"},

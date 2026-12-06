@@ -291,10 +291,12 @@ func ReservedAPIPrefix(prefix string) bool {
 }
 
 func validateBackend(b Backend) error {
-	// Only /api/* passes the auth middleware's guard; anything else is served
-	// to anonymous callers as an SPA route.
-	if !strings.HasPrefix(b.Prefix, "/api/") || len(b.Prefix) == len("/api/") {
-		return fmt.Errorf("prefix %q must be a path under /api/", b.Prefix)
+	// Only /api/* and /oapis/* pass the auth middleware's guard; anything else
+	// is served to anonymous callers as an SPA route.
+	validAPI := strings.HasPrefix(b.Prefix, "/api/") && len(b.Prefix) > len("/api/")
+	validOAPIs := strings.HasPrefix(b.Prefix, "/oapis/") && len(b.Prefix) > len("/oapis/")
+	if !validAPI && !validOAPIs {
+		return fmt.Errorf("prefix %q must be a path under /api/ or /oapis/", b.Prefix)
 	}
 	if strings.HasSuffix(b.Prefix, "/") {
 		return fmt.Errorf("prefix %q must not have a trailing slash", b.Prefix)

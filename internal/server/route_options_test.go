@@ -60,13 +60,13 @@ func TestRouteOptionsDiscoversCatalogDespiteInferencePin(t *testing.T) {
 			cfg := &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", Gateway: &tc.gw}}}
 			h := testServerWithConfig(t, cfg, objects...).Handler()
 			admin := login(t, h, "admin", "admin-pw")
-			for _, path := range []string{"/api/llm/route-options", "/api/llm/route-options?route=model"} {
+			for _, path := range []string{"/oapis/router.modelsphere.dev/v1alpha1/route-options", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model"} {
 				rec := do(h, "GET", path, admin, "")
 				if rec.Code != http.StatusOK || rec.Body.String() != routeOptionsFixture {
 					t.Fatalf("catalog with %q = %d %s", tc.name, rec.Code, rec.Body.String())
 				}
 			}
-			if rec := do(h, "GET", "/api/llm/route-options?route=stale", admin, ""); rec.Code != http.StatusNotFound {
+			if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=stale", admin, ""); rec.Code != http.StatusNotFound {
 				t.Fatalf("unknown route = %d %s", rec.Code, rec.Body.String())
 			}
 		})
@@ -78,7 +78,7 @@ func TestRouteOptionsWithoutGatewayDoesNotServeSPA(t *testing.T) {
 	cfg.Server.Auth.Disabled = true
 	srv := testServerWithConfig(t, cfg)
 	srv.SetWeb(fstest.MapFS{"index.html": {Data: []byte("<html>SPA</html>")}})
-	rec := do(srv.Handler(), "GET", "/api/llm/route-options", "", "")
+	rec := do(srv.Handler(), "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", "", "")
 	if rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("missing gateway must select legacy fallback, got %d %s: %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
@@ -111,7 +111,7 @@ func TestRouteOptionsLiveCatalog(t *testing.T) {
 		return &backendTarget{url: *base, routes: []string{"video", "model"}, key: "secret", header: "Authorization"}, nil
 	}
 	h := srv.authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { srv.handleRouteOptions(w, r, b, resolve) }))
-	for _, path := range []string{"/api/llm/route-options", "/api/llm/route-options?route=model"} {
+	for _, path := range []string{"/oapis/router.modelsphere.dev/v1alpha1/route-options", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model"} {
 		rec := do(h, "GET", path, "", "")
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"fallback":"73"`) || !strings.Contains(rec.Body.String(), `"value":81`) {
 			t.Fatalf("live catalog = %d %s", rec.Code, rec.Body.String())
@@ -137,7 +137,7 @@ func TestRouteOptionsEmptyGatewayAndResolutionFailure(t *testing.T) {
 			cfg := &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", Gateway: &config.Gateway{ConfigMap: tc.ref, Service: "llm/openresty"}}}}
 			h := testServerWithConfig(t, cfg, objects...).Handler()
 			admin := login(t, h, "admin", "admin-pw")
-			rec := do(h, "GET", "/api/llm/route-options", admin, "")
+			rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, "")
 			if rec.Code != tc.want {
 				t.Fatalf("catalog = %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
 			}
@@ -156,17 +156,17 @@ func TestRouteOptionsReadGrantAndStaticRoute(t *testing.T) {
 	h := testServerWithConfig(t, &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", URL: up.URL + "/model"}}}).Handler()
 	admin, bob := login(t, h, "admin", "admin-pw"), login(t, h, "bob", "bob-pw")
 	for _, tc := range []struct{ path, body string }{
-		{"/api/iam/roles", `{"name":"catalog-reader","rules":[{"verbs":["get"],"apiGroups":["iam.theriseunion.io"],"resources":["backends"],"resourceNames":["llm"]}]}`},
-		{"/api/iam/rolebindings", `{"name":"bob-catalog-reader","role":"catalog-reader","subjects":[{"kind":"User","name":"bob"}]}`},
+		{"/oapis/iam.theriseunion.io/v1alpha1/iamroles", `{"name":"catalog-reader","rules":[{"verbs":["get"],"apiGroups":["iam.theriseunion.io"],"resources":["backends"],"resourceNames":["llm"]}]}`},
+		{"/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", `{"name":"bob-catalog-reader","role":"catalog-reader","subjects":[{"kind":"User","name":"bob"}]}`},
 	} {
 		if rec := do(h, "POST", tc.path, admin, tc.body); rec.Code != http.StatusCreated {
 			t.Fatalf("grant: %d %s", rec.Code, rec.Body.String())
 		}
 	}
-	if rec := do(h, "GET", "/api/llm/route-options?route=model", bob, ""); rec.Code != http.StatusOK || rec.Body.String() != routeOptionsFixture {
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model", bob, ""); rec.Code != http.StatusOK || rec.Body.String() != routeOptionsFixture {
 		t.Fatalf("read grant: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, "GET", "/api/llm/route-options?route=another", bob, ""); rec.Code != http.StatusNotFound {
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=another", bob, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown route: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -182,7 +182,7 @@ func TestRouteOptionsDoesNotFollowRedirects(t *testing.T) {
 	defer up.Close()
 	h := testServerWithConfig(t, &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", URL: up.URL + "/model"}}}).Handler()
 	admin := login(t, h, "admin", "admin-pw")
-	rec := do(h, "GET", "/api/llm/route-options", admin, "")
+	rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, "")
 	if rec.Code != http.StatusBadGateway || redirected != 0 {
 		t.Fatalf("redirect: %d, followed %d times", rec.Code, redirected)
 	}
@@ -218,10 +218,10 @@ func TestRouteOptionsAccessAndFailures(t *testing.T) {
 				method, path, token string
 				want                int
 			}{
-				{"GET", "/api/llm/route-options", "", 401},
-				{"GET", "/api/llm/route-options", bob, 403},
-				{"POST", "/api/llm/route-options", admin, 405},
-				{"GET", "/api/llm/route-options?route=..%2Felsewhere", admin, 400},
+				{"GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", "", 401},
+				{"GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", bob, 403},
+				{"POST", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, 405},
+				{"GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=..%2Felsewhere", admin, 400},
 			} {
 				rec := do(h, tc.method, tc.path, tc.token, "")
 				if rec.Code != tc.want {
@@ -231,7 +231,7 @@ func TestRouteOptionsAccessAndFailures(t *testing.T) {
 			if hits != 0 {
 				t.Fatalf("rejected requests reached upstream: %d", hits)
 			}
-			rec := do(h, "GET", "/api/llm/route-options", admin, "")
+			rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, "")
 			want := http.StatusBadGateway
 			if status == 404 {
 				want = 404

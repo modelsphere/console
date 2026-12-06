@@ -155,7 +155,7 @@ func TestCapabilitiesIncludeRegisteredBackend(t *testing.T) {
 	}
 	_, handler, admin, _ := pluginRegistryServer(t, registeredEntry(t, target))
 
-	response := do(handler, "GET", "/api/capabilities", admin, "")
+	response := do(handler, "GET", "/oapis/console.modelsphere.dev/v1alpha1/capabilities", admin, "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("capabilities: %d %s", response.Code, response.Body.String())
 	}
@@ -375,7 +375,7 @@ func TestStandaloneSwissReverseProxyRoutingAndCapabilities(t *testing.T) {
 	}
 
 	// Capabilities surface standalone swiss ReverseProxy as configured + readable/writable for admin.
-	capsResp := do(handler, "GET", "/api/capabilities", admin, "")
+	capsResp := do(handler, "GET", "/oapis/console.modelsphere.dev/v1alpha1/capabilities", admin, "")
 	if capsResp.Code != http.StatusOK {
 		t.Fatalf("capabilities got %d: %s", capsResp.Code, capsResp.Body.String())
 	}
