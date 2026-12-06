@@ -171,12 +171,6 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const checkedInputs = useDebounced(form.inputs, CHECK_MS);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
   const [upgradeSeed, setUpgradeSeed] = useState<Form>();
-  useEffect(() => {
-    if (!upgrade || !seedPlan || !v || profile.isPending || upgradeSeed) return;
-    const seeded = formFromPlan(seedPlan, gpuSpecs, v);
-    setUpgradeSeed(seeded);
-    setForm(seeded);
-  }, [upgrade, seedPlan, v, profile.isPending, gpuSpecs, upgradeSeed]);
   const catalogRoute = useMemo(() => {
     if (!upgrade || !seedPlan) return undefined;
     const base = upgradeSeed ?? formFromPlan(seedPlan);
@@ -239,6 +233,13 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const productionReferenced = upgrade && rel.productionReferenced;
   const adaptiveOnly = upgrade && rel.adaptiveOnly;
   const assignmentBlocked = rel.owned || (rel.assignmentLocked && !adaptiveOnly);
+  useEffect(() => {
+    if (!upgrade || !seedPlan || upgradeSeed) return;
+    if (!adaptiveOnly && (!v || profile.isPending)) return;
+    const seeded = formFromPlan(seedPlan, gpuSpecs, adaptiveOnly ? undefined : v);
+    setUpgradeSeed(seeded);
+    setForm(seeded);
+  }, [upgrade, seedPlan, adaptiveOnly, v, profile.isPending, gpuSpecs, upgradeSeed]);
   const change = (patch: Partial<Form>) =>
     setForm((f) =>
       adaptiveOnly
@@ -293,7 +294,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   );
   // Freeze the form and actions while prefill (initial seed, target variant
   // fetch, or chart dry-run discovery for resources/PD/images) is in flight.
-  const prefilling = loading || entry.isFetching || preview.fetching;
+  const prefilling = loading || (!adaptiveOnly && (entry.isFetching || preview.fetching));
   const valuesRequest = canDiscover
     ? withAdaptiveConcurrency(withRecovery(requestFor({ ...form, edits: "" }), recovery), form, routeOptions.data)
     : undefined;

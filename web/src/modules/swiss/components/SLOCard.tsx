@@ -36,18 +36,25 @@ function useSLOForm(namespace: string, release: string, onSaved?: () => void, sl
   });
   const effectiveData = inherited ? sloPolicy?.config : sloQuery.data;
   const slo = { ...sloQuery, data: effectiveData };
-  const [form, setForm] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const inheritedForm = useMemo(
+    () => (inherited && sloPolicy?.config ? draftOf(sloPolicy.config) : null),
+    [inherited, sloPolicy?.config],
+  );
 
   // Wait out a refetch: a popup opened a second time starts from the cache,
   // and a draft seeded from it would save over whatever changed since.
   useEffect(() => {
-    if (!effectiveData || (!inherited && sloQuery.isFetching) || form) return;
-    setForm(draftOf(effectiveData));
-  }, [effectiveData, inherited, sloQuery.isFetching, form]);
+    if (inherited || !sloQuery.data || sloQuery.isFetching || draft) return;
+    setDraft(draftOf(sloQuery.data));
+  }, [inherited, sloQuery.data, sloQuery.isFetching, draft]);
+
+  const form = inherited ? inheritedForm : draft;
+  const setForm = setDraft;
 
   const written = (next: SLOConfig) => {
     qc.setQueryData(["slo", namespace, release], next);
-    setForm(draftOf(next));
+    setDraft(draftOf(next));
     void followWrite(qc, namespace, release);
   };
 

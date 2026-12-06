@@ -62,11 +62,6 @@ export function useResourceActions(resourceType: string, resources: readonly Ext
     evaluateResourceAction(resourceType, resourceKey, resource, action, loaded.get(resourceKey));
 }
 
-/**
- * Extracts a ServicePolicy (`mutable`, `slo`, `editLayer`) returned by any
- * plugin resource data extension (such as `canary-service-policy`) without
- * hardcoding a plugin name in the host.
- */
 export function extractServicePolicy(loaded?: LoadedResourceData): ServicePolicy | undefined {
   if (!loaded) return undefined;
   for (const value of loaded.values) {

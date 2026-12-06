@@ -20,10 +20,6 @@ function deepMerge(target: Tree, source: Tree): Tree {
   return out;
 }
 
-/**
- * Ensures extension-required keys (such as an inherited modelRoute.slo) stay
- * present in the final `edit` layer when composing upgrade plans.
- */
 export function mergeEditLayerYAML(editsYAML: string | undefined, editLayer: Record<string, unknown> | undefined): string | undefined {
   if (!editLayer || Object.keys(editLayer).length === 0) {
     return editsYAML?.trim() ? editsYAML : undefined;
