@@ -176,6 +176,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (rt *Router) authenticate(w http.ResponseWriter, r *http.Request) (Key, bool, bool) {
 	rawKey := apiKeyOf(r)
 	if _, _, isKeyFormat := Parse(rawKey); isKeyFormat {
+		if rt.keys == nil {
+			rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
+			return Key{}, false, false
+		}
 		key, err := rt.keys.Verify(r.Context(), rawKey)
 		switch {
 		case errors.Is(err, ErrExpired):

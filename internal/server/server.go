@@ -44,9 +44,11 @@ type Server struct {
 	targetsOnce sync.Once
 	targets     map[string]targetResolver
 
-	draining        atomic.Bool
-	plugins         PluginRegistry
-	proxyTransports transportPool
+	draining          atomic.Bool
+	plugins           PluginRegistry
+	proxyTransports   transportPool
+	sessionRouterOnce sync.Once
+	sessionRouter     *router.Router
 }
 
 // PluginRegistry is the read side of plugin registrations. The running Console
@@ -147,6 +149,8 @@ func (s *Server) Handler() http.Handler {
 
 		if s.router != nil {
 			s.mountRouter(mux)
+		} else if inf := s.sessionInferenceRouter(); inf != nil {
+			mux.Handle("/v1/", inf)
 		}
 	}
 
