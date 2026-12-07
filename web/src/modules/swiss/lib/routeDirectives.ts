@@ -285,6 +285,15 @@ export const DIRECTIVES: Directive[] = [
   },
 
   {
+    key: "max_body_size",
+    label: "Max request body size",
+    group: "Routing",
+    kind: "text",
+    fallback: "nginx default (e.g. 10m)",
+    detail:
+      "Nginx client_max_body_size for this route. 1 to 7 digits with an optional k/m/g suffix, e.g. 10m or 64m.",
+  },
+  {
     key: "reject_rules_status",
     label: "Rejection status",
     group: "Other",
@@ -311,7 +320,6 @@ export const SLO_OWNED = ["ttft_metrics", "tps_metrics"];
 // Accepted by the CRD only on a video route. On an LLM route the CEL rule
 // refuses the whole object, so the deploy fails at apply rather than here.
 export const VIDEO_ONLY = [
-  "max_body_size",
   "proxy_timeout",
   "connect_timeout",
   "rate_limit",

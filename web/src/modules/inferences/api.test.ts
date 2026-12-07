@@ -21,7 +21,15 @@ afterEach(() => vi.unstubAllGlobals());
 describe("route options transport", () => {
   it("reads an existing route, preserves host defaults and derived state, and accepts unknown options", async () => {
     fetchMock.mockResolvedValue(response(catalog));
-    expect(await readRouteOptions("model.with-dots")).toEqual(catalog);
+    const got = await readRouteOptions("model.with-dots");
+    expect(got).toMatchObject({
+      route: catalog.route,
+      advanced: catalog.advanced,
+      peers: catalog.peers,
+      adaptive_cc_derived: catalog.adaptive_cc_derived,
+    });
+    expect(got?.directives[0]).toEqual(catalog.directives[0]);
+    expect(got?.directives.map((d) => d.key)).toEqual(["new_engine_option", "max_body_size"]);
     expect(fetchMock.mock.calls[0][0]).toBe("/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model.with-dots");
   });
   it("uses a catalog-only probe for a new deployment", async () => {

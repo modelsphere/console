@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DiffResult, Plan } from "@swiss/lib/api";
 import type { Node } from "@swiss/lib/api";
-import { SECTIONS, chartChoice, clusterTaints, defaultServiceId, extraValue, fracOutOfRange, initialValue, pickTaints, pickedTaints, pipelineState, serviceIdError, taintToleration, whatMoves } from "@/modules/inferences/deploy-lib";
+import { SECTIONS, bodySizeInvalid, chartChoice, clusterTaints, defaultServiceId, extraValue, fracOutOfRange, initialValue, pickTaints, pickedTaints, pipelineState, serviceIdError, taintToleration, whatMoves } from "@/modules/inferences/deploy-lib";
 
 const diff = (over: Partial<DiffResult>): DiffResult => ({ planHash: "h", changed: true, output: "", revision: 3, exists: true, ...over });
 
@@ -19,6 +19,14 @@ describe("route values", () => {
     expect(fracOutOfRange("0")).toBe(true);
     expect(fracOutOfRange("1.5")).toBe(true);
     expect(fracOutOfRange("x")).toBe(true);
+  });
+  it("validates max_body_size against the ModelRoute CRD format", () => {
+    for (const valid of ["", "  ", "10m", "64M", "1g", "512k", "1048576"]) {
+      expect(bodySizeInvalid(valid)).toBe(false);
+    }
+    for (const invalid of ["0", "0m", "10mb", "-10m", "12345678m", "abc"]) {
+      expect(bodySizeInvalid(invalid)).toBe(true);
+    }
   });
   it("reads an added setting's value", () => {
     expect(extraValue({ nginxExtras: [{ key: "adaptive_cc_min", value: " 4 " }] }, "adaptive_cc_min")).toBe("4");

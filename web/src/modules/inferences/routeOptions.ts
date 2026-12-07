@@ -15,7 +15,7 @@ export interface RouteOptions {
 
 const common = new Set([
   "adaptive_cc", "adaptive_cc_min", "adaptive_cc_min_frac", "adaptive_cc_init", "adaptive_cc_init_frac", "adaptive_cc_hold_when_idle", "adaptive_cc_use_ttft",
-  "default_max", "max_more_tries", "cross_tier_fallback", "health_probe_path", "session_affinity_enabled", "expose_routed_peer", "bodylog_default_pct",
+  "default_max", "max_more_tries", "cross_tier_fallback", "health_probe_path", "session_affinity_enabled", "expose_routed_peer", "max_body_size", "bodylog_default_pct",
 ]);
 const additions: Directive[] = [
   { key: "adaptive_cc", label: "Adaptive concurrency", group: "Adaptive concurrency", kind: "boolean", fallback: "", detail: "Adjust the pool limit using measured performance." },
@@ -39,12 +39,26 @@ const ADVANCED_ONLY = new Set(["default_max"]);
 // The static TTFT/TPS fallbacks are not offered: the SLO declares the thresholds.
 const HIDDEN = new Set(["ttft_limit_ms", "tps_limit_tps"]);
 
+// Rendered by autoconfig as nginx client_max_body_size rather than the Lua
+// route factory, so live /_route_opts responses omit it unless added here.
+const MAX_BODY_SIZE_DIRECTIVE: RouteDirective = {
+  key: "max_body_size",
+  label: "Max request body size",
+  group: "Routing",
+  kind: "text",
+  fallback: "",
+  detail: "Nginx client_max_body_size for this route. 1 to 7 digits with an optional k/m/g suffix, e.g. 10m or 64m.",
+};
+
 export function curate(options: RouteOptions): RouteOptions {
   const directives = options.directives.filter((d) => !HIDDEN.has(d.key));
+  const advanced = options.advanced.filter((d) => !HIDDEN.has(d.key));
+  const hasMaxBodySize = directives.some((d) => d.key === "max_body_size") || advanced.some((d) => d.key === "max_body_size");
+  const primary = directives.filter((d) => !ADVANCED_ONLY.has(d.key));
   return {
     ...options,
-    directives: directives.filter((d) => !ADVANCED_ONLY.has(d.key)),
-    advanced: [...options.advanced.filter((d) => !HIDDEN.has(d.key)), ...directives.filter((d) => ADVANCED_ONLY.has(d.key))],
+    directives: hasMaxBodySize ? primary : [...primary, MAX_BODY_SIZE_DIRECTIVE],
+    advanced: [...advanced, ...directives.filter((d) => ADVANCED_ONLY.has(d.key))],
   };
 }
 
