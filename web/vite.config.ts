@@ -4,6 +4,29 @@ import tailwindcss from "@tailwindcss/vite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HttpProxyAgent } from "http-proxy-agent";
+import { loadPluginCssContract } from "./scripts/plugin-css-contract.mjs";
+
+const PLUGIN_CSS_VIRTUAL_ID = "virtual:modelsphere-plugin-css-contract";
+const PLUGIN_CSS_RESOLVED_ID = "\0" + PLUGIN_CSS_VIRTUAL_ID;
+
+function pluginCssContract(): Plugin {
+  return {
+    name: "modelsphere-plugin-css-contract",
+    resolveId(id) {
+      if (id === PLUGIN_CSS_VIRTUAL_ID) return PLUGIN_CSS_RESOLVED_ID;
+    },
+    load(id) {
+      if (id !== PLUGIN_CSS_RESOLVED_ID) return;
+      const contract = loadPluginCssContract(import.meta.dirname);
+      return [
+        `export const hostCandidates = ${JSON.stringify(contract.hostCandidates)};`,
+        `export const themeInputCss = ${JSON.stringify(contract.themeInputCss)};`,
+        `export const tailwindThemeCss = ${JSON.stringify(contract.tailwindThemeCss)};`,
+        `export const tailwindUtilitiesCss = ${JSON.stringify(contract.tailwindUtilitiesCss)};`,
+      ].join("\n");
+    },
+  };
+}
 
 // emptyOutDir wipes dist on every build, and that takes the .gitkeep with it --
 // the one file //go:embed all:dist needs in a fresh checkout. Losing it is
@@ -53,7 +76,7 @@ export default defineConfig(({ mode }) => {
       "/oapis": { ...via(consoleTarget), ws: true }, "/clusters": { ...via(consoleTarget), ws: true } };
   return {
     root: swiss ? path.join(swissDir, "standalone") : undefined,
-    plugins: [react(), tailwindcss(), ...(swiss ? [] : [keepDistEmbeddable()])],
+    plugins: [react(), tailwindcss(), ...(swiss ? [] : [pluginCssContract(), keepDistEmbeddable()])],
     resolve: {
       // First match wins, so the specific ones go before @swiss.
       alias: [

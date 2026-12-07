@@ -11,6 +11,9 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"strings"
+	"sync"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -28,14 +31,19 @@ var (
 
 type Kube struct {
 	dyn dynamic.Interface
-	// For what the dynamic client cannot do: pod logs are a subresource stream.
-	typed kubernetes.Interface
+	// For what the dynamic client cannot do: pod logs and port-forwarding.
+	typed     kubernetes.Interface
+	cfg       *rest.Config
+	inCluster bool
+
+	tunnelsMu sync.Mutex
+	tunnels   map[string]*serviceTunnel
 }
 
 // NewKube builds a client. An empty kubeconfig means in-cluster first, then the
 // usual loading rules -- the same fallback swissd uses.
 func NewKube(kubeconfig, context_ string) (*Kube, error) {
-	cfg, err := restConfig(kubeconfig, context_)
+	cfg, inCluster, err := restConfig(kubeconfig, context_)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +55,7 @@ func NewKube(kubeconfig, context_ string) (*Kube, error) {
 	if err != nil {
 		return nil, fmt.Errorf("clientset: %w", err)
 	}
-	return &Kube{dyn: dyn, typed: typed}, nil
+	return &Kube{dyn: dyn, typed: typed, cfg: cfg, inCluster: inCluster}, nil
 }
 
 // NewKubeFrom wraps a dynamic client the caller already has, which is how tests
@@ -66,6 +74,25 @@ func (k *Kube) Dynamic() dynamic.Interface { return k.dyn }
 
 // Typed exposes the clientset for Helm's existing Secret storage driver.
 func (k *Kube) Typed() kubernetes.Interface { return k.typed }
+
+// RESTConfig exposes the Kubernetes rest.Config for SPDY port-forwarding when
+// Console runs outside the cluster.
+func (k *Kube) RESTConfig() *rest.Config { return k.cfg }
+
+// InCluster reports whether this client connected via the in-cluster service account.
+func (k *Kube) InCluster() bool { return k.inCluster }
+
+// PodNamespace returns the Pod's namespace from POD_NAMESPACE or the service account mount.
+func PodNamespace() string {
+	if ns := strings.TrimSpace(os.Getenv("POD_NAMESPACE")); ns != "" {
+		return ns
+	}
+	data, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
 
 // ConfigMap reads one ConfigMap's data. The gateway resolver reads two: the site
 // profile, and the openresty route list beside it.
@@ -148,10 +175,10 @@ func decodeSecret(obj *unstructured.Unstructured, namespace, name string) (map[s
 	return out, nil
 }
 
-func restConfig(kubeconfig, context_ string) (*rest.Config, error) {
+func restConfig(kubeconfig, context_ string) (*rest.Config, bool, error) {
 	if kubeconfig == "" && context_ == "" {
 		if cfg, err := rest.InClusterConfig(); err == nil {
-			return cfg, nil
+			return cfg, true, nil
 		}
 	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
@@ -164,7 +191,7 @@ func restConfig(kubeconfig, context_ string) (*rest.Config, error) {
 	}
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides).ClientConfig()
 	if err != nil {
-		return nil, fmt.Errorf("kubeconfig: %w", err)
+		return nil, false, fmt.Errorf("kubeconfig: %w", err)
 	}
-	return cfg, nil
+	return cfg, false, nil
 }

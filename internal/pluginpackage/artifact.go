@@ -225,7 +225,7 @@ func parseMetadata(input string, directory bool, chartData, manifestData []byte,
 	}
 	if manifest.APIVersion == "v1" {
 		var meta pluginapi.PluginMeta
-		if err := sigyaml.UnmarshalStrict(manifestData, &meta); err != nil {
+		if err := sigyaml.Unmarshal(manifestData, &meta); err != nil {
 			return Artifact{}, fmt.Errorf("parse Global plugin.yaml: %w", err)
 		}
 	}

@@ -65,6 +65,30 @@ func TestInspectReadsV1CapabilityBindings(t *testing.T) {
 	}
 }
 
+func TestInspectToleratesUnknownPluginYAMLFields(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "Chart.yaml"), []byte("apiVersion: v2\nname: dashboard\nversion: 0.5.89\ntype: application\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "apiVersion: v1\ngroup: example.io\nname: dashboard\nversion: 0.5.89\ndisplayName: Dashboard\ncategories:\n  - cluster\nagent:\n  chart:\n    name: dashboard-agent\nfutureExtension:\n  enabled: true\nfrontend:\n  type: component\n  runtime: remote\n  entry: index.umd.js\n"
+	if err := os.WriteFile(filepath.Join(directory, "plugin.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(directory, "frontend"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "frontend", "index.umd.js"), []byte("bundle"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := Inspect(directory)
+	if err != nil {
+		t.Fatalf("Inspect() rejected unknown extension fields: %v", err)
+	}
+	if artifact.Manifest.Group != "example.io" || artifact.Manifest.Name != "dashboard" {
+		t.Fatalf("unexpected manifest: %+v", artifact.Manifest)
+	}
+}
+
 func TestInspectRejectsUnsafeArchivePath(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "unsafe.tgz")
 	createArchive(t, archivePath, map[string]string{

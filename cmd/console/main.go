@@ -28,11 +28,12 @@ import (
 
 func main() {
 	var (
-		configPath = flag.String("config", "", "config file (default: $CONSOLE_CONFIG, ./console.yaml, ~/.config/console/console.yaml)")
-		addr       = flag.String("addr", os.Getenv("CONSOLE_ADDR"), "listen address (overrides config)")
-		logLevel   = flag.String("log-level", envOr("CONSOLE_LOG_LEVEL", "info"), "debug|info|warn|error")
-		webDir     = flag.String("web-dir", os.Getenv("CONSOLE_WEB_DIR"), "serve the UI from this directory instead of the embedded build")
-		showVer    = flag.Bool("version", false, "print version and exit")
+		configPath        = flag.String("config", "", "config file (default: $CONSOLE_CONFIG, ./console.yaml, ~/.config/console/console.yaml)")
+		addr              = flag.String("addr", os.Getenv("CONSOLE_ADDR"), "listen address (overrides config)")
+		logLevel          = flag.String("log-level", envOr("CONSOLE_LOG_LEVEL", "info"), "debug|info|warn|error")
+		webDir            = flag.String("web-dir", os.Getenv("CONSOLE_WEB_DIR"), "serve the UI from this directory instead of the embedded build")
+		writePluginStatus = flag.String("write-plugin-status", envOr("CONSOLE_WRITE_PLUGIN_STATUS", "auto"), "auto|true|false: write Plugin.status (auto: leader-elected in-cluster, off for local kubeconfig)")
+		showVer           = flag.Bool("version", false, "print version and exit")
 	)
 	flag.Parse()
 
@@ -40,13 +41,13 @@ func main() {
 		fmt.Println(version.Version)
 		return
 	}
-	if err := run(*configPath, *addr, *logLevel, *webDir); err != nil {
+	if err := run(*configPath, *addr, *logLevel, *webDir, *writePluginStatus); err != nil {
 		fmt.Fprintln(os.Stderr, "console: "+err.Error())
 		os.Exit(1)
 	}
 }
 
-func run(configPath, addr, logLevel, webDir string) error {
+func run(configPath, addr, logLevel, webDir, writePluginStatus string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(logLevel)}))
 
 	path := config.Find(configPath)
@@ -78,7 +79,9 @@ func run(configPath, addr, logLevel, webDir string) error {
 	defer stop()
 
 	srv := server.New(cfg, kube, log, version.Version)
-	srv.SetPluginRegistry(pluginregistry.New(kube.Dynamic(), pluginregistry.HelmReader(kube.Typed()), log))
+	reg := pluginregistry.New(kube.Dynamic(), pluginregistry.HelmReader(kube.Typed()), log)
+	configurePluginStatusWriter(reg, kube, writePluginStatus, log)
+	srv.SetPluginRegistry(reg)
 
 	// Identity kernel: users and roles live as CRDs, tokens are HS256, both
 	// wire-compatible with Rise Global.
@@ -124,4 +127,28 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func configurePluginStatusWriter(reg *pluginregistry.Registry, kube *cluster.Kube, mode string, log *slog.Logger) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "false", "0", "off":
+		reg.SetStatusWriter(false)
+		log.Info("plugin status writer disabled")
+	case "true", "1", "on":
+		if ns := cluster.PodNamespace(); ns != "" && kube.Typed() != nil {
+			reg.EnableStatusLeaderElection(pluginregistry.StatusElection{Client: kube.Typed(), Namespace: ns})
+		} else {
+			reg.SetStatusWriter(true)
+		}
+	default: // "auto"
+		if !kube.InCluster() {
+			reg.SetStatusWriter(false)
+			log.Info("plugin status writer disabled in local kubeconfig mode")
+			return
+		}
+		if ns := cluster.PodNamespace(); ns != "" && kube.Typed() != nil {
+			reg.EnableStatusLeaderElection(pluginregistry.StatusElection{Client: kube.Typed(), Namespace: ns})
+			log.Info("plugin status writer uses leader election", "namespace", ns)
+		}
+	}
 }

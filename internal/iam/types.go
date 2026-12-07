@@ -21,9 +21,10 @@ const (
 
 // GroupVersion resources the dynamic client operates on.
 var (
-	UsersGVR        = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "users"}
-	RolesGVR        = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "iamroles"}
-	RoleBindingsGVR = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "iamrolebindings"}
+	UsersGVR          = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "users"}
+	RolesGVR          = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "iamroles"}
+	RoleBindingsGVR   = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "iamrolebindings"}
+	ReverseProxiesGVR = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "reverseproxies"}
 )
 
 // UserState is the user lifecycle state. An empty state is treated as active.

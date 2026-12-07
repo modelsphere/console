@@ -22,8 +22,10 @@ export interface InstalledPlugin {
   group?: string;
   version?: string;
   entry: string;
+  candidates?: string;
   styles?: string[];
   backend?: { name: string; prefix: string; writePermission?: string };
+  backends?: { name: string; prefix: string; writePermission?: string }[];
 }
 
 type PluginComponent = React.ComponentType<any>;

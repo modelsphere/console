@@ -82,6 +82,15 @@ export async function loadPlugins(builtins: ConsoleModule[]): Promise<{ modules:
     const response = await fetch("/plugins/index.json", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`Plugin discovery failed (HTTP ${response.status})`);
     const installed: InstalledPlugin[] = await response.json();
+    const candidateURLs = installed.map((plugin) => plugin.candidates).filter((url): url is string => Boolean(url));
+    if (candidateURLs.length > 0) {
+      try {
+        const { syncMergedPluginStyles } = await import("@/shell/plugin-css");
+        await syncMergedPluginStyles(candidateURLs);
+      } catch (error) {
+        errors.push(`plugin styles: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     for (const plugin of installed) {
       try { await loadEntry(plugin, modules, runtime); }
       catch (error) { errors.push(`${plugin.id}: ${error instanceof Error ? error.message : String(error)}`); }

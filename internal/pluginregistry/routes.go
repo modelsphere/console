@@ -1,79 +1,98 @@
 package pluginregistry
 
 import (
+	"encoding/base64"
 	"fmt"
-	"io"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 
-	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"github.com/modelsphere/console/internal/config"
 	"github.com/modelsphere/console/internal/iam"
-	"k8s.io/apimachinery/pkg/util/yaml"
-	sigyaml "sigs.k8s.io/yaml"
 )
 
-func readRoutes(manifest string, meta *pluginapi.PluginMeta) ([]Route, error) {
-	decoder := yaml.NewYAMLOrJSONDecoder(strings.NewReader(manifest), 4096)
-	routes := []Route{}
-	for {
-		var resource map[string]any
-		if err := decoder.Decode(&resource); err == io.EOF {
-			return routes, nil
-		} else if err != nil {
-			return nil, fmt.Errorf("parse installed release resources: %w", err)
+// Route aliases the ReverseProxy CRD independently of the Plugin schema.
+type Route = iam.ReverseProxy
+
+// ValidateReverseProxy checks that a live ReverseProxy CR is safe to serve.
+// It supports the full ReverseProxy directive set while protecting Console-owned
+// API prefixes and preventing auth/skipAuthentication contradictions.
+func ValidateReverseProxy(route Route) error {
+	rawPath := route.Spec.Matcher.Path
+	if rawPath == "" || !strings.HasPrefix(rawPath, "/") {
+		return fmt.Errorf("ReverseProxy matcher.path must start with /")
+	}
+	hasWildcard := strings.HasSuffix(rawPath, "*")
+	wildcardPrefix := strings.TrimSuffix(rawPath, "*")
+	prefix := strings.TrimSuffix(wildcardPrefix, "/")
+	if prefix == "" {
+		return fmt.Errorf("ReverseProxy matcher.path %q cannot match root", rawPath)
+	}
+	if path.Clean(prefix) != prefix || strings.ContainsAny(prefix, "%\\?#*") {
+		return fmt.Errorf("ReverseProxy matcher.path %q is not a clean path", rawPath)
+	}
+	if isConsoleReservedPath(prefix, hasWildcard, wildcardPrefix) {
+		return fmt.Errorf("ReverseProxy prefix %q is reserved by console", prefix)
+	}
+
+	directives := route.Spec.Directives
+	if directives.SkipAuthentication && directives.AuthProxy {
+		return fmt.Errorf("ReverseProxy cannot enable both skipAuthentication and authProxy")
+	}
+	if directives.StripPathPrefix != "" && (!strings.HasPrefix(directives.StripPathPrefix, "/") || strings.Contains(directives.StripPathPrefix, "..")) {
+		return fmt.Errorf("ReverseProxy stripPathPrefix %q is invalid", directives.StripPathPrefix)
+	}
+	for _, rule := range directives.Rewrite {
+		if _, err := regexp.Compile(rule.From); err != nil {
+			return fmt.Errorf("ReverseProxy rewrite regex %q: %w", rule.From, err)
 		}
-		if resource["kind"] != "ReverseProxy" || resource["apiVersion"] != iam.Group+"/"+iam.Version {
+	}
+	for _, rule := range directives.Replace {
+		if rule.From == "" {
 			continue
 		}
-		data, err := sigyaml.Marshal(resource)
-		if err != nil {
-			return nil, err
+		if _, err := regexp.Compile(rule.From); err != nil {
+			return fmt.Errorf("ReverseProxy replace regex %q: %w", rule.From, err)
 		}
-		var route Route
-		if err := sigyaml.UnmarshalStrict(data, &route); err != nil {
-			return nil, fmt.Errorf("parse plugin ReverseProxy: %w", err)
-		}
-		if err := validateRoute(route, meta); err != nil {
-			return nil, err
-		}
-		routes = append(routes, route)
 	}
-}
 
-func validateRoute(route Route, meta *pluginapi.PluginMeta) error {
-	prefix := strings.TrimSuffix(route.Spec.Matcher.Path, "/*")
-	if !strings.HasSuffix(route.Spec.Matcher.Path, "/*") || path.Clean(prefix) != prefix || strings.ContainsAny(prefix, "%\\?#*") {
-		return fmt.Errorf("plugin ReverseProxy requires a clean path prefix ending in /*")
-	}
-	if prefix == "/api" || config.ReservedAPIPrefix(prefix) {
-		return fmt.Errorf("plugin ReverseProxy prefix %q is reserved by console", prefix)
-	}
-	directives := route.Spec.Directives
-	if directives.SkipAuthentication {
-		owned := "/oapis/" + meta.Group + "/" + meta.APIVersion + "/" + meta.Name
-		if prefix != owned || route.Spec.Matcher.Method != "GET" || directives.AuthProxy {
-			return fmt.Errorf("public plugin ReverseProxy must be GET %s/* without authProxy", owned)
-		}
-	} else if !directives.AuthProxy || (!strings.HasPrefix(prefix, "/api/") && !validOAPIPrefix(prefix)) {
-		return fmt.Errorf("plugin ReverseProxy must authenticate an /api/ or versioned /oapis/ prefix")
-	}
-	if directives.StripPathPrefix != "" && directives.StripPathPrefix != prefix {
-		return fmt.Errorf("plugin ReverseProxy stripPathPrefix must match its route prefix")
-	}
-	if directives.Method != "" || directives.StripPathSuffix != "" || directives.WrapTransport || len(directives.HeaderUp)+len(directives.HeaderDown)+len(directives.Rewrite)+len(directives.Replace) != 0 {
-		return fmt.Errorf("plugin ReverseProxy contains unsupported directives")
-	}
 	upstream := route.Spec.Upstream
 	parsed, err := url.Parse(upstream.Scheme + "://" + upstream.Host)
-	if err != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") || parsed.Hostname() != upstream.Host || parsed.User != nil || parsed.Path != "" || upstream.Port < 1 || upstream.Port > 65535 || upstream.InsecureSkipVerify || upstream.CABundle != "" {
-		return fmt.Errorf("invalid or unsupported plugin ReverseProxy upstream")
+	if err != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") || parsed.Hostname() != upstream.Host || parsed.User != nil || parsed.Path != "" || upstream.Port < 1 || upstream.Port > 65535 {
+		return fmt.Errorf("invalid ReverseProxy upstream")
+	}
+	if upstream.CABundle != "" {
+		if _, err := base64.StdEncoding.DecodeString(upstream.CABundle); err != nil {
+			return fmt.Errorf("invalid ReverseProxy caBundle: %w", err)
+		}
 	}
 	return nil
 }
 
-func validOAPIPrefix(prefix string) bool {
-	segments := strings.Split(strings.TrimPrefix(prefix, "/oapis/"), "/")
-	return strings.HasPrefix(prefix, "/oapis/") && len(segments) >= 2 && segments[0] != "" && strings.HasPrefix(segments[1], "v")
+func isConsoleReservedPath(prefix string, hasWildcard bool, wildcardPrefix string) bool {
+	if prefix == "/api" || config.ReservedAPIPrefix(prefix) {
+		return true
+	}
+	for _, reserved := range []string{
+		"/api",
+		"/oauth",
+		"/v1",
+		"/plugins",
+		"/healthz",
+		"/readyz",
+		"/.well-known",
+		"/oapis/console.modelsphere.dev",
+		"/oapis/iam.theriseunion.io",
+		"/oapis/router.modelsphere.dev",
+		"/oapis/resources.modelsphere.dev",
+	} {
+		if prefix == reserved || strings.HasPrefix(prefix, reserved+"/") {
+			return true
+		}
+		if hasWildcard && (strings.HasPrefix(reserved, wildcardPrefix) || strings.HasPrefix(reserved+"/", wildcardPrefix)) {
+			return true
+		}
+	}
+	return false
 }

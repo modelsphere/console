@@ -44,14 +44,16 @@ type Server struct {
 	targetsOnce sync.Once
 	targets     map[string]targetResolver
 
-	draining atomic.Bool
-	plugins  PluginRegistry
+	draining        atomic.Bool
+	plugins         PluginRegistry
+	proxyTransports transportPool
 }
 
 // PluginRegistry is the read side of plugin registrations. The running Console
 // uses pluginregistry.Registry; tests supply a static snapshot.
 type PluginRegistry interface {
 	Entries() []*pluginregistry.Entry
+	StandaloneRoutes() []pluginregistry.Route
 	Ready() bool
 	Run(context.Context)
 }
@@ -106,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 	mux.HandleFunc("GET /plugins/index.json", s.handlePluginIndex)
+	mux.HandleFunc("GET /plugins/{group}/{apiVersion}/{name}/{hash}/{asset...}", s.handleContentAddressedPluginAsset)
 	mux.HandleFunc("GET /plugins/{id}", http.NotFound)
 	mux.HandleFunc("GET /plugins/{id}/{asset...}", s.handlePluginAsset)
 	mux.HandleFunc("/plugins", http.NotFound)
@@ -149,7 +152,7 @@ func (s *Server) Handler() http.Handler {
 		// is an ambiguous pair that ServeMux refuses. spa enforces GET/HEAD.
 		mux.HandleFunc("/", s.spa)
 	}
-	return s.recover(s.logRequests(s.authenticate(s.requirePasswordReset(s.pluginBackends(pluginPaths(mux))))))
+	return s.recover(s.logRequests(s.skipAuthReverseProxies(s.authenticate(s.requirePasswordReset(s.pluginBackends(pluginPaths(mux)))))))
 }
 
 func (s *Server) Run(ctx context.Context) error {

@@ -217,4 +217,42 @@ describe("configured SDK plugins", () => {
     const loading=loadPlugins([builtin]);await vi.advanceTimersByTimeAsync(15000);
     expect((await loading).errors[0]).toMatch(/timed out/);
   });
+  it("compiles plugin candidates.json into a single merged stylesheet", async () => {
+    const installed: InstalledPlugin[] = [{
+      id: "example",
+      group: "modelsphere.dev",
+      entry: "/plugins/modelsphere.dev/v1/example/sha256-abc/index.umd.js",
+      candidates: "/plugins/modelsphere.dev/v1/example/sha256-abc/candidates.json",
+    }];
+    const assets: (Asset & { id?: string; textContent?: string | null })[] = [];
+    const win = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("HTMLScriptElement", Asset);
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => assets.find((a) => a.id === id) ?? null,
+      createElement: () => Object.assign(new Asset(), { id: "", textContent: "" }),
+      head: {
+        append(asset: Asset & { id?: string; textContent?: string | null }) {
+          assets.push(asset);
+          if (asset.src) queueMicrotask(() => { register(); asset.onload?.(); });
+        },
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/plugins/index.json") return { ok: true, json: async () => installed };
+      if (url.endsWith("/candidates.json")) return { ok: true, json: async () => ["bg-primary/10", "lg:block"] };
+      return { ok: false, status: 404 };
+    }));
+    const result = await loadPlugins([builtin]);
+    expect(result.errors).toEqual([]);
+    const style = assets.find((a) => a.id === "modelsphere-plugin-css");
+    expect(style).toBeDefined();
+    expect(style?.textContent).toContain(".bg-primary\\/10");
+    expect(style?.textContent).toContain(".lg\\:block");
+  });
 });
