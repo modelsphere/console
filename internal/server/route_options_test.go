@@ -145,6 +145,23 @@ func TestRouteOptionsEmptyGatewayAndResolutionFailure(t *testing.T) {
 	}
 }
 
+func TestRouteOptionsMissingProfileServiceReturnsNotFound(t *testing.T) {
+	objects := gatewayObjects(t)
+	objects[0].(*unstructured.Unstructured).Object["data"] = map[string]any{
+		"profile.yaml": "name: llm\nroute:\n  nginxConfigMap: llm/openresty-conf\n",
+	}
+	cfg := &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", Gateway: &config.Gateway{Profile: "llm/site-profile"}}}}
+	h := testServerWithConfig(t, cfg, objects...).Handler()
+	admin := login(t, h, "admin", "admin-pw")
+
+	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("route-options without nginxService = %d, want %d: %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	if rec := do(h, "GET", "/v1/models", admin, ""); rec.Code != http.StatusBadGateway {
+		t.Fatalf("/v1/models without nginxService = %d, want %d: %s", rec.Code, http.StatusBadGateway, rec.Body.String())
+	}
+}
+
 func TestRouteOptionsReadGrantAndStaticRoute(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/model/_route_opts" {

@@ -36,7 +36,7 @@ func (s *Server) handleRouteOptions(w http.ResponseWriter, r *http.Request, b co
 	defer cancel()
 	target, err := resolve(ctx)
 	if err != nil {
-		if errors.Is(err, gateway.ErrNoRoutes) {
+		if errors.Is(err, gateway.ErrNoRoutes) || errors.Is(err, gateway.ErrNoEntrypoint) {
 			writeError(w, http.StatusNotFound, "no route catalog available")
 			return
 		}

@@ -644,6 +644,7 @@
       "imageSource": "引擎镜像来源",
       "modelRoute": "发布路由",
       "modelRouteHint": "向 openresty发布 ModelRoute",
+      "modelRouteNoService": "站点配置中未设置 Openresty Service（route.nginxService），请在站点配置中补全以启用路由检测与推理访问。",
       "route": "路由路径",
       "exposeRoutedPeer": "暴露路由后端",
       "exposeRoutedPeerHint": "把选中的后端以 X-Routed-Peer 回传，chart 默认开启",

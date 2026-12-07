@@ -58,6 +58,7 @@ export interface DeployFormProps {
   disabled?: boolean;
   adaptiveOnly?: boolean;
   bindingLocked?: boolean;
+  routeEntrypointMissing?: boolean;
   submitted: boolean;
   target: ReactNode;
   cluster?: ClusterInfo;
@@ -103,7 +104,7 @@ export interface DeployFormProps {
   taints?: ClusterTaint[];
 }
 
-export function DeployForm({ form, onChange, upgrade, disabled, adaptiveOnly, bindingLocked, submitted, target, cluster, defaults, gpuOptions, gpuListed, gpuResources, capacity, expanded, onExpand, idPrefix, routeOptions, catalogRoute, helmValues, onHelmValuesOpenChange, slots, slotsError, resources, pd, nodes, gpuSpecs, gpuVendor, recovery, inputs, droppedInputs, remember, onRemember, presets, taints }: DeployFormProps) {
+export function DeployForm({ form, onChange, upgrade, disabled, adaptiveOnly, bindingLocked, routeEntrypointMissing, submitted, target, cluster, defaults, gpuOptions, gpuListed, gpuResources, capacity, expanded, onExpand, idPrefix, routeOptions, catalogRoute, helmValues, onHelmValuesOpenChange, slots, slotsError, resources, pd, nodes, gpuSpecs, gpuVendor, recovery, inputs, droppedInputs, remember, onRemember, presets, taints }: DeployFormProps) {
   const t = useT();
   const checked = useDebounced(form.inputs, CHECK_MS);
   const on = effective(form);
@@ -150,6 +151,7 @@ export function DeployForm({ form, onChange, upgrade, disabled, adaptiveOnly, bi
             layout="inline"
             label={f("modelRoute")}
             hint={f("modelRouteHint")}
+            notice={routeEntrypointMissing && on.modelRoute ? f("modelRouteNoService") : undefined}
             expanded={on.modelRoute}
             expandedContent={
               <div className="pb-3">

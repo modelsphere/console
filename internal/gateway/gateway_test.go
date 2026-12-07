@@ -257,7 +257,7 @@ func TestResolveNoRoutes(t *testing.T) {
 
 func TestResolveProfileWithoutService(t *testing.T) {
 	_, err := resolveOne(t, &config.Gateway{Profile: "llm/no-service-profile"}, fixture())
-	if err == nil || !strings.Contains(err.Error(), "nginxService") {
+	if err == nil || !errors.Is(err, ErrNoEntrypoint) || !strings.Contains(err.Error(), "nginxService") {
 		t.Fatalf("err = %v", err)
 	}
 }
