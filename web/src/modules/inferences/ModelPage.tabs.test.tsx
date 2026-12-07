@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@swiss/lib/api";
 import type { CatalogModel, CatalogResponse, ClusterInfo, ModelResponse, ModelVariant } from "@swiss/lib/api";
 import type { ResourcePresentationProps } from "@/extensions/types";
 import type { Capabilities } from "@/shell/api";
@@ -62,11 +63,12 @@ afterEach(() => {
   }
 });
 
-function render(path: string, capabilities: Capabilities = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function render(path: string, capabilities: Capabilities = {}, error?: Error) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
   client.setQueryData(["cluster"], cluster);
   client.setQueryData(["catalog", catalog], index);
   client.setQueryData(["model", catalog, model.name, "", ""], detail);
+  if (error) client.getQueryCache().find({ queryKey: ["model", catalog, model.name, "", ""] })!.setState({ data: undefined, status: "error", fetchStatus: "idle", error });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <CapabilityContext.Provider value={{ data: capabilities, loading: false, failed: false, retry: () => undefined }}>
@@ -209,4 +211,41 @@ describe("model catalog resource actions", () => {
     showRecipeActions = false;
     expect(render(detailPath, enabled)).toMatch(/<footer\b[^>]*empty:hidden[^>]*><\/footer>/);
   });
+});
+
+
+it("shows the recorded comparison and report for every optimized recipe", () => {
+  const variants = model.variants;
+  const tuning = model.tuning;
+  const site = index.site;
+  index.site = "https://reports.example/";
+  const faster = { ...variant, id: "optimized-fast", default: false };
+  const longer = { ...variant, id: "optimized-long", default: false };
+  model.variants = [variant, faster, longer];
+  model.tuning = [
+    { baseline: { id: variant.id, version: variant.version }, optimized: { id: faster.id, version: faster.version }, uplift: 20, report: "fast.html" },
+    { baseline: { id: variant.id, version: variant.version }, optimized: { id: longer.id, version: longer.version }, uplift: -5, report: "long.html" },
+  ];
+  try {
+    const html = render(detailPath);
+    const fastCard = html.slice(html.indexOf('data-variant-id="optimized-fast"'), html.indexOf('data-variant-id="optimized-long"'));
+    const longCard = html.slice(html.indexOf('data-variant-id="optimized-long"'));
+    expect(fastCard).toContain("+20%");
+    expect(fastCard).toContain("https://reports.example/models/qwen/fast.html");
+    expect(longCard).toContain("-5%");
+    expect(longCard).toContain("https://reports.example/models/qwen/long.html");
+  } finally {
+    model.variants = variants;
+    model.tuning = tuning;
+    index.site = site;
+  }
+});
+
+
+it.each([403, 500])("keeps model navigation visible after an HTTP %s failure", (status) => {
+  const html = render(detailPath, {}, new ApiError("backend failure", status));
+  expect(html).toContain("qwen");
+  expect(html).toContain('role="tab"');
+  expect(html).not.toContain('role="status"');
+  expect(html.includes("重试")).toBe(status !== 403);
 });

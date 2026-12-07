@@ -6,7 +6,7 @@ The sidebar shows only pages your account may open. Ask an administrator to gran
 
 ## The Playground says no model is deployed
 
-[Inference Services](/inferences) has no deployment yet; [deploy](/help/docs/deploy) one.
+[Inference Instances](/inferences) has no deployment yet; [deploy](/help/docs/deploy) one.
 
 ## A model in the Playground is greyed out
 
@@ -16,7 +16,7 @@ The deployment exists but cannot be called yet; the reason is under the greyed-o
 - **route not on the gateway yet**: the route was just created and the gateway has not picked it up; wait a moment.
 - **route has no ready instance yet**: the model is still loading or its instances are failing; see the next question.
 
-## An inference service stays in Loading
+## An inference instance stays in Loading
 
 A cold start of a large model takes 20–40 minutes; that is normal. After an hour it turns Not ready. Look at the **Instances**, **Events** and **Logs** tabs of the service. Common causes:
 

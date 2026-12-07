@@ -27,7 +27,7 @@ export const inferencesModule: ConsoleModule = {
   frame: "flush",
   overview: InferencesOverview,
   pages: [
-    { path: "", element: page(<InferenceList />), permission: "swiss.view", menu: { label: "推理服务", icon: Bot } },
+    { path: "", element: page(<InferenceList />), permission: "swiss.view", menu: { label: "推理实例", icon: Bot } },
     { path: ":release/details", element: page(<InferenceDetail />), permission: "swiss.view" },
     { path: "catalog", element: page(<CatalogPage />), permission: "swiss.view", menu: { label: "模型库", icon: Library }, topbar: { label: "模型广场" } },
     { path: "catalog/:name", element: page(<ModelPage />), permission: "swiss.view" },

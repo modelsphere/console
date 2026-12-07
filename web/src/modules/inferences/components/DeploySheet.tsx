@@ -46,7 +46,7 @@ import { installMethod, llmsvcBlock } from "@swiss/lib/applyWith";
 import { usePausePolling } from "@swiss/lib/polling";
 import { useT } from "@/modules/inferences/i18n";
 import { detailPath, sloEnabled } from "@/modules/inferences/lib";
-import { SECTIONS, chartChoice, clusterTaints, defaultServiceId, pipelineState, serviceIdError, whatMoves, type Section } from "@/modules/inferences/deploy-lib";
+import { SECTIONS, bodySizeInvalid, chartChoice, clusterTaints, defaultServiceId, extraValue, pipelineState, serviceIdError, whatMoves, type Section } from "@/modules/inferences/deploy-lib";
 import { DeployForm } from "@/modules/inferences/components/DeployForm";
 import { OverrideYamlButton, helmValuesQueryOptions, type HelmValuesSource } from "@/modules/inferences/components/OverrideYaml";
 import { ExperimentalBadge } from "@/modules/inferences/components/InstallMethodLabel";
@@ -660,7 +660,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
           <>
             <SheetCancelButton />
             <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || adaptiveOnly} onOpenChange={setYamlOpen} />
-            <Button onClick={submit} disabled={!!readOnly || !cluster.data?.allowDeploy || prefilling || compose.isPending || (!adaptiveOnly && (!inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity)))}>
+            <Button onClick={submit} disabled={!!readOnly || !cluster.data?.allowDeploy || prefilling || compose.isPending || (!adaptiveOnly && (!inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity) || bodySizeInvalid(extraValue(form, "max_body_size"))))}>
               {compose.isPending ? t("deploy.review.composing") : t("deploy.review.compose")}
             </Button>
           </>

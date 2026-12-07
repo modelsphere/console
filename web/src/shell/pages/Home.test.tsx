@@ -259,7 +259,7 @@ describe("model operations dashboard", () => {
     const c = client();
     seed(c, []);
     const html = render(c);
-    expect(html).toContain("还没有推理服务");
+    expect(html).toContain("还没有推理实例");
     expect(html).toContain("部署模型");
     expect(html).toContain('href="/inferences/catalog"');
     expect(html).toContain("tab=runs");
@@ -275,7 +275,7 @@ describe("model operations dashboard", () => {
     const c = client();
     seed(c);
     const html = render(c);
-    const panels = ["模型部署动态", "算力概况", "推理服务", "集群信息", "算力资源", "最近操作"];
+    const panels = ["模型部署动态", "算力概况", "推理实例", "集群信息", "算力资源", "最近操作"];
     for (const label of panels) {
       expect(html.match(new RegExp(`<section[^>]*aria-label="${label}"`, "g"))).toHaveLength(1);
     }

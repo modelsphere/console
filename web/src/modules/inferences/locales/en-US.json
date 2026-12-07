@@ -1,7 +1,13 @@
 {
+  "loadState": {
+    "model": "Unable to load this model. Check the selected catalog.",
+    "instance": "Unable to load this inference instance.",
+    "namespace": "A namespace is required to open this instance.",
+    "setup": "Unable to load the site configuration template."
+  },
   "dashboard": {
     "title": "Inference Overview",
-    "services": "Inference services",
+    "services": "Inference instances",
     "nodes": "Cluster nodes",
     "gpus": "Total GPUs",
     "gpusUsed": "Allocated GPUs",
@@ -62,7 +68,7 @@
     "模型服务": "Model Serving"
   },
   "menu": {
-    "index": "Inference Services",
+    "index": "Inference Instances",
     "catalog": "Model Library",
     "catalogTopbar": "Model Hub",
     "nodes": "Nodes",
@@ -70,10 +76,12 @@
     "siteProfile": "Site Profile"
   },
   "list": {
-    "title": "Inference Services",
+    "search": "Search name, model or route",
+    "otherStates": "Other status",
+    "title": "Inference Instances",
     "description": "The models swiss deployed, each serving an OpenAI-compatible endpoint. Deploy from the model library; upgrade, roll back and uninstall on each service.",
     "deploy": "Deploy a model",
-    "empty": "No inference services yet",
+    "empty": "No inference instances yet",
     "columns": {
       "name": "Name",
       "model": "Model",
@@ -126,12 +134,12 @@
     "stalled": "Not ready"
   },
   "uninstall": {
-    "title": "Uninstall inference service",
+    "title": "Uninstall inference instance",
     "description": "Runs helm uninstall: the model stops serving, its pods are deleted, and the plan beside the release is removed (the audit log keeps the record). Installing it again reloads the weights, which takes 20–40 minutes.",
     "planError": "The release is gone, but its plan ConfigMap was not removed: {error}"
   },
   "detail": {
-    "back": "Inference Services",
+    "back": "Inference Instances",
     "untracked": "Untracked: there is no plan beside this release",
     "editedInPlace": "Edited outside swiss",
     "fields": {
@@ -415,7 +423,7 @@
     "setToken": "Set it on the site profile page"
   },
   "deploy": {
-    "title": "Deploy an inference service",
+    "title": "Deploy an inference instance",
     "titleUpgrade": "Upgrade {release}",
     "description": "Pick a model and variant, compose the plan, review what changes, then confirm.",
     "descriptionUpgrade": "Change the target or settings, compose a new plan, review what changes, then confirm.",
@@ -489,6 +497,7 @@
         "health_probe_path": { "label": "Probe path" },
         "session_affinity_enabled": { "label": "Session affinity" },
         "expose_routed_peer": { "label": "Expose routed peer" },
+        "max_body_size": { "label": "Max request body size", "detail": "Nginx client_max_body_size for this route (1 to 7 digits with optional k/m/g suffix, e.g. 10m or 64m)." },
         "bodylog_default_pct": { "label": "Body log sample percent" },
         "adaptive_cc_inc": { "label": "Climb multiplier" },
         "adaptive_cc_dec": { "label": "Shrink multiplier" },
@@ -684,6 +693,7 @@
       "adaptiveCcMinFrac": "Adaptive floor fraction",
       "adaptiveCcMinFracHint": "Of the static maximum, 0 < value ≤ 1; empty uses the engine default. Unused when the absolute floor is set",
       "fracRange": "Must be over 0 and at most 1, or openresty ignores it",
+      "bodySizeFormat": "Use 1 to 7 digits (no leading zero) with an optional k/m/g suffix, e.g. 10m or 64m",
       "serviceMonitor": "ServiceMonitor",
       "serviceMonitorHint": "Prometheus metrics scraped alongside the release",
       "edits": "Override YAML",
@@ -788,7 +798,7 @@
   },
   "runsPage": {
     "title": "Activity",
-    "description": "Every deploy, upgrade, rollback and uninstall swissd ran on an inference service. Expand a row for its full output.",
+    "description": "Every deploy, upgrade, rollback and uninstall swissd ran on an inference instance. Expand a row for its full output.",
     "action": "Action",
     "service": "Service",
     "took": "Took",

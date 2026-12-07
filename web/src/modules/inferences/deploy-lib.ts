@@ -12,6 +12,13 @@ export function fracOutOfRange(raw: string): boolean {
   return !Number.isFinite(n) || n <= 0 || n > 1;
 }
 
+// ModelRoute CRD CEL validates max_body_size against this regex.
+export function bodySizeInvalid(raw: string): boolean {
+  const s = raw.trim();
+  if (s === "") return false;
+  return !/^[1-9][0-9]{0,6}[kKmMgG]?$/.test(s);
+}
+
 export function extraValue(f: Pick<Form, "nginxExtras">, key: string): string {
   return f.nginxExtras.find((r) => r.key === key)?.value.trim() ?? "";
 }
