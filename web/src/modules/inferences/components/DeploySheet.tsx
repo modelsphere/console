@@ -193,7 +193,11 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const [expanded, setExpanded] = useState(OPEN);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [composedFlags, setComposedFlags] = useState<ApplyFlags | undefined>(undefined);
-  const [diff, setDiff] = useState<DiffResult | null>(null);
+  const dryRun = useMutation({
+    mutationFn: ({ plan: pl, flags: nextFlags }: { plan: Plan; flags?: ApplyFlags }) =>
+      deployApi.diff({ planHash: pl.hash, applyFlags: nextFlags }),
+  });
+  const diff = dryRun.data ?? null;
   const [applied, setApplied] = useState<ApplyResult | null>(null);
   const [note, setNote] = useState("");
   const [force, setForce] = useState(false);
@@ -214,7 +218,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     if (seed) {
       setPlan(null);
       setComposedFlags(undefined);
-      setDiff(null);
+      dryRun.reset();
       setStep("form");
     }
   }, [seedReady, siteDefaults, variantValues, seed]);
@@ -342,13 +346,11 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     onSuccess: ({ plan: pl, flags: nextFlags }) => {
       setPlan(pl);
       setComposedFlags(nextFlags);
-      setDiff(null);
       setStep("review");
       dryRun.mutate({ plan: pl, flags: nextFlags });
     },
   });
   const flags = composedFlags ?? applyFlags(form);
-  const dryRun = useMutation({ mutationFn: ({ plan: pl, flags: nextFlags }: { plan: Plan; flags?: ApplyFlags }) => deployApi.diff({ planHash: pl.hash, applyFlags: nextFlags }), onSuccess: setDiff });
   const state = pipelineState({ diff, exists: live.data?.exists, applied: !!applied });
   const apply = useMutation({
     mutationFn: () => (state.action === "install" ?
@@ -538,7 +540,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               variant="outline"
               size="sm"
               className="shrink-0"
-              disabled={prefilling}
+              disabled={prefilling || compose.isPending}
               onClick={() => void preview.reload()}
               title={t("deploy.refreshPreviewHint")}
             >
@@ -552,7 +554,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
       {step === "form" && !loading && !error && (
         <div className={cn("flex gap-1 border-b px-5 py-2", nav.scrolled && "shadow-sm")}>
           {SECTIONS.map((s) => (
-            <Button key={s} variant="ghost" size="sm" disabled={prefilling} className={cn("text-muted-foreground", nav.active === s && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")} onClick={() => nav.go(s)}>
+            <Button key={s} variant="ghost" size="sm" disabled={prefilling || compose.isPending} className={cn("text-muted-foreground", nav.active === s && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")} onClick={() => nav.go(s)}>
               {t(`deploy.sections.${upgrade && s === "basic" ? "target" : s}`)}
             </Button>
           ))}
@@ -659,14 +661,14 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
         {step === "form" ? (
           <>
             <SheetCancelButton />
-            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || adaptiveOnly} onOpenChange={setYamlOpen} />
+            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || compose.isPending || adaptiveOnly} onOpenChange={setYamlOpen} />
             <Button onClick={submit} disabled={!!readOnly || !cluster.data?.allowDeploy || prefilling || compose.isPending || (!adaptiveOnly && (!inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity) || bodySizeInvalid(extraValue(form, "max_body_size"))))}>
               {compose.isPending ? t("deploy.review.composing") : t("deploy.review.compose")}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="outline" onClick={() => (setStep("form"), setDiff(null), setPlan(null), setComposedFlags(undefined), apply.reset(), dryRun.reset())} disabled={apply.isPending}>
+            <Button variant="outline" onClick={() => (setStep("form"), setPlan(null), setComposedFlags(undefined), apply.reset(), dryRun.reset())} disabled={apply.isPending}>
               {t("deploy.review.back")}
             </Button>
             <Button onClick={() => apply.mutate()} disabled={!state.canApply || apply.isPending || !!readOnly || !cluster.data?.allowDeploy}>

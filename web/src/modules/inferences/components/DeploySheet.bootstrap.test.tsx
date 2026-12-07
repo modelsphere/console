@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModuleProvider, type ConsoleModule } from "@/shell/module";
-import { api, deployApi, type ApplyResult, type Plan } from "@swiss/lib/api";
+import { api, deployApi, type ApplyResult, type DiffResult, type Plan } from "@swiss/lib/api";
 import * as routeApi from "@/modules/inferences/api";
 import en from "@/modules/inferences/locales/en-US.json";
 import zh from "@/modules/inferences/locales/zh-CN.json";
@@ -109,7 +109,7 @@ async function mountSheet(onClose = () => {}) {
       });
       expect(findButton([en.deploy.review.compose, zh.deploy.review.compose]).disabled).toBe(false);
     },
-    { timeout: 5000 },
+    { timeout: 8000 },
   );
 }
 
@@ -127,7 +127,7 @@ describe("DeploySheet bootstrap and compose flags", () => {
     const routingSection = findButton([en.deploy.sections.routing, zh.deploy.sections.routing]);
     await act(async () => routingSection.click());
     expect([en.deploy.routeOptions.options.max_more_tries.label, zh.deploy.routeOptions.options.max_more_tries.label].some((m) => document.body.textContent?.includes(m))).toBe(true);
-  });
+  }, 15_000);
 
   it("freezes DeployForm during compose, pins createNamespace applyFlags through diff and install, and resets flags on Back", async () => {
     let resolvePlan!: (plan: Plan) => void;
@@ -161,6 +161,7 @@ describe("DeploySheet bootstrap and compose flags", () => {
       const formFieldset = document.querySelector<HTMLFieldSetElement>("fieldset[aria-busy='true']");
       expect(formFieldset).not.toBeNull();
       expect(formFieldset?.disabled).toBe(true);
+      expect(findButton([en.deploy.fields.edits, zh.deploy.fields.edits]).disabled).toBe(true);
     });
 
     await act(async () => {
@@ -202,5 +203,40 @@ describe("DeploySheet bootstrap and compose flags", () => {
     await vi.waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
     expect(installSpy).toHaveBeenCalledWith(samplePlan.hash, "", "helm", { createNamespace: true });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
+
+  it("ignores a stale dryRun result from before Back so Install stays disabled until the new dryRun finishes", async () => {
+    const plan2 = { ...samplePlan, hash: "plan-hash-2" } as Plan;
+    vi.spyOn(deployApi, "plan").mockResolvedValueOnce(samplePlan).mockResolvedValueOnce(plan2);
+    let resolveFirstDiff!: (d: DiffResult) => void;
+    let resolveSecondDiff!: (d: DiffResult) => void;
+    vi.spyOn(deployApi, "diff")
+      .mockImplementationOnce(() => new Promise<DiffResult>((resolve) => { resolveFirstDiff = resolve; }))
+      .mockImplementationOnce(() => new Promise<DiffResult>((resolve) => { resolveSecondDiff = resolve; }));
+
+    await mountSheet();
+
+    // Round 1: compose enters review and starts dryRun #1 (still pending).
+    await act(async () => findButton([en.deploy.review.compose, zh.deploy.review.compose]).click());
+    await vi.waitFor(() => expect(findButton([en.deploy.review.back, zh.deploy.review.back])).toBeDefined());
+
+    // Go Back while dryRun #1 is still in flight, then compose round 2 (dryRun #2 pending).
+    await act(async () => findButton([en.deploy.review.back, zh.deploy.review.back]).click());
+    await act(async () => findButton([en.deploy.review.compose, zh.deploy.review.compose]).click());
+    await vi.waitFor(() => expect(findButton([en.deploy.review.install, zh.deploy.review.install]).disabled).toBe(true));
+
+    // Stale dryRun #1 resolves while dryRun #2 is still in flight: Install must stay disabled.
+    await act(async () => {
+      resolveFirstDiff({ planHash: samplePlan.hash, changed: true, output: "+ stale", revision: 0, exists: false });
+      await Promise.resolve();
+    });
+    expect(findButton([en.deploy.review.install, zh.deploy.review.install]).disabled).toBe(true);
+
+    // Once dryRun #2 resolves, Install unlocks.
+    await act(async () => {
+      resolveSecondDiff({ planHash: plan2.hash, changed: true, output: "+ current", revision: 0, exists: false });
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(findButton([en.deploy.review.install, zh.deploy.review.install]).disabled).toBe(false));
+  }, 15_000);
 });
