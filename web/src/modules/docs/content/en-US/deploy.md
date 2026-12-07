@@ -58,7 +58,9 @@ Click **Deploy** to confirm.
 
 ## 4. Wait until ready
 
-Watch the [Inference Services](/inferences) list:
+Search by instance name, model or route, and filter by namespace and status. Filters are stored in the URL and apply across all backend pages. Open a row to inspect the instance; the detail page’s back action restores the list’s filters, page and visible columns. Page and column settings are kept in memory for that navigation entry and reset on a browser reload.
+
+Watch the [Inference Instances](/inferences) list:
 
 | State | Meaning |
 |---|---|

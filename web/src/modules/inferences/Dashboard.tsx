@@ -34,7 +34,7 @@ import { ResourceOverview } from "@/modules/inferences/ResourceOverview";
 import { ClusterOverview } from "@/modules/inferences/ClusterOverview";
 import { DeploymentTrend } from "@/modules/inferences/DeploymentTrend";
 import { useSupportedTotals } from "@/modules/inferences/useSupportedTotals";
-import { allDeployments } from "@/modules/inferences/dashboard-api";
+import { allDeploymentsQuery } from "@/modules/inferences/dashboard-api";
 import { healthRank, serviceHealth } from "@/modules/inferences/dashboard-lib";
 
 export const DASHBOARD_PAGE_SIZE = 6;
@@ -53,8 +53,7 @@ function Dashboard({ session }: ModuleOverviewProps) {
   const t = useT();
   const p = useModulePath();
   const list = useQuery({
-    queryKey: ["deployments", "dashboard", "all"],
-    queryFn: allDeployments,
+    ...allDeploymentsQuery,
     refetchInterval: 15_000,
     placeholderData: (prev) => prev,
   });

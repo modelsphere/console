@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { PageBanner, LoadingBlock } from "@modelsphere/ui";
+import { EmptyState, PageBanner, LoadingBlock } from "@modelsphere/ui";
 import { Settings2 } from "lucide-react";
 import { useModulePath } from "@/shell";
-import { api, type ProfileResponse } from "@swiss/lib/api";
+import { api, ApiError, type ProfileResponse } from "@swiss/lib/api";
 import { useT } from "@/modules/inferences/i18n";
 import { ProfileEditorBody, SaveButton, useProfileEditor } from "@/modules/inferences/components/ProfileEditor";
 
@@ -19,7 +19,12 @@ export function SetupPage() {
       {template.data?.profile ? (
         <Setup start={template.data} />
       ) : (
-        <LoadingBlock className="flex-1" />
+        <Scroll>
+          {template.isPending ? <LoadingBlock />
+            : template.error instanceof ApiError && template.error.status === 403
+              ? <EmptyState situation="forbidden" />
+              : <EmptyState situation="error" description={t("loadState.setup")} onRetry={() => void template.refetch()} />}
+        </Scroll>
       )}
     </div>
   );
