@@ -27,7 +27,7 @@ import {
 } from "@modelsphere/ui";
 import { ArrowRight, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import { useModulePath } from "@/shell";
-import { api, deployApi, type ApplyResult, type ApplyWith, type CatalogModel, type DiffResult, type Plan } from "@swiss/lib/api";
+import { api, deployApi, type ApplyFlags, type ApplyResult, type ApplyWith, type CatalogModel, type DiffResult, type Plan } from "@swiss/lib/api";
 import { applyFlags, imageOf, reseed, siteSwitchDefaults, switchDefaults, type Form, type SwitchDefaults } from "@swiss/components/DeploySettings";
 import { EMPTY, formFromPlan, planRequest } from "../deployment-settings";
 import { useImageSlots } from "@swiss/lib/useImageSlots";
@@ -192,7 +192,12 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const [submitted, setSubmitted] = useState(false);
   const [expanded, setExpanded] = useState(OPEN);
   const [plan, setPlan] = useState<Plan | null>(null);
-  const [diff, setDiff] = useState<DiffResult | null>(null);
+  const [composedFlags, setComposedFlags] = useState<ApplyFlags | undefined>(undefined);
+  const dryRun = useMutation({
+    mutationFn: ({ plan: pl, flags: nextFlags }: { plan: Plan; flags?: ApplyFlags }) =>
+      deployApi.diff({ planHash: pl.hash, applyFlags: nextFlags }),
+  });
+  const diff = dryRun.data ?? null;
   const [applied, setApplied] = useState<ApplyResult | null>(null);
   const [note, setNote] = useState("");
   const [force, setForce] = useState(false);
@@ -212,7 +217,8 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     setSeed(next);
     if (seed) {
       setPlan(null);
-      setDiff(null);
+      setComposedFlags(undefined);
+      dryRun.reset();
       setStep("form");
     }
   }, [seedReady, siteDefaults, variantValues, seed]);
@@ -311,10 +317,12 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   };
   const compose = useMutation({
     mutationFn: async () => {
+      const nextFlags = applyFlags(form);
       try {
         if (adaptiveOnly) {
           if (!current.data) throw new AdaptivePlanChangedError();
-          return await composeReferencedPlan(current.data, form, routeOptions.data, deployApi.plan);
+          const proposed = await composeReferencedPlan(current.data, form, routeOptions.data, deployApi.plan);
+          return { plan: proposed, flags: nextFlags };
         }
         const inputError = recoveryInputError(recovery);
         if (inputError) throw new Error(t(`deploy.recovery.errors.${inputError}`));
@@ -330,22 +338,19 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
           if (!current.data) throw new ProductionBindingChangedError();
           assertProductionBinding(current.data, proposed);
         }
-        return proposed;
+        return { plan: proposed, flags: nextFlags };
       } catch (error) {
         throw compositionError(error);
       }
     },
-    onSuccess: (pl) => {
+    onSuccess: ({ plan: pl, flags: nextFlags }) => {
       setPlan(pl);
-      setDiff(null);
+      setComposedFlags(nextFlags);
       setStep("review");
-      dryRun.mutate(pl);
+      dryRun.mutate({ plan: pl, flags: nextFlags });
     },
   });
-  // The form is fixed while a plan is on screen, so its flags are the ones
-  // the plan was composed beside.
-  const flags = applyFlags(form);
-  const dryRun = useMutation({ mutationFn: (pl: Plan) => deployApi.diff({ planHash: pl.hash, applyFlags: flags }), onSuccess: setDiff });
+  const flags = composedFlags ?? applyFlags(form);
   const state = pipelineState({ diff, exists: live.data?.exists, applied: !!applied });
   const apply = useMutation({
     mutationFn: () => (state.action === "install" ?
@@ -372,6 +377,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const submit = () => {
     setSubmitted(true);
     apply.reset();
+    dryRun.reset();
     if (!upgrade && serviceIdError(form.serviceId || defaultServiceId(target.model))) {
       setExpanded((e) => ({ ...e, basic: true }));
       nav.go("basic");
@@ -379,6 +385,8 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     }
     compose.mutate();
   };
+
+  const routeEntrypointMissing = !!profile.data?.profile && !profile.data.profile.route?.nginxService?.trim();
 
   const readOnly = (cluster.data ? !cluster.data.allowDeploy : false) || assignmentBlocked || (upgrade && (live.isPending || !!live.error));
   const keepOption = (label: string) => ({ value: KEEP, label });
@@ -532,7 +540,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               variant="outline"
               size="sm"
               className="shrink-0"
-              disabled={prefilling}
+              disabled={prefilling || compose.isPending}
               onClick={() => void preview.reload()}
               title={t("deploy.refreshPreviewHint")}
             >
@@ -546,7 +554,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
       {step === "form" && !loading && !error && (
         <div className={cn("flex gap-1 border-b px-5 py-2", nav.scrolled && "shadow-sm")}>
           {SECTIONS.map((s) => (
-            <Button key={s} variant="ghost" size="sm" disabled={prefilling} className={cn("text-muted-foreground", nav.active === s && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")} onClick={() => nav.go(s)}>
+            <Button key={s} variant="ghost" size="sm" disabled={prefilling || compose.isPending} className={cn("text-muted-foreground", nav.active === s && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")} onClick={() => nav.go(s)}>
               {t(`deploy.sections.${upgrade && s === "basic" ? "target" : s}`)}
             </Button>
           ))}
@@ -587,9 +595,10 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               form={form}
               onChange={change}
               upgrade={upgrade}
-              disabled={prefilling}
+              disabled={prefilling || compose.isPending}
               adaptiveOnly={adaptiveOnly}
               bindingLocked={productionReferenced}
+              routeEntrypointMissing={routeEntrypointMissing}
               submitted={submitted}
               recovery={<RecoveryFields disabled={adaptiveOnly} settings={recovery} onChange={(patch) => setRecoveryPatch((previous) => ({ ...previous, ...patch }))} />}
               target={targetFields}
@@ -652,14 +661,14 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
         {step === "form" ? (
           <>
             <SheetCancelButton />
-            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || adaptiveOnly} onOpenChange={setYamlOpen} />
+            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || compose.isPending || adaptiveOnly} onOpenChange={setYamlOpen} />
             <Button onClick={submit} disabled={!!readOnly || !cluster.data?.allowDeploy || prefilling || compose.isPending || (!adaptiveOnly && (!inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity) || bodySizeInvalid(extraValue(form, "max_body_size"))))}>
               {compose.isPending ? t("deploy.review.composing") : t("deploy.review.compose")}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="outline" onClick={() => (setStep("form"), setDiff(null), setPlan(null), apply.reset(), dryRun.reset())} disabled={apply.isPending}>
+            <Button variant="outline" onClick={() => (setStep("form"), setPlan(null), setComposedFlags(undefined), apply.reset(), dryRun.reset())} disabled={apply.isPending}>
               {t("deploy.review.back")}
             </Button>
             <Button onClick={() => apply.mutate()} disabled={!state.canApply || apply.isPending || !!readOnly || !cluster.data?.allowDeploy}>
