@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -17,7 +17,7 @@ import {
   PanelTabs,
   PropertyList,
   SectionCard,
-  LoadingBlock,
+  DetailLoadState,
   LoadingOverlay,
   Tabs,
   TabsContent,
@@ -27,7 +27,7 @@ import { MoreHorizontal, TriangleAlert } from "lucide-react";
 import type { CatalogModelResource, CatalogVariantResource } from "../../../packages/plugin-sdk/src/types";
 import { useResourcePresentations } from "@/extensions/surface";
 import { useModulePath } from "@/shell";
-import { api, type GPUSpec, type ModelVariant, type Node } from "@swiss/lib/api";
+import { api, ApiError, type GPUSpec, type ModelVariant, type Node } from "@swiss/lib/api";
 import { comparison, httpLink, reportLink, sharedVersion, variantKind, type Kind } from "@swiss/lib/catalog";
 import { gpuModels, vendorLabel } from "@swiss/lib/gpu";
 import { useCatalogChoice } from "@swiss/components/CatalogChoice";
@@ -45,6 +45,7 @@ export function ModelPage() {
   const t = useT();
   const p = useModulePath();
   const navigate = useNavigate();
+  const location = useLocation();
   const { name = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const choice = useCatalogChoice();
@@ -77,10 +78,21 @@ export function ModelPage() {
     }] : [])
     .sort((a, b) => a.order - b.order || a.value.localeCompare(b.value));
   const requestedTab = params.get("tab");
+  const requestedVariant = params.get("variant");
+  const variantRef = useRef<HTMLDivElement>(null);
   const tab = requestedTab === "info" ? "info" : extensionTabs.find(({ value }) => value === requestedTab)?.value ?? "variants";
   const index = useQuery({ queryKey: ["catalog", choice.selected], queryFn: () => api.catalog(choice.selected), enabled: !!choice.selected });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, retry: false });
   const gpus = useQuery({ queryKey: ["profile"], queryFn: api.profile, retry: false }).data?.profile?.nodes?.gpus;
+  useEffect(() => {
+    const card = variantRef.current;
+    if (tab !== "variants" || !card || choice.isPending) return;
+    const frame = requestAnimationFrame(() => {
+      card.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      card.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, requestedVariant, choice.isPending, choice.selected, name, model.data, nodes.data, gpus]);
   const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
   const [deploying, setDeploying] = useState<DeployTarget | null>(null);
   const onDeploy = cluster.data?.allowDeploy ? (x: { model: string; catalog: string; variant?: string }) => setDeploying({ kind: "deploy", ...x }) : undefined;
@@ -101,9 +113,9 @@ export function ModelPage() {
       if (v) next.set(k, v);
       else next.delete(k);
       return next;
-    }, { replace: true });
+    }, { replace: true, state: location.state });
 
-  const back = () => navigate(p(catalogPath(choice.selected)));
+  const back = () => location.state?.fromList ? navigate(-1) : navigate(p(catalogPath(choice.selected)));
   const page = (body: React.ReactNode) => (
     <div className="relative h-full overflow-auto bg-surface-page">
       <LoadingOverlay loading={model.isRefetching} className="top-0" />
@@ -111,19 +123,29 @@ export function ModelPage() {
     </div>
   );
 
-  if (model.isPending || choice.isPending) return <LoadingBlock />;
-  if (model.error || !model.data || !modelResource) {
-    return page(
-      <Alert variant="destructive">
-        <TriangleAlert />
-        <AlertDescription>{String(model.error?.message ?? choice.error?.message ?? "")}</AlertDescription>
-      </Alert>,
-    );
+  if (!modelResource || !model.data || !choice.selected) {
+    const error = choice.error || model.error;
+    const pending = !error && (choice.isPending || (!!choice.selected && model.isPending));
+    const forbidden = error instanceof ApiError && error.status === 403;
+    return <DetailLoadState title={name} backLabel={t("model.back")} onBack={back}
+      tabs={[{ value: "variants", label: t("model.tabs.variants") }, { value: "info", label: t("model.tabs.info") }]}
+      tab={tab} onTabChange={(value) => setParam("tab", value)}
+      situation={pending ? undefined : forbidden ? "forbidden" : choice.selected || error ? "error" : "unavailable"}
+      message={forbidden ? undefined : t("loadState.model")}
+      onRetry={error && !forbidden ? () => void (choice.error ? cluster.refetch() : model.refetch()) : undefined} />;
   }
 
   const { model: m, variant: resolved, schema } = model.data;
   const deprecated = m.deprecated;
-  const cmp = comparison(m.variants, m.tuning);
+  const comparisons = new Map<string, ReturnType<typeof comparison>>();
+  if (m.tuning?.length) {
+    for (const id of new Set(m.tuning.map((pair) => pair.optimized.id))) {
+      comparisons.set(id, comparison(m.variants, m.tuning.filter((pair) => pair.optimized.id === id)));
+    }
+  } else {
+    const legacy = comparison(m.variants);
+    if (legacy) comparisons.set(legacy.optimized, legacy);
+  }
   const site = index.data?.site;
   const variants = [...m.variants].sort((a, b) => Number(!!b.default) - Number(!!a.default));
   // On v1 every variant is at its entry's version; on v2 each is at its own.
@@ -210,21 +232,23 @@ export function ModelPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {variants.map((v) => (
-              <VariantCard
-                key={v.id}
-                v={v}
-                highlighted={v.id === params.get("variant")}
-                modelResource={modelResource}
-                kind={variantKind(v, m.tuning)}
-                version={shared ? undefined : v.version}
-                uplift={cmp && cmp.optimized === v.id ? cmp : null}
-                report={cmp && cmp.optimized === v.id ? reportLink(site, name, cmp.report) : undefined}
-                nodes={nodes.data?.nodes}
-                gpus={gpus}
-                onDeploy={onDeploy ? () => onDeploy({ model: name, catalog: choice.selected, variant: v.id }) : undefined}
-                onEdit={writable ? () => setEditing({ kind: "edit", catalog: choice.selected, model: name, id: v.id }) : undefined}
-                onDelete={writable ? () => setDeleting({ catalog: choice.selected, model: name, id: v.id }) : undefined}
-              />
+              <div key={v.id} ref={v.id === requestedVariant ? variantRef : undefined} data-variant-id={v.id}
+                tabIndex={-1} className="h-full scroll-m-4 outline-none">
+                <VariantCard
+                  v={v}
+                  highlighted={v.id === requestedVariant}
+                  modelResource={modelResource}
+                  kind={variantKind(v, m.tuning)}
+                  version={shared ? undefined : v.version}
+                  uplift={comparisons.get(v.id) ?? null}
+                  report={reportLink(site, name, comparisons.get(v.id)?.report)}
+                  nodes={nodes.data?.nodes}
+                  gpus={gpus}
+                  onDeploy={onDeploy ? () => onDeploy({ model: name, catalog: choice.selected, variant: v.id }) : undefined}
+                  onEdit={writable ? () => setEditing({ kind: "edit", catalog: choice.selected, model: name, id: v.id }) : undefined}
+                  onDelete={writable ? () => setDeleting({ catalog: choice.selected, model: name, id: v.id }) : undefined}
+                />
+              </div>
             ))}
           </div>
         )}
@@ -299,7 +323,7 @@ function VariantCard({
   const hasExtensionActions = extensionActions.length > 0;
   return (
     <SectionCard
-      className={cn(hasExtensionActions && "flex flex-col", highlighted && "ring-2 ring-primary ring-offset-2 ring-offset-surface-page")}
+      className={cn("h-full", hasExtensionActions && "flex flex-col", highlighted && "ring-2 ring-primary ring-offset-2 ring-offset-surface-page")}
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           <span className="font-mono">{v.id}</span>

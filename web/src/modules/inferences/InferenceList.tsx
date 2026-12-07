@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
   Button,
+  FilterSelect,
+  Input,
   PageBanner,
   ResourceNameCell,
   ResourceTable,
+  useListState,
   ValueText,
   Tooltip,
   TooltipContent,
@@ -19,6 +22,7 @@ import { api, type Deployment } from "@swiss/lib/api";
 import { isUninstalling } from "@swiss/lib/phase";
 import { pollOptions, usePollingPaused } from "@swiss/lib/polling";
 import { useT } from "@/modules/inferences/i18n";
+import { allDeploymentsQuery } from "./dashboard-api";
 import { detailPath, modelLine, rowState } from "@/modules/inferences/lib";
 import { useResourceActions } from "@/extensions/queries";
 import { ResourceExtensionSurface } from "@/extensions/surface";
@@ -29,6 +33,7 @@ import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/
 import { UninstallDialog, type UninstallTarget } from "@/modules/inferences/components/UninstallDialog";
 
 // swissd caps a page at 100.
+const LIST_STATES = ["applied", "applying", "uninstalling", "failed", "unknown", "other"];
 const PAGE_SIZES = [10, 25, 50, 100];
 
 type Row = Deployment & { key: string };
@@ -38,25 +43,77 @@ export function InferenceList() {
   const p = useModulePath();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const location = useLocation();
+  const [view, setView] = useListState("inferences.instances", location.state?.listEntry ?? location.key, {
+    page: 1, pageSize: 25, columns: {} as Record<string, boolean>,
+  });
+  const { page, pageSize } = view;
+  const setPage = (page: number) => setView((current) => ({ ...current, page }));
   const [uninstalling, setUninstalling] = useState<UninstallTarget | null>(null);
   const [upgrading, setUpgrading] = useState<DeployTarget | null>(null);
   const paused = usePollingPaused();
 
-  // swiss's key prefix, so an uninstall from either side refreshes both.
-  const list = useQuery({
+  const [params, setParams] = useSearchParams();
+  const search = params.get("q") ?? "";
+  const needle = search.trim().toLowerCase();
+  const namespace = params.get("namespace") ?? "";
+  const states = params.getAll("state").filter((state) => LIST_STATES.includes(state));
+  const filtered = Boolean(needle || namespace || states.length);
+  const [loadNamespaces, setLoadNamespaces] = useState(false);
+
+  function setFilters(patch: { q?: string; namespace?: string; state?: string[] }) {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(patch)) {
+      next.delete(key);
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (item) next.append(key, item);
+      }
+    }
+    setPage(1);
+    setParams(next, { replace: true, state: { ...location.state, listEntry: location.state?.listEntry ?? location.key } });
+  }
+
+  const paged = useQuery({
     queryKey: ["deployments", "inferences", page, pageSize],
     queryFn: () => api.deployments(page, pageSize),
+    enabled: !filtered,
     ...pollOptions(!upgrading && !paused, 15_000),
     placeholderData: (prev) => prev,
   });
+  const completePage = paged.data && !paged.isPlaceholderData && paged.data.deployments.length === paged.data.summary.total ? paged.data : undefined;
+  const inventory = useQuery({
+    ...allDeploymentsQuery,
+    enabled: filtered || (loadNamespaces && !completePage),
+    placeholderData: completePage,
+    ...pollOptions(!upgrading && !paused, filtered ? 15_000 : false),
+  });
+  const list = filtered ? inventory : paged;
   const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
   const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
 
-  const rows: Row[] = (list.data?.deployments ?? []).map((d) => ({ ...d, key: `${d.namespace}/${d.release}` }));
+  const rows: Row[] = (list.data?.deployments ?? [])
+    .filter((d) => (!namespace || d.namespace === namespace)
+      && (!states.length || states.includes(rowState(d).key))
+      && (!needle || [d.release, d.model, d.route && `/${d.route}/`].some((v) => v?.toLowerCase().includes(needle))))
+    .map((d) => ({ ...d, key: `${d.namespace}/${d.release}` }));
+
   const evaluateAction = useResourceActions("inference-service", rows.map((resource) => ({ resourceKey: resource.key, resource })));
-  const open = (d: Deployment) => navigate(p(detailPath(d.release, d.namespace)));
+
+  const namespaceData = filtered ? inventory.data : completePage ?? inventory.data;
+  const namespaces = new Set(namespaceData?.deployments.map((d) => d.namespace));
+  const namespaceError = loadNamespaces && !namespaceData ? inventory.error : null;
+  if (namespace) namespaces.add(namespace);
+  const stateOptions = LIST_STATES.map((value) => ({
+    value,
+    label: value === "other" ? t("list.otherStates") : t(`state.${value}`),
+  }));
+  const activeFilters = [
+    { key: "q", label: t("list.search"), display: search.trim() },
+    { key: "namespace", label: t("list.columns.namespace"), display: namespace },
+    { key: "state", label: t("list.columns.state"), display: stateOptions.filter((o) => states.includes(o.value)).map((o) => o.label).join(", ") },
+  ].filter((f) => f.display);
+
+  const open = (d: Deployment) => navigate(p(detailPath(d.release, d.namespace)), { state: { fromList: true } });
 
   const columns: ResourceColumn<Row>[] = [
     {
@@ -68,7 +125,7 @@ export function InferenceList() {
       render: (d) => (
         <div className="min-w-0">
           <ResourceNameCell name={
-            <Link to={p(detailPath(d.release, d.namespace))} title={d.release} className="block truncate rounded text-primary hover:bg-foreground/[0.06]">
+            <Link state={{ fromList: true }} to={p(detailPath(d.release, d.namespace))} title={d.release} className="block truncate rounded text-primary hover:bg-foreground/[0.06]">
               {d.release}
             </Link>
           } />
@@ -141,7 +198,7 @@ export function InferenceList() {
   const rowActions: ResourceRowAction<Row>[] = [
     { key: "detail", label: t("actions.detail"), onClick: open },
     { key: "upgrade", label: t("actions.upgrade"), onClick: (d) => setUpgrading({ kind: "upgrade", namespace: d.namespace, release: d.release }), disabled: (d) => writeBlocked(d, true, true) },
-    { key: "versions", label: t("actions.versions"), onClick: (d) => navigate(p(detailPath(d.release, d.namespace, "versions"))) },
+    { key: "versions", label: t("actions.versions"), onClick: (d) => navigate(p(detailPath(d.release, d.namespace, "versions")), { state: { fromList: true } }) },
     {
       key: "uninstall",
       label: t("actions.uninstall"),
@@ -165,21 +222,42 @@ export function InferenceList() {
           height="fill"
           toolbarLayout="inline"
           unpinBelow={640}
-          mode="remote"
+          mode={filtered ? "static" : "remote"}
+          filters={
+            <>
+              <Input type="search" placeholder={t("list.search")} value={search} onChange={(e) => setFilters({ q: e.target.value })} />
+              <span className="inline-flex" onFocusCapture={() => setLoadNamespaces(true)} onPointerDownCapture={() => setLoadNamespaces(true)}>
+                <FilterSelect
+                  title={t("list.columns.namespace")}
+                  searchable
+                  openWhileLoading
+                  options={[...namespaces].sort().map((value) => ({ value, label: value }))}
+                  value={namespace}
+                  onValueChange={(value) => setFilters({ namespace: value })}
+                  loading={loadNamespaces && !namespaces.size && inventory.isFetching}
+                />
+              </span>
+              <FilterSelect title={t("list.columns.state")} multiple values={states} options={stateOptions} onValuesChange={(value) => setFilters({ state: value })} />
+            </>
+          }
+          activeFilters={activeFilters}
+          onClearFilters={() => setFilters({ q: "", namespace: "", state: [] })}
           data={rows}
           loading={list.isFetching}
-          error={list.error}
-          onRetry={() => void list.refetch()}
+          error={list.error ?? namespaceError}
+          onRetry={() => void (namespaceError ? inventory : list).refetch()}
           rowKey="key"
+          onRowClick={open}
           columns={columns}
-          page={page}
+          columnVisibility={view.columns}
+          onColumnVisibilityChange={(columns) => setView((current) => ({ ...current, columns }))}
+          page={filtered ? Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize))) : page}
           pageSize={pageSize}
           total={list.data?.summary.total ?? 0}
           pageSizeOptions={PAGE_SIZES}
           onPageChange={setPage}
           onPageSizeChange={(n) => {
-            setPageSize(n);
-            setPage(1);
+            setView((current) => ({ ...current, pageSize: n, page: 1 }));
           }}
           showRefresh
           onRefresh={() => qc.invalidateQueries({ queryKey: ["deployments"] })}

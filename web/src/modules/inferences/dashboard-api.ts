@@ -21,3 +21,8 @@ export async function allDeployments(): Promise<DeploymentsResponse> {
   const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => api.deployments(i + 2, PAGE)));
   return { ...first, deployments: [...first.deployments, ...rest.flatMap((r) => r.deployments)] };
 }
+
+export const allDeploymentsQuery = {
+  queryKey: ["deployments", "dashboard", "all"],
+  queryFn: allDeployments,
+};

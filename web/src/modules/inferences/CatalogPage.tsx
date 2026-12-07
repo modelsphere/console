@@ -202,7 +202,7 @@ export function CatalogPage() {
           onClose={() => setSheet(null)}
           onCreated={(model) => {
             void qc.invalidateQueries({ queryKey: ["catalog", choice.selected] });
-            navigate(p(modelPath(model, choice.selected)));
+            navigate(p(modelPath(model, choice.selected)), { state: { fromList: true } });
           }}
         />
       )}
@@ -272,7 +272,7 @@ function ModelCard({ x, catalog, schema, to, onDeploy }: {
   const t = useT();
   const navigate = useNavigate();
   const m = x.model;
-  const open = () => navigate(to);
+  const open = () => navigate(to, { state: { fromList: true } });
   const extensionActions = useResourcePresentations<CatalogModelResource>({
     resourceType: "catalog-model",
     resourceKey: JSON.stringify([catalog, m.name]),
@@ -299,7 +299,7 @@ function ModelCard({ x, catalog, schema, to, onDeploy }: {
           <Boxes className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <Link to={to} onClick={(e) => e.stopPropagation()} className="block font-medium break-words hover:underline">
+          <Link to={to} state={{ fromList: true }} onClick={(e) => e.stopPropagation()} className="block font-medium break-words hover:underline">
             {m.displayName || m.name}
           </Link>
           {m.family && <div className="text-xs text-muted-foreground">{m.family}</div>}

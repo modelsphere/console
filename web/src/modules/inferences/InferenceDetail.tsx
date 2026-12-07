@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, AlertDescription, DetailHeader, PanelTabs, SectionCard, LoadingBlock, Tabs, TabsContent } from "@modelsphere/ui";
-import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { DetailLoadState, DetailHeader, PanelTabs, SectionCard, Tabs, TabsContent } from "@modelsphere/ui";
 import { useModulePath } from "@/shell";
-import { api } from "@swiss/lib/api";
+import { api, ApiError } from "@swiss/lib/api";
 import { isUninstalling } from "@swiss/lib/phase";
 import { pollOptions, usePollingPaused } from "@swiss/lib/polling";
 import { useReleaseObjects } from "@swiss/components/ReleaseObjects";
@@ -84,33 +83,18 @@ export function InferenceDetail() {
         else q.delete("pod");
         return q;
       },
-      { replace: true },
+      { replace: true, state: location.state },
     );
 
-  const back = (
-    <Link to={p("")} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="size-4" /> {t("detail.back")}
-    </Link>
-  );
-
-  if (!namespace || status.isPending) {
-    return (
-      <Page>
-        {back}
-        <LoadingBlock className="flex-1" />
-      </Page>
-    );
-  }
-  if (status.error || !s) {
-    return (
-      <Page>
-        {back}
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertDescription>{String(status.error?.message ?? status.error)}</AlertDescription>
-        </Alert>
-      </Page>
-    );
+  const back = () => location.state?.fromList ? navigate(-1) : navigate(p(""));
+  if (!namespace || !s || status.error) {
+    const forbidden = status.error instanceof ApiError && status.error.status === 403;
+    return <DetailLoadState title={release} backLabel={t("detail.back")} onBack={back}
+      tabs={visible.map((key) => ({ value: key, label: t(`tabs.${key}`) }))}
+      tab={tab} onTabChange={(value) => setTab(value as Tab)}
+      situation={!namespace ? "unavailable" : forbidden ? "forbidden" : status.isPending ? undefined : "error"}
+      message={forbidden ? undefined : t(namespace ? "loadState.instance" : "loadState.namespace")}
+      onRetry={namespace && !forbidden ? () => void status.refetch() : undefined} />;
   }
 
   const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
@@ -147,7 +131,7 @@ export function InferenceDetail() {
     <Page>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex-col gap-4">
         <DetailHeader
-          onBack={() => navigate(p(""))}
+          onBack={back}
           backLabel={t("detail.back")}
           title={release}
           status={statusOf(releaseState(s), t, s.total > 0 ? `${s.ready}/${s.total}` : undefined)}

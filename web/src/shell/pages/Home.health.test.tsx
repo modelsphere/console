@@ -91,7 +91,7 @@ describe("home service health", () => {
     const html = render(c);
     const trend = html.indexOf("模型部署动态");
     expect(trend).toBeGreaterThan(-1);
-    expect(trend).toBeLessThan(html.indexOf('aria-label="推理服务"'));
+    expect(trend).toBeLessThan(html.indexOf('aria-label="推理实例"'));
     expect(trend).toBeLessThan(html.indexOf("<aside"));
     expect(html.indexOf("集群信息")).toBeGreaterThan(html.indexOf("<aside"));
     expect(html).toContain("展示 0 / 0 个服务");
@@ -103,7 +103,7 @@ describe("home service health", () => {
     const html = render(c);
     const asideStart = html.indexOf("<aside");
     const aside = html.slice(asideStart, html.indexOf("</aside>", asideStart));
-    const services = html.indexOf('aria-label="推理服务"');
+    const services = html.indexOf('aria-label="推理实例"');
     const resources = html.indexOf('aria-label="算力资源"');
     const activity = html.indexOf('aria-label="最近操作"');
     expect(resources).toBeGreaterThan(services);

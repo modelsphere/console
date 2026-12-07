@@ -24,7 +24,7 @@ function guessKind(v: Pick<ModelVariant, "id" | "description">): Kind {
 
 // "+44% on the tuning benchmark vs the baseline variant" -> 44.
 function upliftOf(description?: string): number | null {
-  const m = description?.match(/\+(\d+(?:\.\d+)?)\s*%/);
+  const m = description?.match(/([+-]\d+(?:\.\d+)?)\s*%/);
   return m ? Number(m[1]) : null;
 }
 

@@ -6,7 +6,7 @@
     "docs": "User Guide"
   },
   "title": "User Guide",
-  "description": "From signing in to calling models from code: deploy inference services, try them in the Playground, issue API keys, manage users and roles.",
+  "description": "From signing in to calling models from code: deploy inference instances, try them in the Playground, issue API keys, manage users and roles.",
   "chapters": "Contents",
   "notFound": "No such chapter.",
   "prev": "Previous",
