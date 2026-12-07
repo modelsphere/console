@@ -226,6 +226,63 @@ func TestV1SessionInferenceWorksWithoutAPIKeyRouter(t *testing.T) {
 	}
 }
 
+func TestV1SessionInferenceHonorsBackendAccessRules(t *testing.T) {
+	up, _ := gatewayUpstream(t)
+	cfg := &config.Config{
+		Backends: []config.Backend{{
+			Name:   "llm",
+			Prefix: "/api/llm",
+			URL:    up.URL + "/llm",
+			AccessRules: []config.BackendAccessRule{{
+				PathPrefix:   "/v1/chat/completions",
+				Methods:      []string{http.MethodPost},
+				Verb:         "create",
+				ResourceName: "llm-chat",
+			}},
+		}},
+	}
+	h := testServerWithConfig(t, cfg).Handler()
+	admin := login(t, h, "admin", "admin-pw")
+
+	// Grant bob ONLY create on backends/llm-chat (not general backends/llm).
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamroles", admin, `{"name":"chat-only","rules":[{"apiGroups":["iam.theriseunion.io"],"resources":["backends"],"resourceNames":["llm-chat"],"verbs":["create"]}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create chat-only role: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, `{"name":"bob-chat-only","role":"chat-only","subjects":[{"kind":"User","name":"bob"}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create bob binding: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Create carol with general backends/llm get+create, but WITHOUT backends/llm-chat.
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/users", admin, `{"name":"carol","password":"Carol-pw-123!"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create carol: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamroles", admin, `{"name":"llm-base","rules":[{"apiGroups":["iam.theriseunion.io"],"resources":["backends"],"resourceNames":["llm"],"verbs":["get","create"]}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create llm-base role: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, `{"name":"carol-llm-base","role":"llm-base","subjects":[{"kind":"User","name":"carol"}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create carol binding: %d %s", rec.Code, rec.Body.String())
+	}
+
+	bob := login(t, h, "bob", "bob-pw")
+	carol := login(t, h, "carol", "Carol-pw-123!")
+
+	// Bob holds the dedicated llm-chat grant -> allowed on POST /v1/chat/completions, denied on GET /v1/models.
+	if rec := do(h, "POST", "/v1/chat/completions", bob, `{"model":"qwen"}`); rec.Code != http.StatusOK {
+		t.Fatalf("bob POST /v1/chat/completions: got %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "GET", "/v1/models", bob, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("bob GET /v1/models: got %d, want 403", rec.Code)
+	}
+
+	// Carol holds general backends/llm -> allowed on GET /v1/models, denied on POST /v1/chat/completions (cannot bypass accessRule).
+	if rec := do(h, "GET", "/v1/models", carol, ""); rec.Code != http.StatusOK {
+		t.Fatalf("carol GET /v1/models: got %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "POST", "/v1/chat/completions", carol, `{"model":"qwen"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("carol POST /v1/chat/completions: got %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestV1AcceptsAuthorizedSessionAndRouterMetadata(t *testing.T) {
 	up, seen := gatewayUpstream(t)
 	h := inferenceServer(t, up.URL, 0).Handler()

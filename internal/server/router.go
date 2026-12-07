@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -155,17 +156,24 @@ func (s *Server) v1SessionAuth(r *http.Request) (router.Key, int, string, string
 	if backendName == "" {
 		backendName = "llm"
 	}
+	verb, resourceName := backendVerb(r.Method), backendName
+	for _, b := range s.cfg.ConfiguredBackends() {
+		if b.Name == backendName {
+			verb, resourceName = backendAccess(b, r.Method, path.Clean(r.URL.Path))
+			break
+		}
+	}
 	ok, err := s.authz.Authorize(r.Context(), id, iam.Attributes{
-		Verb:     backendVerb(r.Method),
+		Verb:     verb,
 		APIGroup: iam.Group,
 		Resource: backendResource,
-		Name:     backendName,
+		Name:     resourceName,
 	})
 	if err != nil {
 		return router.Key{}, http.StatusInternalServerError, "server_error", "authorization check failed"
 	}
 	if !ok {
-		return router.Key{}, http.StatusForbidden, "forbidden", fmt.Sprintf("forbidden: %s %s/%s", backendVerb(r.Method), backendResource, backendName)
+		return router.Key{}, http.StatusForbidden, "forbidden", fmt.Sprintf("forbidden: %s %s/%s", verb, backendResource, resourceName)
 	}
 	return router.Key{ID: "session", Name: "session"}, 0, "", ""
 }
