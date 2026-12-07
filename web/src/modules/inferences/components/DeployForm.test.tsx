@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DeployForm } from "./DeployForm";
 import { EMPTY, planRequest, type Form } from "@swiss/components/DeploySettings";
+import { rejectKey } from "@swiss/lib/routeDirectives";
 import type { CacheCard } from "@swiss/lib/cache";
 import type { InputRow } from "@swiss/lib/inputs";
 import type { RouteOptions } from "@/modules/inferences/routeOptions";
@@ -88,6 +89,18 @@ describe("deploy route catalog", () => {
     expect(html.includes("当前：on")).toBe(true);
     expect(html.includes("引擎默认值或派生值")).toBe(true);
     expect(planRequest(form, { model: "model" })).toEqual(before);
+  });
+
+  it("exposes max_body_size on LLM routes and validates its CRD format", () => {
+    expect(rejectKey("max_body_size", [])).toBe("");
+    const fallbackHtml = render(null, false, { ...EMPTY, serviceId: "model", nginxExtras: [{ key: "max_body_size", value: "64m" }] });
+    expect(fallbackHtml).toContain('value="64m"');
+    expect([en, zh].some((l) => fallbackHtml.includes(l.deploy.routeOptions.options.max_body_size.label))).toBe(true);
+    expect([en, zh].some((l) => fallbackHtml.includes(l.deploy.fields.bodySizeFormat))).toBe(false);
+
+    const invalidHtml = render(null, false, { ...EMPTY, serviceId: "model", nginxExtras: [{ key: "max_body_size", value: "10mb" }] });
+    expect([en, zh].some((l) => invalidHtml.includes(l.deploy.fields.bodySizeFormat))).toBe(true);
+    expect(invalidHtml).toContain('aria-invalid="true"');
   });
 });
 

@@ -47,7 +47,7 @@ import { FALLBACK_ROUTE_OPTIONS, routeDirectives, runtimeValue, type RouteDirect
 import { useT } from "@/modules/inferences/i18n";
 import { isAdaptiveOption, toggleAdaptive } from "../adaptive-concurrency";
 import { OverrideYaml, type HelmValuesSource } from "./OverrideYaml";
-import { NAMED_VALUES, extraValue, fracOutOfRange, pickTaints, pickedTaints, serviceIdError, type ClusterTaint, type Section } from "@/modules/inferences/deploy-lib";
+import { NAMED_VALUES, bodySizeInvalid, extraValue, fracOutOfRange, pickTaints, pickedTaints, serviceIdError, type ClusterTaint, type Section } from "@/modules/inferences/deploy-lib";
 
 const EFFECTS = ["", "NoSchedule", "PreferNoSchedule", "NoExecute"];
 
@@ -918,6 +918,7 @@ export function RouteExtras({ form, onChange, options, showRuntime = false, mode
     const value = form.nginxExtras.find((r) => r.key === key)?.value ?? "";
     const label = directiveText(t, d, "label") || key;
     const fraction = key.endsWith("_frac") && fracOutOfRange(value);
+    const badBodySize = key === "max_body_size" && bodySizeInvalid(value);
     return (
       <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
         <div className="min-w-0" title={directiveText(t, d, "detail")}>
@@ -929,9 +930,10 @@ export function RouteExtras({ form, onChange, options, showRuntime = false, mode
             <DataSelect id={`${controlsId}-${key}`} value={value || "__inherit"} onValueChange={(v) => set(key, v === "__inherit" ? "" : v)} disabled={full && !taken.includes(key)}
               options={[{ value: "__inherit", label: d.fallback ? f("without", { fallback: d.fallback }) : t("deploy.routeOptions.inherit") }, { value: "true", label: t("deploy.routeOptions.on") }, { value: "false", label: t("deploy.routeOptions.off") }]} />
           ) : (
-            <Input id={`${controlsId}-${key}`} value={value} onChange={(e) => set(key, e.target.value)} inputMode={d?.kind === "number" ? "decimal" : undefined} placeholder={d?.fallback || undefined} aria-label={label} aria-invalid={!!fraction} disabled={full && !taken.includes(key)} />
+            <Input id={`${controlsId}-${key}`} value={value} onChange={(e) => set(key, e.target.value)} inputMode={d?.kind === "number" ? "decimal" : undefined} placeholder={d?.fallback || undefined} aria-label={label} aria-invalid={!!(fraction || badBodySize)} disabled={full && !taken.includes(key)} />
           )}
           {fraction && <p className="text-xs text-destructive">{f("fracRange")}</p>}
+          {badBodySize && <p className="text-xs text-destructive">{f("bodySizeFormat")}</p>}
         </div>
         <Button variant="ghost" size="icon" className="size-8" aria-label={t("deploy.routeOptions.reset", { label })} title={t("deploy.routeOptions.reset", { label })} disabled={!taken.includes(key)} onClick={() => remove(key)}><X className="size-4" /></Button>
       </div>
