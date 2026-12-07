@@ -154,8 +154,10 @@ func TestRouteOptionsMissingProfileServiceReturnsNotFound(t *testing.T) {
 	h := testServerWithConfig(t, cfg, objects...).Handler()
 	admin := login(t, h, "admin", "admin-pw")
 
-	if rec := do(h, "GET", "/oapis/router.modelsphere.dev/v1alpha1/route-options", admin, ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("route-options without nginxService = %d, want %d: %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	for _, path := range []string{"/oapis/router.modelsphere.dev/v1alpha1/route-options", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model"} {
+		if rec := do(h, "GET", path, admin, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s without nginxService = %d, want %d: %s", path, rec.Code, http.StatusNotFound, rec.Body.String())
+		}
 	}
 	if rec := do(h, "GET", "/v1/models", admin, ""); rec.Code != http.StatusBadGateway {
 		t.Fatalf("/v1/models without nginxService = %d, want %d: %s", rec.Code, http.StatusBadGateway, rec.Body.String())

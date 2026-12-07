@@ -258,7 +258,12 @@ func TestResolveNoRoutes(t *testing.T) {
 func TestResolveProfileWithoutService(t *testing.T) {
 	_, err := resolveOne(t, &config.Gateway{Profile: "llm/no-service-profile"}, fixture())
 	if err == nil || !errors.Is(err, ErrNoEntrypoint) || !strings.Contains(err.Error(), "nginxService") {
-		t.Fatalf("err = %v", err)
+		t.Fatalf("Resolve err = %v", err)
+	}
+	r := NewResolver(config.Backend{Name: "llm", Prefix: "/api/llm", Gateway: &config.Gateway{Profile: "llm/no-service-profile"}}, fixture(), slog.New(slog.DiscardHandler))
+	_, err = r.ResolveCatalog(t.Context())
+	if err == nil || !errors.Is(err, ErrNoEntrypoint) || !strings.Contains(err.Error(), "nginxService") {
+		t.Fatalf("ResolveCatalog err = %v", err)
 	}
 }
 
