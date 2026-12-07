@@ -191,3 +191,19 @@ describe("GPU resource", () => {
     expect(formFromPlan(plan({})).gpuResource).toBe("");
   });
 });
+
+describe("max_body_size route directive", () => {
+  it("serializes max_body_size into modelRoute.nginx.values when set and restores it on upgrade", () => {
+    const req = planRequest({ ...EMPTY, nginxExtras: [{ key: "max_body_size", value: " 64m " }] }, { model: "m" });
+    expect((req.overrides?.modelRoute as { nginx?: { values?: Record<string, string> } })?.nginx?.values?.max_body_size).toBe("64m");
+
+    const blank = planRequest({ ...EMPTY, nginxExtras: [{ key: "max_body_size", value: "  " }] }, { model: "m" });
+    expect((blank.overrides?.modelRoute as { nginx?: { values?: Record<string, string> } })?.nginx?.values).not.toHaveProperty("max_body_size");
+
+    const plan = {
+      release: { name: "r", namespace: "n" },
+      layers: { form: { modelRoute: { nginx: { values: { max_body_size: "128m" } } } } },
+    } as unknown as Plan;
+    expect(formFromPlan(plan).nginxExtras).toContainEqual({ key: "max_body_size", value: "128m" });
+  });
+});

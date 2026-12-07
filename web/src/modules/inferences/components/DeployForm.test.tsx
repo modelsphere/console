@@ -5,7 +5,7 @@ import { EMPTY, planRequest, type Form } from "@swiss/components/DeploySettings"
 import { rejectKey } from "@swiss/lib/routeDirectives";
 import type { CacheCard } from "@swiss/lib/cache";
 import type { InputRow } from "@swiss/lib/inputs";
-import type { RouteOptions } from "@/modules/inferences/routeOptions";
+import { curate, type RouteOptions } from "@/modules/inferences/routeOptions";
 import en from "@/modules/inferences/locales/en-US.json";
 import zh from "@/modules/inferences/locales/zh-CN.json";
 
@@ -97,6 +97,18 @@ describe("deploy route catalog", () => {
     expect(fallbackHtml).toContain('value="64m"');
     expect([en, zh].some((l) => fallbackHtml.includes(l.deploy.routeOptions.options.max_body_size.label))).toBe(true);
     expect([en, zh].some((l) => fallbackHtml.includes(l.deploy.fields.bodySizeFormat))).toBe(false);
+
+    const liveCuratedHtml = render(curate(catalog), false, { ...EMPTY, serviceId: "model" });
+    expect([en, zh].some((l) => liveCuratedHtml.includes(l.deploy.routeOptions.options.max_body_size.label))).toBe(true);
+
+    const engineProvided: RouteOptions = curate({
+      ...catalog,
+      directives: [{ key: "max_body_size", label: "Max request body size", group: "Routing", kind: "text", fallback: "10m", detail: "Engine detail", value: "32m", set: true }],
+    });
+    const upgradeHtml = render(engineProvided, true, { ...EMPTY, serviceId: "model", route: "model" }, "model");
+    expect(upgradeHtml).toContain('placeholder="10m"');
+    expect(upgradeHtml).toContain("32m");
+    expect(upgradeHtml.match(/id="[^"]*-max_body_size"/g)).toHaveLength(1);
 
     const invalidHtml = render(null, false, { ...EMPTY, serviceId: "model", nginxExtras: [{ key: "max_body_size", value: "10mb" }] });
     expect([en, zh].some((l) => invalidHtml.includes(l.deploy.fields.bodySizeFormat))).toBe(true);
