@@ -56,6 +56,8 @@ export interface DeployFormProps {
   onChange: (patch: Partial<Form>) => void;
   upgrade?: boolean;
   disabled?: boolean;
+  adaptiveOnly?: boolean;
+  bindingLocked?: boolean;
   submitted: boolean;
   target: ReactNode;
   cluster?: ClusterInfo;
@@ -101,7 +103,7 @@ export interface DeployFormProps {
   taints?: ClusterTaint[];
 }
 
-export function DeployForm({ form, onChange, upgrade, disabled, submitted, target, cluster, defaults, gpuOptions, gpuListed, gpuResources, capacity, expanded, onExpand, idPrefix, routeOptions, catalogRoute, helmValues, onHelmValuesOpenChange, slots, slotsError, resources, pd, nodes, gpuSpecs, gpuVendor, recovery, inputs, droppedInputs, remember, onRemember, presets, taints }: DeployFormProps) {
+export function DeployForm({ form, onChange, upgrade, disabled, adaptiveOnly, bindingLocked, submitted, target, cluster, defaults, gpuOptions, gpuListed, gpuResources, capacity, expanded, onExpand, idPrefix, routeOptions, catalogRoute, helmValues, onHelmValuesOpenChange, slots, slotsError, resources, pd, nodes, gpuSpecs, gpuVendor, recovery, inputs, droppedInputs, remember, onRemember, presets, taints }: DeployFormProps) {
   const t = useT();
   const checked = useDebounced(form.inputs, CHECK_MS);
   const on = effective(form);
@@ -116,7 +118,7 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
     return showRuntime && d?.set !== undefined ? `${detail} · ${runtimeText(t, d)}` : detail;
   };
   const text = (k: keyof Form) => ({ value: form[k] as string, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ [k]: e.target.value }) });
-  const sw = (k: keyof Form, label: string) => <Switch aria-label={label} checked={form[k] as boolean} onCheckedChange={(v) => onChange({ [k]: v })} />;
+  const sw = (k: keyof Form, label: string) => <Switch disabled={adaptiveOnly} aria-label={label} checked={form[k] as boolean} onCheckedChange={(v) => onChange({ [k]: v })} />;
   const idError = submitted ? serviceIdError(form.serviceId || defaults.serviceId || "") : undefined;
   const cache = defaults.cache;
   const cacheOn = !!cache && !cache.unsupported && form.cache;
@@ -125,7 +127,7 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
   const section = (id: Section, children: ReactNode) => (
     <div id={`${idPrefix}${id}`}>
       <FormSection id={`${idPrefix}${id}-section`} title={t(`deploy.sections.${upgrade && id === "basic" ? "target" : id}`)} expanded={expanded[id]} onExpandedChange={(o) => onExpand(id, o)}>
-        <div className="flex flex-col gap-3">{children}</div>
+        <fieldset disabled={adaptiveOnly && id !== "routing"} className="flex min-w-0 flex-col gap-3 disabled:opacity-50">{children}</fieldset>
       </FormSection>
     </div>
   );
@@ -151,11 +153,11 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
             expanded={on.modelRoute}
             expandedContent={
               <div className="pb-3">
-                <Suggest bare value={form.route} onChange={(route) => onChange({ route })} suggestion={form.serviceId || defaults.serviceId} aria-label={f("route")} />
+                <Suggest bare disabled={bindingLocked || adaptiveOnly} value={form.route} onChange={(route) => onChange({ route })} suggestion={form.serviceId || defaults.serviceId} aria-label={f("route")} />
               </div>
             }
           >
-            <Switch aria-label={f("modelRoute")} checked={on.modelRoute} onCheckedChange={(v) => onChange(v ? { modelRoute: true } : { modelRoute: false, route: "" })} />
+            <Switch disabled={adaptiveOnly || bindingLocked} aria-label={f("modelRoute")} checked={on.modelRoute} onCheckedChange={(v) => onChange(v ? { modelRoute: true } : { modelRoute: false, route: "" })} />
           </FloatingField>
           <div className={cn(!upgrade && "grid grid-cols-2 gap-3")}>
             <FloatingField value={shown(form.namespace, cluster?.namespace)} label={f("namespace")} hint={upgrade ? f("namespaceLocked") : undefined} disabled={upgrade}>
@@ -176,6 +178,23 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
       {section(
         "resources",
         <>
+          <FloatingField layout="inline" label={f("scaler")} hint={f("scalerHint")}>
+            {sw("scaler", f("scaler"))}
+          </FloatingField>
+          {form.scaler ? (
+            <div className="grid grid-cols-2 gap-3">
+              <FloatingField label={f("scalerMin")}>
+                <FieldInput {...text("scalerMin")} inputMode="numeric" aria-label={f("scalerMin")} />
+              </FloatingField>
+              <FloatingField label={f("scalerMax")}>
+                <FieldInput {...text("scalerMax")} inputMode="numeric" aria-label={f("scalerMax")} />
+              </FloatingField>
+            </div>
+          ) : (
+            <FloatingField label={f("replicas")}>
+              <FieldInput {...text("replicaCount")} inputMode="numeric" aria-label={f("replicas")} />
+            </FloatingField>
+          )}
           {gpuResources && <GpuResource resources={gpuResources} value={form.gpuResource} onChange={(gpuResource) => onChange({ gpuResource })} />}
           {(!pd?.enabled || pd.colocate || form.gpuProducts.length > 0) && (
             <FloatingField label={f("gpuProducts")} hint={f("gpuProductsHint")} notice={forced.length > 0 ? t("deploy.fields.gpuForced", { products: forced.join(", ") }) : undefined}>
@@ -273,26 +292,28 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
       {section(
         "routing",
         <>
-          {recovery}
-          <FloatingField layout="inline" label={label("expose_routed_peer", "exposeRoutedPeer")} hint={hint("expose_routed_peer", "exposeRoutedPeerHint")}>
-            {sw("exposeRoutedPeer", f("exposeRoutedPeer"))}
-          </FloatingField>
-          <FloatingField label={f("backendMaxConcurrency")} hint={f("backendMaxConcurrencyHint")}>
-            <FieldInput {...text("backendMaxConcurrency")} inputMode="numeric" />
-          </FloatingField>
-          <FloatingField
-            layout="inline"
-            label={f("cart")}
-            hint={f("cartHint")}
-            expanded={form.cart}
-            expandedContent={
-              <div className="pb-3">
-                <Input {...text("cartMaxLoad")} inputMode="numeric" placeholder={f("cartMaxLoad")} aria-label={f("cartMaxLoad")} />
-              </div>
-            }
-          >
-            {sw("cart", f("cart"))}
-          </FloatingField>
+          <fieldset disabled={adaptiveOnly} className="flex min-w-0 flex-col gap-3 disabled:opacity-50">
+            {recovery}
+            <FloatingField layout="inline" label={label("expose_routed_peer", "exposeRoutedPeer")} hint={hint("expose_routed_peer", "exposeRoutedPeerHint")}>
+              {sw("exposeRoutedPeer", f("exposeRoutedPeer"))}
+            </FloatingField>
+            <FloatingField label={f("backendMaxConcurrency")} hint={f("backendMaxConcurrencyHint")}>
+              <FieldInput {...text("backendMaxConcurrency")} inputMode="numeric" />
+            </FloatingField>
+            <FloatingField
+              layout="inline"
+              label={f("cart")}
+              hint={f("cartHint")}
+              expanded={form.cart}
+              expandedContent={
+                <div className="pb-3">
+                  <Input {...text("cartMaxLoad")} inputMode="numeric" placeholder={f("cartMaxLoad")} aria-label={f("cartMaxLoad")} />
+                </div>
+              }
+            >
+              {sw("cart", f("cart"))}
+            </FloatingField>
+          </fieldset>
           <FloatingField
             layout="inline"
             label={label("adaptive_cc", "adaptiveCc")}
@@ -309,10 +330,12 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
           >
             <Switch aria-label={f("adaptiveCc")} checked={form.adaptiveCc} onCheckedChange={(value) => onChange(toggleAdaptive(form, value, routeOptions))} />
           </FloatingField>
-          <RouteExtras form={form} onChange={onChange} options={routeOptions} showRuntime={showRuntime} mode="other" />
-          <FloatingField layout="inline" label={f("serviceMonitor")} hint={f("serviceMonitorHint")}>
-            {sw("serviceMonitor", f("serviceMonitor"))}
-          </FloatingField>
+          <fieldset disabled={adaptiveOnly} className="flex min-w-0 flex-col gap-3 disabled:opacity-50">
+            <RouteExtras form={form} onChange={onChange} options={routeOptions} showRuntime={showRuntime} mode="other" />
+            <FloatingField layout="inline" label={f("serviceMonitor")} hint={f("serviceMonitorHint")}>
+              {sw("serviceMonitor", f("serviceMonitor"))}
+            </FloatingField>
+          </fieldset>
         </>,
       )}
 
@@ -330,7 +353,7 @@ export function DeployForm({ form, onChange, upgrade, disabled, submitted, targe
               expanded={cacheOn}
               expandedContent={<CacheFields form={form} onChange={onChange} defaults={cache.defaults} />}
             >
-              <Switch aria-label={f("cache")} checked={cacheOn} disabled={!!cache.unsupported} onCheckedChange={(v) => onChange({ cache: v })} />
+              <Switch aria-label={f("cache")} checked={cacheOn} disabled={adaptiveOnly || !!cache.unsupported} onCheckedChange={(v) => onChange({ cache: v })} />
             </FloatingField>
           )}
           <FloatingField layout="inline" label={f("skipSchemaValidation")} hint={f("skipSchemaValidationHint")}>

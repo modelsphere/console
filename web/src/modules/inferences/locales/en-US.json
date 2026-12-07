@@ -108,7 +108,9 @@
     "current": "This is already the current revision",
     "sloOff": "SLO was not turned on at deploy; turn it on in an upgrade",
     "sloPending": "SLO shows once the deploy has applied",
-    "uninstalling": "This release is uninstalling; wait until its pods are gone"
+    "uninstalling": "This release is uninstalling; wait until its pods are gone",
+    "serviceManaged": "Managed by another resource; change configuration or release it from its owner",
+    "serviceAssigned": "Service configuration is reserved; release the assignment from its owner first"
   },
   "state": {
     "applied": "Applied",
@@ -250,6 +252,7 @@
     "suppliedError": "Reading the supplied values failed: {error}"
   },
   "slo": {
+    "inherited": "Inherited from {source}. Edit this SLO on the production service.",
     "title": "SLO of {release}",
     "description": "What the scaler sizes the service by: the latency and throughput to hold, and the replica bounds.",
     "setup": "SLO requirement is on for {release}. Configure it here first: the scaler and openresty take their targets from it.",
@@ -548,8 +551,8 @@
       "namespaceLocked": "Fixed on an upgrade: another namespace installs a second release",
       "createNamespace": "Create namespace",
       "createNamespaceHint": "Helm creates it during install (helmDefaults.createNamespace in the plan)",
-      "scaler": "Scale Executor",
-      "scalerHint": "Leave it on. After install the SLO config drives the replica count; min and max are only the outer bounds and should cover the SLO's replica range. Empty keeps the chart's bounds",
+      "scaler": "Autoscaling",
+      "scalerHint": "Independent of SLO requirements. Turn off for fixed replicas, including experiment control and candidate services. Empty bounds keep chart defaults.",
       "scalerMin": "Min replicas",
       "scalerMax": "Max replicas",
       "replicas": "Replicas",
@@ -674,6 +677,8 @@
       "adaptiveCc": "Adaptive concurrency",
       "adaptiveCcHint": "AIMD on the effective TPS signal; on by default",
       "adaptiveOff": "Enable adaptive concurrency to add this setting.",
+      "productionBindingLocked": "This service is the production target of an experiment. Upgrades may retain autoscaling, but must preserve the chart and routing/service binding. Stop the experiment before changing that binding or uninstalling the service.",
+      "assignedAdaptiveOnly": "This service is assigned to an experiment. Only Routing → Adaptive concurrency can be changed. Stop the experiment before changing other settings.",
       "adaptiveChanged": "The model source changed or adaptive settings could not be cleared. Compose the plan again before applying.",
       "adaptiveCcMinFrac": "Adaptive floor fraction",
       "adaptiveCcMinFracHint": "Of the static maximum, 0 < value ≤ 1; empty uses the engine default. Unused when the absolute floor is set",
@@ -1117,5 +1122,16 @@
     "truncated": "Showing the last {n} lines, at most 2 MiB",
     "init": "init",
     "restarts": "{n} restarts"
+  },
+  "serviceOwner": {
+    "managed": "Managed service",
+    "assigned": "Assigned service",
+    "description": "Configuration and resource release are controlled by the owner.",
+    "anomaly": "Ownership metadata is inconsistent. Ask an administrator to investigate."
+  },
+  "serviceRelationship": {
+    "standalone": "Standalone",
+    "referenced": "Referenced by experiment",
+    "owned": "Owned by experiment"
   }
 }

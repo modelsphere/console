@@ -20,8 +20,10 @@ import { isUninstalling } from "@swiss/lib/phase";
 import { pollOptions, usePollingPaused } from "@swiss/lib/polling";
 import { useT } from "@/modules/inferences/i18n";
 import { detailPath, modelLine, rowState } from "@/modules/inferences/lib";
-import { evaluateResourceAction } from "@/extensions/registry";
+import { useResourceActions } from "@/extensions/queries";
 import { ResourceExtensionSurface } from "@/extensions/surface";
+import { serviceRelationship } from "./service-relationship";
+import { ServiceRelationshipBadge } from "@/modules/inferences/components/ServiceOwnership";
 import { StatusDot } from "@/modules/inferences/components/StatusDot";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
 import { UninstallDialog, type UninstallTarget } from "@/modules/inferences/components/UninstallDialog";
@@ -53,6 +55,7 @@ export function InferenceList() {
   const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
 
   const rows: Row[] = (list.data?.deployments ?? []).map((d) => ({ ...d, key: `${d.namespace}/${d.release}` }));
+  const evaluateAction = useResourceActions("inference-service", rows.map((resource) => ({ resourceKey: resource.key, resource })));
   const open = (d: Deployment) => navigate(p(detailPath(d.release, d.namespace)));
 
   const columns: ResourceColumn<Row>[] = [
@@ -70,7 +73,13 @@ export function InferenceList() {
             </Link>
           } />
           {d.editedInPlace && <div className="truncate text-xs text-muted-foreground">{t("list.editedInPlace")}</div>}
-          <ResourceExtensionSurface resourceType="inference-service" resourceKey={`${d.namespace}/${d.release}`} resource={d} placement="collection.row" />
+          <ResourceExtensionSurface
+            resourceType="inference-service"
+            resourceKey={`${d.namespace}/${d.release}`}
+            resource={d}
+            placement="collection.row"
+            fallback={<ServiceRelationshipBadge service={d} compact />}
+          />
         </div>
       ),
     },
@@ -120,8 +129,12 @@ export function InferenceList() {
 
   const writeBlocked = (d: Deployment, untracked = false, adaptive = false): boolean | string => {
     const action = adaptive ? "upgrade" : "uninstall";
-    const extensionBlocked = evaluateResourceAction("inference-service", `${d.namespace}/${d.release}`, d, action);
+    const extensionBlocked = evaluateAction(`${d.namespace}/${d.release}`, d, action);
     if (extensionBlocked) return extensionBlocked;
+    const rel = serviceRelationship(d);
+    if (rel.owned) return t("disabled.serviceManaged");
+    if (action === "uninstall" && rel.uninstallLocked) return t("disabled.serviceAssigned");
+    if (rel.assignmentLocked && !(adaptive && rel.adaptiveOnly)) return t("disabled.serviceAssigned");
     return readOnly ? t("disabled.readOnly") : isUninstalling(d) ? t("disabled.uninstalling") : untracked && d.external ? t("disabled.external") : untracked && !d.model ? t("disabled.untracked") : false;
   };
 

@@ -14,7 +14,10 @@ import { Provenance } from "@swiss/components/Provenance";
 import { useT } from "@/modules/inferences/i18n";
 import { modelLine, parseTab, releaseState, sloBlocked, visibleTabs, type Tab } from "@/modules/inferences/lib";
 import { evaluateResourceAction } from "@/extensions/registry";
+import { extractServicePolicy, useResourceExtensionData } from "@/extensions/queries";
 import { ResourceExtensionSurface } from "@/extensions/surface";
+import { serviceRelationship } from "./service-relationship";
+import { ServiceRelationshipBadge } from "@/modules/inferences/components/ServiceOwnership";
 import { statusOf } from "@/modules/inferences/components/StatusDot";
 import { DeploySheet } from "@/modules/inferences/components/DeploySheet";
 import { UninstallDialog } from "@/modules/inferences/components/UninstallDialog";
@@ -66,6 +69,10 @@ export function InferenceDetail() {
   });
 
   const s = status.data;
+  const resourceKey = `${namespace}/${release}`;
+  const extensionData = useResourceExtensionData("inference-service", s ? [{ resourceKey, resource: s }] : []);
+  const loadedData = extensionData.get(resourceKey);
+  const policy = extractServicePolicy(loadedData);
   const visible = visibleTabs({ plan: !!plan.data });
   const tab = parseTab(search.get("tab"), visible);
   const setTab = (next: Tab, pod?: string) =>
@@ -108,18 +115,26 @@ export function InferenceDetail() {
 
   const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
   const removing = isUninstalling(s);
-  const resourceKey = `${namespace}/${release}`;
-  const actionBlocked = (action: string) => evaluateResourceAction("inference-service", resourceKey, s, action);
-  const blockedWrite = actionBlocked("uninstall") || (readOnly ? t("disabled.readOnly") : removing ? t("disabled.uninstalling") : false);
-  const upgradeBlocked = actionBlocked("upgrade") || (readOnly ? t("disabled.readOnly") : removing ? t("disabled.uninstalling") : false);
-  const sloBlockedByExtension = actionBlocked("slo");
+  const { owned, referenced, assignmentLocked, adaptiveOnly, uninstallLocked } = serviceRelationship(s, { mutable: policy?.mutable });
+  const actionBlocked = (action: string) => evaluateResourceAction("inference-service", resourceKey, s, action, loadedData);
+  const writeUnavailable = readOnly ? t("disabled.readOnly") : removing ? t("disabled.uninstalling") : false;
+  const baseWriteBlocked = owned ? t("disabled.serviceManaged") : assignmentLocked ? t("disabled.serviceAssigned") : writeUnavailable;
+  const blockedWrite = actionBlocked("uninstall") || (uninstallLocked ? t("disabled.serviceAssigned") : baseWriteBlocked);
+  const upgradeBlocked = actionBlocked("upgrade") || (adaptiveOnly ? writeUnavailable : baseWriteBlocked);
+  const sloLocked = owned || (referenced && !s.assignedTo?.verified);
+  const sloViewOnly = !!policy?.slo?.inherited && !!policy.slo.config && !sloLocked;
+  const sloWriteBlocked =
+    (sloLocked ? (owned ? t("disabled.serviceManaged") : t("disabled.serviceAssigned")) : false) ||
+    actionBlocked("slo") ||
+    writeUnavailable;
+  const sloButtonBlocked = sloViewOnly ? false : sloWriteBlocked;
   const external = s.external;
   const untracked = !plan.data && plan.isError;
   const source = plan.data?.source;
   const model = modelLine(source ?? {}) || s.model;
   const pods = s.pods.map((p) => p.name);
-  const blocked = sloBlocked(s, plan.data);
-  const sloOpen = !sloBlockedByExtension && !removing && (editingSLO || (sloSetup && blocked !== "off" && s.planStatus?.phase !== "failed"));
+  const blocked = policy?.slo?.inherited ? (s.planStatus?.phase !== "applied" ? "pending" : undefined) : sloBlocked(s, plan.data);
+  const sloOpen = !sloLocked && !removing && (editingSLO || (sloSetup && blocked !== "off" && s.planStatus?.phase !== "failed"));
   const closeSLO = () => {
     setEditingSLO(false);
     if (!sloSetup) return;
@@ -142,7 +157,7 @@ export function InferenceDetail() {
             {
               key: "slo",
               label: t("actions.slo"),
-              disabled: sloBlockedByExtension || blockedWrite || (external ? t("disabled.external") : blocked === "off" ? t("disabled.sloOff") : blocked === "pending" ? t("disabled.sloPending") : false),
+              disabled: sloButtonBlocked || (external ? t("disabled.external") : blocked === "off" ? t("disabled.sloOff") : blocked === "pending" ? t("disabled.sloPending") : false),
               onClick: () => setEditingSLO(true),
             },
             {
@@ -167,7 +182,13 @@ export function InferenceDetail() {
           ]}
           metaColumns={4}
         />
-        <ResourceExtensionSurface resourceType="inference-service" resourceKey={resourceKey} resource={s} placement="resource.header" />
+        <ResourceExtensionSurface
+          resourceType="inference-service"
+          resourceKey={resourceKey}
+          resource={s}
+          placement="resource.header"
+          fallback={<ServiceRelationshipBadge service={s} />}
+        />
         <PanelTabs items={visible.map((key) => ({ value: key, label: t(`tabs.${key}`), count: counts[key] }))} />
 
         <TabsContent value="overview">
@@ -189,7 +210,15 @@ export function InferenceDetail() {
           <Endpoint namespace={namespace} release={release} status={s} access={false} />
         </TabsContent>
         <TabsContent value="versions">
-          <Versions namespace={namespace} release={release} rollbackBlocked={actionBlocked("rollback") || (removing ? t("disabled.uninstalling") : readOnly || !plan.data ? t("disabled.readOnly") : false)} />
+          <Versions
+            namespace={namespace}
+            release={release}
+            rollbackBlocked={
+              actionBlocked("rollback") ||
+              (referenced ? t("disabled.serviceAssigned") : baseWriteBlocked) ||
+              (!plan.data ? t("disabled.untracked") : false)
+            }
+          />
         </TabsContent>
         <TabsContent value="runs">
           <Runs namespace={namespace} release={release} />
@@ -203,7 +232,14 @@ export function InferenceDetail() {
         )}
       </Tabs>
 
-      <SLOSheet target={sloOpen ? { namespace, release } : null} canEdit={!sloBlockedByExtension && !readOnly && !removing && !external} setup={sloSetup} waiting={blocked === "pending"} onClose={closeSLO} />
+      <SLOSheet
+        target={sloOpen ? { namespace, release } : null}
+        canEdit={!sloWriteBlocked && !external && policy?.slo?.canEdit !== false && !policy?.slo?.inherited}
+        sloPolicy={policy?.slo}
+        setup={sloSetup}
+        waiting={blocked === "pending"}
+        onClose={closeSLO}
+      />
       <DeploySheet target={upgrading && !upgradeBlocked && !removing ? { kind: "upgrade", namespace, release } : null} onClose={() => setUpgrading(false)} />
       <UninstallDialog
         target={uninstalling && !blockedWrite && !removing ? { namespace, release } : null}
