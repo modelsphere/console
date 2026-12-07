@@ -20,8 +20,13 @@ func cacheControl(name string) string {
 }
 
 // spa serves the single-page app: a real file when it exists, index.html
-// otherwise, so client-side routes resolve. /api/* never reaches here.
+// otherwise, so client-side routes resolve. Unmatched /api/* and /oapis/*
+// return JSON 404 rather than the SPA shell.
 func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/oapis/") {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")

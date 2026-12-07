@@ -76,12 +76,12 @@ backends: []
 #   swiss.enabled: true   install it with this release, from the swiss chart
 #   externalSwiss.url     use one installed elsewhere
 #
-# Either way console wires itself to it the same way:
+# Either way console wires itself to it through a ReverseProxy CR:
 #
-#   /api/deploy         proxied to swissd
-#   swissd's login      stays on; console sends swissd's front-proxy key, so only
-#                       console gets in without the password, and swissd takes
-#                       console's user as the caller
+#   /oapis/swiss.modelsphere.dev/v1alpha1/*   proxied to swissd (/api/*)
+#   swissd's login      stays on; the ReverseProxy sends swissd's front-proxy
+#                       key, so only console gets in without the password, and
+#                       swissd takes console's X-Remote-User as the caller
 #   playground.gateway  swissd's site profile, unless playground.gateway names
 #                       something else
 #
@@ -100,10 +100,16 @@ swiss:
   enabled: false
   auth:
     proxyKey: true
+  reverseProxy:
+    enabled: true
 
 # A swissd installed elsewhere, with swiss.enabled off.
 #
 #   url       its API: http://<service>.<namespace>.svc:<port>/api
+#   reverseProxy.enabled
+#             renders a ReverseProxy CR in this release's namespace targeting
+#             externalSwiss.url. Set false if the external swiss release already
+#             manages its own ReverseProxy CR.
 #   proxyKey  a Secret in THIS release's namespace holding the swissd's front-proxy
 #             key (swiss chart auth.proxyKey, 0.6.0+). A Secret cannot be read
 #             across namespaces, so copy it from swissd's auth Secret:
@@ -115,9 +121,14 @@ swiss:
 #             the swiss chart's is <swiss-release>-profile in its namespace.
 externalSwiss:
   url: ""
+  reverseProxy:
+    enabled: true
   proxyKey:
     secretName: ""
     key: proxyKey
+    # Optional plaintext override for offline rendering (helm template / GitOps
+    # where lookup is disabled). Prefer secretName on live clusters.
+    value: ""
   profile: ""
 
 # Platform defaults consumed by plugin packages that declare host requirements.

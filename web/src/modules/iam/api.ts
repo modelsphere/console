@@ -56,26 +56,28 @@ export interface LoginRecord {
   userAgent?: string;
 }
 
+const IAM_API = "/oapis/iam.theriseunion.io/v1alpha1";
+
 export const api = {
-  listUsers: () => request<{ items: User[] }>("GET", "/api/iam/users"),
-  getUser: (name: string) => request<User>("GET", `/api/iam/users/${name}`),
-  createUser: (u: UserInput) => request<User>("POST", "/api/iam/users", u),
-  updateUser: (name: string, u: UserInput) => request<User>("PUT", `/api/iam/users/${name}`, u),
-  deleteUser: (name: string) => request<void>("DELETE", `/api/iam/users/${name}`),
+  listUsers: () => request<{ items: User[] }>("GET", `${IAM_API}/users`),
+  getUser: (name: string) => request<User>("GET", `${IAM_API}/users/${name}`),
+  createUser: (u: UserInput) => request<User>("POST", `${IAM_API}/users`, u),
+  updateUser: (name: string, u: UserInput) => request<User>("PUT", `${IAM_API}/users/${name}`, u),
+  deleteUser: (name: string) => request<void>("DELETE", `${IAM_API}/users/${name}`),
 
-  listRoles: () => request<{ items: Role[] }>("GET", "/api/iam/roles"),
+  listRoles: () => request<{ items: Role[] }>("GET", `${IAM_API}/iamroles`),
   createRole: (r: { name: string; rules: PolicyRule[]; uiPermissions?: string[] }) =>
-    request<Role>("POST", "/api/iam/roles", r),
-  deleteRole: (name: string) => request<void>("DELETE", `/api/iam/roles/${name}`),
+    request<Role>("POST", `${IAM_API}/iamroles`, r),
+  deleteRole: (name: string) => request<void>("DELETE", `${IAM_API}/iamroles/${name}`),
 
-  listBindings: () => request<{ items: Binding[] }>("GET", "/api/iam/rolebindings"),
+  listBindings: () => request<{ items: Binding[] }>("GET", `${IAM_API}/iamrolebindings`),
   createBinding: (b: { name: string; role: string; subjects: Subject[] }) =>
-    request<Binding>("POST", "/api/iam/rolebindings", b),
-  deleteBinding: (name: string) => request<void>("DELETE", `/api/iam/rolebindings/${name}`),
+    request<Binding>("POST", `${IAM_API}/iamrolebindings`, b),
+  deleteBinding: (name: string) => request<void>("DELETE", `${IAM_API}/iamrolebindings/${name}`),
 
   listLoginRecords: (user?: string) =>
     request<{ items: LoginRecord[] }>(
       "GET",
-      `/api/iam/loginrecords${user ? `?user=${encodeURIComponent(user)}` : ""}`,
+      `${IAM_API}/loginrecords${user ? `?user=${encodeURIComponent(user)}` : ""}`,
     ),
 };

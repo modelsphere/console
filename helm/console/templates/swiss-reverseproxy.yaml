@@ -1,0 +1,53 @@
+{{- include "console.swiss.validate" . -}}
+{{- $ext := .Values.externalSwiss -}}
+{{- $rp := $ext.reverseProxy | default dict -}}
+{{- $rpEnabled := true -}}
+{{- if hasKey $rp "enabled" -}}
+{{- $rpEnabled = $rp.enabled -}}
+{{- end -}}
+{{- if and (not .Values.swiss.enabled) $ext.url $rpEnabled }}
+{{- $parsed := urlParse $ext.url -}}
+{{- $scheme := $parsed.scheme | default "http" -}}
+{{- $hostPort := splitList ":" $parsed.host -}}
+{{- $host := index $hostPort 0 -}}
+{{- $port := ternary 443 80 (eq $scheme "https") -}}
+{{- if gt (len $hostPort) 1 -}}
+{{- $port = index $hostPort 1 | int -}}
+{{- end -}}
+{{- $basePath := trimSuffix "/" ($parsed.path | default "") -}}
+{{- $proxyKey := $ext.proxyKey.value | default "" -}}
+{{- if and (not $proxyKey) $ext.proxyKey.secretName -}}
+{{- $sec := lookup "v1" "Secret" .Release.Namespace $ext.proxyKey.secretName -}}
+{{- $keyName := $ext.proxyKey.key | default "proxyKey" -}}
+{{- if and $sec $sec.data (index $sec.data $keyName) -}}
+{{- $proxyKey = index $sec.data $keyName | b64dec -}}
+{{- end -}}
+{{- end -}}
+apiVersion: iam.theriseunion.io/v1alpha1
+kind: ReverseProxy
+metadata:
+  name: {{ include "console.fullname" . }}-swiss
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.labels" . | nindent 4 }}
+    modelsphere.dev/backend: swiss
+spec:
+  matcher:
+    method: "*"
+    path: /oapis/swiss.modelsphere.dev/v1alpha1/*
+  upstream:
+    scheme: {{ $scheme | quote }}
+    host: {{ $host | quote }}
+    port: {{ $port }}
+  directives:
+    authProxy: true
+    rewrite:
+      - from: '^/oapis/swiss\.modelsphere\.dev/v1alpha1(/.*)?$'
+        to: {{ printf "%s$1" $basePath | quote }}
+    headerUp:
+      {{- if $proxyKey }}
+      - {{ printf "Authorization Bearer %s" $proxyKey | quote }}
+      {{- else }}
+      - "-Authorization"
+      {{- end }}
+{{- end }}

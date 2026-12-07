@@ -15,7 +15,7 @@ function isDirective(v: unknown): v is RouteDirective {
 
 export async function readRouteOptions(route?: string, signal?: AbortSignal): Promise<RouteOptions | null> {
   const query = route ? `?${new URLSearchParams({ route })}` : "";
-  const res = await apiFetch(`/api/llm/route-options${query}`, { signal });
+  const res = await apiFetch(`/oapis/router.modelsphere.dev/v1alpha1/route-options${query}`, { signal });
   if (res.status === 404) return null;
   if (!res.ok) {
     const body = await res.json().catch(() => null);

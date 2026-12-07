@@ -13,6 +13,7 @@ import type {
   Run,
 } from "@swiss/lib/api";
 import { isUninstalling, rowPhase } from "@swiss/lib/phase";
+import { layersOf } from "@swiss/components/Provenance";
 import { enginesMove, scalerFailing, scalerHold } from "@swiss/lib/scaler";
 
 export type Tone = "success" | "info" | "warning" | "error" | "muted";
@@ -68,9 +69,16 @@ export function parseTab(raw: string | null, visible: readonly Tab[]): Tab {
 
 // Copied from swiss's DeploymentDetail, where it is not exported.
 export function sloEnabled(plan?: Plan): boolean {
-  const raw = plan?.layers?.form?.sloRequirement;
-  if (!raw || typeof raw !== "object") return false;
-  return (raw as { enabled?: boolean }).enabled === true;
+  if (!plan) return false;
+  const raw = plan.layers?.form?.sloRequirement;
+  if (raw && typeof raw === "object" && (raw as { enabled?: boolean }).enabled === true) return true;
+  let routeSLO: boolean | undefined;
+  for (const layer of layersOf(plan)) {
+    const slo = (plan.layers[layer] as { modelRoute?: { slo?: { enabled?: boolean } | null } } | undefined)?.modelRoute?.slo;
+    if (slo === null) routeSLO = false;
+    else if (slo && typeof slo.enabled === "boolean") routeSLO = slo.enabled;
+  }
+  return routeSLO === true;
 }
 
 // Why editing the SLO is greyed out, or undefined when it can be edited: swiss's

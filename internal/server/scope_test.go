@@ -73,10 +73,10 @@ func names(t *testing.T, body []byte) []string {
 
 func TestRolePagesListPlatformScopeOnly(t *testing.T) {
 	h, admin := scopedServer(t)
-	if got := names(t, do(h, "GET", "/api/iam/roles", admin, "").Body.Bytes()); len(got) != 1 || got[0] != "platform-global-admin" {
+	if got := names(t, do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/iamroles", admin, "").Body.Bytes()); len(got) != 1 || got[0] != "platform-global-admin" {
 		t.Fatalf("roles = %v, want [platform-global-admin]", got)
 	}
-	if got := names(t, do(h, "GET", "/api/iam/rolebindings", admin, "").Body.Bytes()); len(got) != 1 || got[0] != "platform-global-admin-admin" {
+	if got := names(t, do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, "").Body.Bytes()); len(got) != 1 || got[0] != "platform-global-admin-admin" {
 		t.Fatalf("bindings = %v, want [platform-global-admin-admin]", got)
 	}
 }
@@ -84,10 +84,10 @@ func TestRolePagesListPlatformScopeOnly(t *testing.T) {
 func TestOtherScopesAreOutOfReach(t *testing.T) {
 	h, admin := scopedServer(t)
 	for _, c := range []struct{ method, path, body string }{
-		{"GET", "/api/iam/roles/namespace-aaa-1-admin", ""},
-		{"PUT", "/api/iam/roles/namespace-aaa-1-admin", `{"rules":[]}`},
-		{"DELETE", "/api/iam/roles/namespace-aaa-1-admin", ""},
-		{"DELETE", "/api/iam/rolebindings/namespace-aaa-1-admin-admin", ""},
+		{"GET", "/oapis/iam.theriseunion.io/v1alpha1/iamroles/namespace-aaa-1-admin", ""},
+		{"PUT", "/oapis/iam.theriseunion.io/v1alpha1/iamroles/namespace-aaa-1-admin", `{"rules":[]}`},
+		{"DELETE", "/oapis/iam.theriseunion.io/v1alpha1/iamroles/namespace-aaa-1-admin", ""},
+		{"DELETE", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings/namespace-aaa-1-admin-admin", ""},
 	} {
 		if rec := do(h, c.method, c.path, admin, c.body); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s: expected 404, got %d %s", c.method, c.path, rec.Code, rec.Body.String())
@@ -98,10 +98,10 @@ func TestOtherScopesAreOutOfReach(t *testing.T) {
 func TestCannotBindAPlatformSubjectToAnotherScopesRole(t *testing.T) {
 	h, admin := scopedServer(t)
 	body := `{"name":"sneaky","role":"namespace-aaa-1-admin","subjects":[{"kind":"User","name":"bob"}]}`
-	if rec := do(h, "POST", "/api/iam/rolebindings", admin, body); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "POST", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, body); rec.Code != http.StatusBadRequest {
 		t.Fatalf("binding to a namespace-scoped role: expected 400, got %d %s", rec.Code, rec.Body.String())
 	}
-	if got := names(t, do(h, "GET", "/api/iam/rolebindings", admin, "").Body.Bytes()); len(got) != 1 {
+	if got := names(t, do(h, "GET", "/oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", admin, "").Body.Bytes()); len(got) != 1 {
 		t.Fatalf("a binding was created anyway: %v", got)
 	}
 }

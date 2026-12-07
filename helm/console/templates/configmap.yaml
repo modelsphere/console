@@ -1,3 +1,4 @@
+{{- include "console.swiss.validate" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -26,20 +27,6 @@ data:
         {{- end }}
         {{- with .writePermission }}
         writePermission: {{ . | quote }}
-        {{- end }}
-      {{- end }}
-      {{- $swissd := include "console.swiss.backend" . }}
-      {{- if $swissd }}
-      {{- $swissd = $swissd | fromJson }}
-      {{- range .Values.backends }}
-      {{- if eq .name "swiss" }}{{ fail "backends names \"swiss\" and swiss.enabled or externalSwiss.url adds one; drop the backends entry" }}{{ end }}
-      {{- end }}
-      # swissd: see the swiss and externalSwiss sections of values.
-      - name: swiss
-        prefix: /api/deploy
-        url: {{ $swissd.url | quote }}
-        {{- if $swissd.secretName }}
-        apiKeyEnv: SWISS_PROXY_KEY
         {{- end }}
       {{- end }}
       {{- $gw := .Values.playground.gateway }}

@@ -13,7 +13,7 @@ import { apiFetch, useModulePath } from "@/shell";
 export { useLocation, useParams, useSearchParams } from "react-router";
 
 // console proxies this prefix to swissd's /api (console.yaml backends: swiss).
-const API_BASE = "/api/deploy";
+const API_BASE = "/oapis/swiss.modelsphere.dev/v1alpha1";
 
 // apiPath maps swissd's own path ("/api/catalog") onto the console proxy.
 export function apiPath(path: string): string {

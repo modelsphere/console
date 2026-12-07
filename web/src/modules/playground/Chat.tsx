@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Label, PageBanner } from "@modelsphere/ui";
 import { Eraser, FlaskConical } from "lucide-react";
 import { buildPayload } from "@/modules/playground/api";
+import { AuthKeySelect } from "@/modules/playground/components/AuthKeySelect";
 import { Composer } from "@/modules/playground/components/Composer";
 import { ModelSelect, NoModels, useModels, useTarget } from "@/modules/playground/components/ModelSelect";
 import { ParamsPanel } from "@/modules/playground/components/ParamsPanel";
@@ -16,12 +17,13 @@ export function Chat() {
   const t = useT();
   const models = useModels();
   const [model, setModel] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [form, setForm] = useState<ParamsForm>(DEFAULT_FORM);
   // model is the picked deployment's route; target is that deployment while it
   // is still listed and ready.
   const target = useTarget(model);
   const params = useMemo(() => toChatParams(target?.model ?? "", form, target?.id), [target?.model, target?.id, form]);
-  const chat = useChat(params);
+  const chat = useChat(params, apiKey);
 
   useEffect(() => {
     const first = models.data?.find((m) => m.ready)?.id;
@@ -63,6 +65,10 @@ export function Chat() {
                 ) : (
                   <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p>
                 )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="pg-auth-key">{t("auth.label")}</Label>
+                <AuthKeySelect id="pg-auth-key" onChange={setApiKey} />
               </div>
               <ParamsPanel form={form} onChange={setForm} idPrefix="pg" />
               <p className="text-xs text-muted-foreground">{t("chat.sessionHint")}</p>

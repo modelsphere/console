@@ -58,7 +58,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// There is no seeded password to rotate when nobody logs in.
-		if s.cfg.Server.Auth.Disabled || !strings.HasPrefix(r.URL.Path, "/api/") || isPasswordResetPath(r) {
+		if s.cfg.Server.Auth.Disabled || (!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/oapis/")) || isPasswordResetPath(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -81,8 +81,8 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 }
 
 func isPasswordResetPath(r *http.Request) bool {
-	return r.Method == http.MethodGet && r.URL.Path == "/api/me" ||
-		r.Method == http.MethodPost && r.URL.Path == "/api/me/password"
+	return r.Method == http.MethodGet && r.URL.Path == "/oapis/console.modelsphere.dev/v1alpha1/me" ||
+		r.Method == http.MethodPost && r.URL.Path == "/oapis/console.modelsphere.dev/v1alpha1/me/password"
 }
 
 // bearerToken reads the token from the Authorization header, falling back to a
@@ -105,7 +105,7 @@ func isPublic(path string) bool {
 		return true
 	case path == "/oauth/token", strings.HasPrefix(path, "/.well-known/"):
 		return true
-	case !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/oauth/"):
+	case !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/oapis/") && !strings.HasPrefix(path, "/oauth/"):
 		// SPA routes and static assets.
 		return true
 	}

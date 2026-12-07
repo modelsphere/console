@@ -97,8 +97,9 @@ func TestHelmAuthEnabledStillNeedsASigningKey(t *testing.T) {
 	}
 }
 
-// The swiss subchart: console proxies to its Service with swissd's front-proxy
-// key and reads its site profile, and swissd keeps its own login on.
+// The swiss subchart: swissd is wired via its ReverseProxy CR rather than a
+// static console.yaml backend entry, console reads its site profile for the
+// gateway, and swissd keeps its own login on.
 func TestHelmSwissSubchartIsWiredIn(t *testing.T) {
 	on := []string{"--set", "swiss.enabled=true", "--set", "swiss.rbac.namespaces={models}"}
 	c := renderChartConfig(t, on...)
@@ -110,8 +111,8 @@ func TestHelmSwissSubchartIsWiredIn(t *testing.T) {
 	for _, b := range c.Backends {
 		byName[b.Name] = b
 	}
-	if b := byName["swiss"]; b.URL != "http://console-swiss.modelsphere.svc:80/api" || b.APIKeyEnv != "SWISS_PROXY_KEY" {
-		t.Fatalf("swiss backend = %+v, want the subchart's Service with its proxy key", b)
+	if _, staticSwiss := byName["swiss"]; staticSwiss {
+		t.Fatalf("swiss must not be emitted as a static console.yaml backend: %+v", byName["swiss"])
 	}
 	if g := byName["llm"].Gateway; g == nil || g.Profile != "modelsphere/console-swiss-profile" {
 		t.Fatalf("llm backend = %+v, want swissd's site profile", byName["llm"])
@@ -139,8 +140,8 @@ func helmTemplate(t *testing.T, args ...string) (string, error) {
 	return string(out), err
 }
 
-// A swissd installed elsewhere is wired the way the subchart is: its URL, its
-// proxy key from a Secret in console's namespace, its site profile.
+// A swissd installed elsewhere is wired via a ReverseProxy CR targeting
+// externalSwiss.url and its site profile feeds the Playground gateway.
 func TestHelmExternalSwissIsWiredIn(t *testing.T) {
 	example := filepath.Join("..", "..", "helm", "console", "values-existing-stack.example.yaml")
 	c := renderChartConfig(t, "--values", example)
@@ -148,19 +149,38 @@ func TestHelmExternalSwissIsWiredIn(t *testing.T) {
 	for _, b := range c.Backends {
 		byName[b.Name] = b
 	}
-	if b := byName["swiss"]; b.URL != "http://swiss.swiss-system.svc:80/api" || b.APIKeyEnv != "SWISS_PROXY_KEY" {
-		t.Fatalf("swiss backend = %+v, want externalSwiss.url with its proxy key", b)
+	if _, staticSwiss := byName["swiss"]; staticSwiss {
+		t.Fatalf("externalSwiss must be wired via ReverseProxy CR, not static backend: %+v", byName["swiss"])
 	}
 	if g := byName["llm"].Gateway; g == nil || g.Profile != "swiss-system/swiss-profile" {
 		t.Fatalf("llm backend = %+v, want externalSwiss.profile", byName["llm"])
 	}
 
-	deploy, err := helmTemplate(t, "--values", example, "--show-only", "templates/deployment.yaml")
+	rp, err := helmTemplate(t, "--values", example, "--set", "externalSwiss.proxyKey.value=test-key", "--show-only", "templates/swiss-reverseproxy.yaml")
 	if err != nil {
-		t.Fatalf("helm template: %v\n%s", err, deploy)
+		t.Fatalf("helm template: %v\n%s", err, rp)
 	}
-	if !strings.Contains(deploy, `name: "swiss-proxy-key"`) || !strings.Contains(deploy, `key: "proxyKey"`) {
-		t.Fatalf("SWISS_PROXY_KEY is not read from externalSwiss.proxyKey:\n%s", deploy)
+	for _, want := range []string{
+		"kind: ReverseProxy",
+		"modelsphere.dev/backend: swiss",
+		"path: /oapis/swiss.modelsphere.dev/v1alpha1/*",
+		`host: "swiss.swiss-system.svc"`,
+		"port: 80",
+		"authProxy: true",
+		`to: "/api$1"`,
+		`"Authorization Bearer test-key"`,
+	} {
+		if !strings.Contains(rp, want) {
+			t.Fatalf("swiss ReverseProxy missing %q:\n%s", want, rp)
+		}
+	}
+
+	disabled, err := helmTemplate(t, "--values", example, "--set", "externalSwiss.reverseProxy.enabled=false")
+	if err != nil {
+		t.Fatalf("helm template with reverseProxy disabled: %v\n%s", err, disabled)
+	}
+	if strings.Contains(disabled, "kind: ReverseProxy") {
+		t.Fatalf("externalSwiss.reverseProxy.enabled=false must not emit ReverseProxy:\n%s", disabled)
 	}
 }
 

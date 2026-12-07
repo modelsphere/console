@@ -48,7 +48,7 @@ func TestEventsByRelease(t *testing.T) {
 		series,
 	)
 	tok := login(t, h, "admin", "admin-pw")
-	rec := do(h, "GET", "/api/k8s/namespaces/ai/events?prefix=qwen", tok, "")
+	rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/events?prefix=qwen", tok, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -74,7 +74,7 @@ func TestEventsByRelease(t *testing.T) {
 func TestWorkloadNeedsGrant(t *testing.T) {
 	h := workloadServer(t)
 	tok := login(t, h, "bob", "bob-pw")
-	for _, path := range []string{"/api/k8s/namespaces/ai/events", "/api/k8s/namespaces/ai/pods/p", "/api/k8s/namespaces/ai/pods/p/log"} {
+	for _, path := range []string{"/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/events", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/p", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/p/log"} {
 		if rec := do(h, "GET", path, tok, ""); rec.Code != http.StatusForbidden {
 			t.Errorf("%s: status %d, want 403", path, rec.Code)
 		}
@@ -100,7 +100,7 @@ func TestPodContainers(t *testing.T) {
 	}
 	h := workloadServer(t, pod)
 	tok := login(t, h, "admin", "admin-pw")
-	rec := do(h, "GET", "/api/k8s/namespaces/ai/pods/qwen-7d9f-x", tok, "")
+	rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/qwen-7d9f-x", tok, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -121,7 +121,7 @@ func TestPodContainers(t *testing.T) {
 			t.Errorf("container %d: %+v, want %+v", i, got.Containers[i], want[i])
 		}
 	}
-	if rec := do(h, "GET", "/api/k8s/namespaces/ai/pods/gone", tok, ""); rec.Code != http.StatusNotFound {
+	if rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/gone", tok, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing pod: status %d", rec.Code)
 	}
 }
@@ -132,7 +132,7 @@ func TestPodsByRelease(t *testing.T) {
 	}
 	h := workloadServer(t, pod("qwen-7d9f-x"), pod("qwen-cart-5c6d-y"), pod("qwenx-1"), pod("other"))
 	tok := login(t, h, "admin", "admin-pw")
-	rec := do(h, "GET", "/api/k8s/namespaces/ai/pods?prefix=qwen", tok, "")
+	rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods?prefix=qwen", tok, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -144,7 +144,7 @@ func TestPodsByRelease(t *testing.T) {
 		t.Fatalf("got %+v", got.Items)
 	}
 	bob := login(t, h, "bob", "bob-pw")
-	if rec := do(h, "GET", "/api/k8s/namespaces/ai/pods", bob, ""); rec.Code != http.StatusForbidden {
+	if rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods", bob, ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("bob: status %d", rec.Code)
 	}
 }
@@ -152,14 +152,14 @@ func TestPodsByRelease(t *testing.T) {
 func TestPodLog(t *testing.T) {
 	h := workloadServer(t, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ai"}})
 	tok := login(t, h, "admin", "admin-pw")
-	rec := do(h, "GET", "/api/k8s/namespaces/ai/pods/p/log?container=engine&tailLines=100", tok, "")
+	rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/p/log?container=engine&tailLines=100", tok, "")
 	if rec.Code != http.StatusOK || rec.Body.String() != "fake logs" {
 		t.Fatalf("status %d body %q", rec.Code, rec.Body)
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 		t.Fatalf("content type %q", ct)
 	}
-	if rec := do(h, "GET", "/api/k8s/namespaces/ai/pods/p/log?tailLines=-1", tok, ""); rec.Code != http.StatusBadRequest {
+	if rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/pods/p/log?tailLines=-1", tok, ""); rec.Code != http.StatusBadRequest {
 		t.Fatalf("negative tail: status %d", rec.Code)
 	}
 }
@@ -167,7 +167,7 @@ func TestPodLog(t *testing.T) {
 func TestWorkloadWithoutClientset(t *testing.T) {
 	h := testServer(t).Handler()
 	tok := login(t, h, "admin", "admin-pw")
-	if rec := do(h, "GET", "/api/k8s/namespaces/ai/events", tok, ""); rec.Code != http.StatusServiceUnavailable {
+	if rec := do(h, "GET", "/oapis/resources.modelsphere.dev/v1alpha1/namespaces/ai/events", tok, ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status %d", rec.Code)
 	}
 }

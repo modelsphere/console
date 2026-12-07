@@ -50,10 +50,14 @@ import { SECTIONS, chartChoice, clusterTaints, defaultServiceId, pipelineState, 
 import { DeployForm } from "@/modules/inferences/components/DeployForm";
 import { OverrideYamlButton, helmValuesQueryOptions, type HelmValuesSource } from "@/modules/inferences/components/OverrideYaml";
 import { ExperimentalBadge } from "@/modules/inferences/components/InstallMethodLabel";
-import { AdaptivePlanChangedError, composeAdaptivePlan, withAdaptiveConcurrency } from "../adaptive-concurrency";
+import { AdaptivePlanChangedError, composeAdaptivePlan, composeReferencedPlan, isAdaptiveOption, withAdaptiveConcurrency } from "../adaptive-concurrency";
 import { composeRecoveryPlan, RecoveryPlanChangedError } from "../recovery-compose";
 import { RecoveryFields } from "./RecoveryFields";
 import { mergeValues, planValues, recoveryError, recoveryInputError, recoverySettings, withRecovery } from "../recovery";
+import { extractServicePolicy, useResourceExtensionData } from "@/extensions/queries";
+import { mergeEditLayerYAML } from "../edit-layer";
+import { serviceRelationship } from "../service-relationship";
+import { assertProductionBinding, ProductionBindingChangedError } from "../production-binding";
 import { readRouteOptions } from "@/modules/inferences/api";
 
 export type DeployTarget =
@@ -167,12 +171,6 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const checkedInputs = useDebounced(form.inputs, CHECK_MS);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
   const [upgradeSeed, setUpgradeSeed] = useState<Form>();
-  useEffect(() => {
-    if (!upgrade || !seedPlan || !v || profile.isPending || upgradeSeed) return;
-    const seeded = formFromPlan(seedPlan, gpuSpecs, v);
-    setUpgradeSeed(seeded);
-    setForm(seeded);
-  }, [upgrade, seedPlan, v, profile.isPending, gpuSpecs, upgradeSeed]);
   const catalogRoute = useMemo(() => {
     if (!upgrade || !seedPlan) return undefined;
     const base = upgradeSeed ?? formFromPlan(seedPlan);
@@ -221,16 +219,48 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
 
   const release = upgrade ? target.release : form.serviceId || defaultServiceId(target.model);
   const namespace = upgrade ? target.namespace : form.namespace || cluster.data?.namespace || "";
-  const live = useQuery({ queryKey: ["status", namespace, release], queryFn: () => api.status(namespace, release), enabled: step === "review" && !!release && !!namespace });
+  const live = useQuery({ queryKey: ["status", namespace, release], queryFn: () => api.status(namespace, release), enabled: (upgrade || step === "review") && !!release && !!namespace });
+  const resourceKey = `${namespace}/${release}`;
+  const extensionData = useResourceExtensionData(
+    "inference-service",
+    upgrade && live.data ? [{ resourceKey, resource: live.data }] : [],
+  );
+  const policy = extractServicePolicy(extensionData.get(resourceKey));
 
   // A product the variant does not list is one swissd takes only as forced.
   const forceGpuProducts = unlistedProducts(v?.requires.gpuProduct, form.gpuProducts).length > 0;
-  const change = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
+  const rel = serviceRelationship(live.data ?? {}, { mutable: policy?.mutable });
+  const productionReferenced = upgrade && rel.productionReferenced;
+  const adaptiveOnly = upgrade && rel.adaptiveOnly;
+  const assignmentBlocked = rel.owned || (rel.assignmentLocked && !adaptiveOnly);
+  useEffect(() => {
+    if (!upgrade || !seedPlan || upgradeSeed) return;
+    if (!adaptiveOnly && (!v || profile.isPending)) return;
+    const seeded = formFromPlan(seedPlan, gpuSpecs, adaptiveOnly ? undefined : v);
+    setUpgradeSeed(seeded);
+    setForm(seeded);
+  }, [upgrade, seedPlan, adaptiveOnly, v, profile.isPending, gpuSpecs, upgradeSeed]);
+  const change = (patch: Partial<Form>) =>
+    setForm((f) =>
+      adaptiveOnly
+        ? {
+            ...f,
+            adaptiveCc: patch.adaptiveCc ?? f.adaptiveCc,
+            adaptiveCcMinFrac: patch.adaptiveCcMinFrac ?? f.adaptiveCcMinFrac,
+            nginxExtras: patch.nginxExtras
+              ? [
+                  ...f.nginxExtras.filter((row) => !isAdaptiveOption(row.key, routeOptions.data)),
+                  ...patch.nginxExtras.filter((row) => isAdaptiveOption(row.key, routeOptions.data)),
+                ]
+              : f.nginxExtras,
+          }
+        : { ...f, ...patch },
+    );
   const inputsAnnotation = upgrade ? seedPlan?.additionalAnnotations?.[INPUTS_ANNOTATION] : undefined;
   const inputs = inputRows(v?.inputs, profile.data?.profile, entry.data?.model.source?.hf ?? "", modelName ?? "", v?.values, upgrade ? seedPlan?.layers?.form : undefined, inputsAnnotation);
   const droppedInputs = upgrade && entry.data ? releaseInputState(v?.inputs ?? [], v?.values, seedPlan?.layers?.form, inputsAnnotation).dropped : [];
   // A profile swissd did not parse is not written to from here.
-  const canRemember = profile.data?.yaml !== undefined && !profile.data.error && !!cluster.data?.allowDeploy;
+  const canRemember = !adaptiveOnly && profile.data?.yaml !== undefined && !profile.data.error && !!cluster.data?.allowDeploy;
   const saves = canRemember ? siteSaves(inputs, form.inputs, remember) : [];
   // What a compose of f sends; the Override YAML editor's preview sends the same.
   const requestFor = (f: Form) => planRequest(
@@ -241,16 +271,17 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     profile.data?.profile,
   );
   // An upgrade waits for the profile too: it decides Monitor (planRequest).
-  const baseLoading = cluster.isPending || (upgrade && current.isPending) || profile.isPending || entry.isPending;
-  const error = cluster.error ?? current.error ?? entry.error;
+  const baseLoading = cluster.isPending || (upgrade && current.isPending) || (!adaptiveOnly && (profile.isPending || entry.isPending));
+  const error = cluster.error ?? current.error ?? (adaptiveOnly ? null : entry.error);
   const nextSeed = useMemo(() => (seedReady ? switchDefaults(siteDefaults, variantValues) : null), [seedReady, siteDefaults, variantValues]);
   const formSeeded = upgrade ? !!upgradeSeed : !!seed && !!nextSeed && JSON.stringify(seed) === JSON.stringify(nextSeed);
   const loading = baseLoading || (!error && !formSeeded);
   // Chart discovery (images and per-role chart defaults) runs once on open after
   // the form is seeded, on target changes, and on manual refresh.
   // Override YAML runs its own standalone dry-run when opened so form edits stay quiet.
-  const canDiscover = !loading && !error && !entry.isPlaceholderData && (!upgrade || !!recorded) && cluster.data?.allowDeploy !== false;
+  const canDiscover = !adaptiveOnly && !loading && !error && !entry.isPlaceholderData && (!upgrade || !!recorded) && cluster.data?.allowDeploy !== false;
   const compositionError = (error: unknown) => {
+    if (error instanceof ProductionBindingChangedError) return new Error(t("deploy.fields.productionBindingLocked"));
     if (error instanceof RecoveryPlanChangedError) return new Error(t("deploy.recovery.errors.changedPlan"));
     if (error instanceof AdaptivePlanChangedError) return new Error(t("deploy.fields.adaptiveChanged"));
     return error;
@@ -263,7 +294,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   );
   // Freeze the form and actions while prefill (initial seed, target variant
   // fetch, or chart dry-run discovery for resources/PD/images) is in flight.
-  const prefilling = loading || entry.isFetching || preview.fetching;
+  const prefilling = loading || (!adaptiveOnly && (entry.isFetching || preview.fetching));
   const valuesRequest = canDiscover
     ? withAdaptiveConcurrency(withRecovery(requestFor({ ...form, edits: "" }), recovery), form, routeOptions.data)
     : undefined;
@@ -281,11 +312,24 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
   const compose = useMutation({
     mutationFn: async () => {
       try {
+        if (adaptiveOnly) {
+          if (!current.data) throw new AdaptivePlanChangedError();
+          return await composeReferencedPlan(current.data, form, routeOptions.data, deployApi.plan);
+        }
         const inputError = recoveryInputError(recovery);
         if (inputError) throw new Error(t(`deploy.recovery.errors.${inputError}`));
-        const proposed = await composeRecoveryPlan(requestFor(form), recovery, (request) => composeAdaptivePlan(request, form, routeOptions.data, deployApi.plan, catalogName), catalogName);
+        const baseRequest = requestFor(form);
+        const composeRequest =
+          upgrade && policy?.editLayer
+            ? { ...baseRequest, editsYAML: mergeEditLayerYAML(baseRequest.editsYAML, policy.editLayer) }
+            : baseRequest;
+        const proposed = await composeRecoveryPlan(composeRequest, recovery, (request) => composeAdaptivePlan(request, form, routeOptions.data, deployApi.plan, catalogName), catalogName);
         const invalid = recoveryError(proposed, recovery);
         if (invalid) throw new Error(t(`deploy.recovery.errors.${invalid}`));
+        if (productionReferenced) {
+          if (!current.data) throw new ProductionBindingChangedError();
+          assertProductionBinding(current.data, proposed);
+        }
         return proposed;
       } catch (error) {
         throw compositionError(error);
@@ -336,7 +380,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
     compose.mutate();
   };
 
-  const readOnly = cluster.data && !cluster.data.allowDeploy;
+  const readOnly = (cluster.data ? !cluster.data.allowDeploy : false) || assignmentBlocked || (upgrade && (live.isPending || !!live.error));
   const keepOption = (label: string) => ({ value: KEEP, label });
 
   const targetFields = (
@@ -516,6 +560,16 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
             <AlertDescription>{t("deploy.review.readOnly")}</AlertDescription>
           </Alert>
         )}
+        {productionReferenced && (
+          <Alert>
+            <AlertDescription>{t("deploy.fields.productionBindingLocked")}</AlertDescription>
+          </Alert>
+        )}
+        {adaptiveOnly && (
+          <Alert>
+            <AlertDescription>{t("deploy.fields.assignedAdaptiveOnly")}</AlertDescription>
+          </Alert>
+        )}
         {routeOptions.error && (
           <Alert variant="warning"><TriangleAlert /><AlertDescription>{t("deploy.routeOptions.error", { error: routeOptions.error.message })}</AlertDescription></Alert>
         )}
@@ -534,8 +588,10 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               onChange={change}
               upgrade={upgrade}
               disabled={prefilling}
+              adaptiveOnly={adaptiveOnly}
+              bindingLocked={productionReferenced}
               submitted={submitted}
-              recovery={<RecoveryFields settings={recovery} onChange={(patch) => setRecoveryPatch((previous) => ({ ...previous, ...patch }))} />}
+              recovery={<RecoveryFields disabled={adaptiveOnly} settings={recovery} onChange={(patch) => setRecoveryPatch((previous) => ({ ...previous, ...patch }))} />}
               target={targetFields}
               cluster={cluster.data}
               defaults={{ serviceId: upgrade ? undefined : defaultServiceId(target.model), localPath: entry.data?.localPath, localPathTemplate: entry.data?.pathTemplate, image: imageOf(v, entry.data?.imageRepository), imageMirror: profile.data?.profile?.registry?.mirror, cache }}
@@ -559,7 +615,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               routeOptions={routeOptions.isSuccess ? routeOptions.data : undefined}
               catalogRoute={catalogRoute}
               idPrefix={ID_PREFIX}
-              helmValues={readOnly ? undefined : valuesSource}
+              helmValues={readOnly || adaptiveOnly ? undefined : valuesSource}
               onHelmValuesOpenChange={setYamlOpen}
               inputs={inputs}
               droppedInputs={droppedInputs}
@@ -580,7 +636,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
               diff={diff}
               diffing={dryRun.isPending}
               diffError={dryRun.error?.message}
-              state={state}
+              state={adaptiveOnly ? { ...state, canForce: false } : state}
               note={note}
               onNote={setNote}
               force={force}
@@ -596,8 +652,8 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
         {step === "form" ? (
           <>
             <SheetCancelButton />
-            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling} onOpenChange={setYamlOpen} />
-            <Button onClick={submit} disabled={!!readOnly || prefilling || compose.isPending || !inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity)}>
+            <OverrideYamlButton value={form.edits} onChange={(edits) => change({ edits })} source={readOnly || adaptiveOnly ? undefined : valuesSource} disabled={!!readOnly || prefilling || adaptiveOnly} onOpenChange={setYamlOpen} />
+            <Button onClick={submit} disabled={!!readOnly || !cluster.data?.allowDeploy || prefilling || compose.isPending || (!adaptiveOnly && (!inputsAnswered(inputs, checkedInputs) || affinityInvalid(form.affinity)))}>
               {compose.isPending ? t("deploy.review.composing") : t("deploy.review.compose")}
             </Button>
           </>
@@ -606,7 +662,7 @@ function DeploySheetBody({ target, onClose }: { target: DeployTarget; onClose: (
             <Button variant="outline" onClick={() => (setStep("form"), setDiff(null), setPlan(null), apply.reset(), dryRun.reset())} disabled={apply.isPending}>
               {t("deploy.review.back")}
             </Button>
-            <Button onClick={() => apply.mutate()} disabled={!state.canApply || apply.isPending || !!readOnly}>
+            <Button onClick={() => apply.mutate()} disabled={!state.canApply || apply.isPending || !!readOnly || !cluster.data?.allowDeploy}>
               {apply.isPending ? t("deploy.review.busy") : t(`deploy.review.${state.action}`)}
             </Button>
           </>

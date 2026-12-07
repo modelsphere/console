@@ -42,23 +42,19 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--config", "/etc/console/console.yaml"]
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
             - name: CONSOLE_JWT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "console.fullname" . }}
                   key: jwtSecret
-            {{- $swissd := include "console.swiss.backend" . }}
-            {{- if $swissd }}
-            {{- $swissd = $swissd | fromJson }}
-            {{- if $swissd.secretName }}
-            # swissd's front-proxy key: see the swiss and externalSwiss sections of values.
-            - name: SWISS_PROXY_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $swissd.secretName | quote }}
-                  key: {{ $swissd.secretKey | quote }}
-            {{- end }}
-            {{- end }}
             {{- /* Backend credentials, keyed by the env var a backend's apiKeyEnv
                    names. An existing Secret, not one this chart writes. */}}
             {{- range $env, $ref := .Values.backendSecrets }}

@@ -44,9 +44,11 @@ type Server struct {
 	targetsOnce sync.Once
 	targets     map[string]targetResolver
 
-	draining        atomic.Bool
-	plugins         PluginRegistry
-	proxyTransports transportPool
+	draining          atomic.Bool
+	plugins           PluginRegistry
+	proxyTransports   transportPool
+	sessionRouterOnce sync.Once
+	sessionRouter     *router.Router
 }
 
 // PluginRegistry is the read side of plugin registrations. The running Console
@@ -93,6 +95,7 @@ func (s *Server) EnableRouter(store *router.Store) {
 		backend = routerBackend{s: s, name: s.cfg.Router.Backend, resolve: resolve}
 	}
 	s.router = router.New(store, backend, maxBody, s.log, s.registry)
+	s.router.SetSessionAuth(s.v1SessionAuth)
 }
 
 // MetricsHandler serves the Prometheus metrics, on their own listener.
@@ -116,34 +119,38 @@ func (s *Server) Handler() http.Handler {
 
 	if s.authn != nil {
 		mux.HandleFunc("POST /oauth/token", s.handleToken)
-		mux.HandleFunc("GET /api/me", s.handleMe)
-		mux.HandleFunc("GET /api/capabilities", s.handleCapabilities)
-		mux.HandleFunc("POST /api/me/password", s.handleChangeOwnPassword)
-		mux.HandleFunc("GET /api/iam/users", s.handleListUsers)
-		mux.HandleFunc("POST /api/iam/users", s.handleCreateUser)
-		mux.HandleFunc("GET /api/iam/users/{name}", s.handleGetUser)
-		mux.HandleFunc("PUT /api/iam/users/{name}", s.handleUpdateUser)
-		mux.HandleFunc("DELETE /api/iam/users/{name}", s.handleDeleteUser)
+		mux.HandleFunc("GET /oapis/console.modelsphere.dev/v1alpha1/me", s.handleMe)
+		mux.HandleFunc("GET /oapis/console.modelsphere.dev/v1alpha1/capabilities", s.handleCapabilities)
+		mux.HandleFunc("POST /oapis/console.modelsphere.dev/v1alpha1/me/password", s.handleChangeOwnPassword)
 
-		mux.HandleFunc("GET /api/iam/roles", s.handleListRoles)
-		mux.HandleFunc("POST /api/iam/roles", s.handleCreateRole)
-		mux.HandleFunc("GET /api/iam/roles/{name}", s.handleGetRole)
-		mux.HandleFunc("PUT /api/iam/roles/{name}", s.handleUpdateRole)
-		mux.HandleFunc("DELETE /api/iam/roles/{name}", s.handleDeleteRole)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/users", s.handleListUsers)
+		mux.HandleFunc("POST /oapis/iam.theriseunion.io/v1alpha1/users", s.handleCreateUser)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/users/{name}", s.handleGetUser)
+		mux.HandleFunc("PUT /oapis/iam.theriseunion.io/v1alpha1/users/{name}", s.handleUpdateUser)
+		mux.HandleFunc("DELETE /oapis/iam.theriseunion.io/v1alpha1/users/{name}", s.handleDeleteUser)
 
-		mux.HandleFunc("GET /api/iam/rolebindings", s.handleListRoleBindings)
-		mux.HandleFunc("POST /api/iam/rolebindings", s.handleCreateRoleBinding)
-		mux.HandleFunc("DELETE /api/iam/rolebindings/{name}", s.handleDeleteRoleBinding)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/iamroles", s.handleListRoles)
+		mux.HandleFunc("POST /oapis/iam.theriseunion.io/v1alpha1/iamroles", s.handleCreateRole)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/iamroles/{name}", s.handleGetRole)
+		mux.HandleFunc("PUT /oapis/iam.theriseunion.io/v1alpha1/iamroles/{name}", s.handleUpdateRole)
+		mux.HandleFunc("DELETE /oapis/iam.theriseunion.io/v1alpha1/iamroles/{name}", s.handleDeleteRole)
 
-		mux.HandleFunc("GET /api/iam/loginrecords", s.handleListLoginRecords)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", s.handleListRoleBindings)
+		mux.HandleFunc("POST /oapis/iam.theriseunion.io/v1alpha1/iamrolebindings", s.handleCreateRoleBinding)
+		mux.HandleFunc("DELETE /oapis/iam.theriseunion.io/v1alpha1/iamrolebindings/{name}", s.handleDeleteRoleBinding)
 
-		// Federation: everything under a backend prefix. Needs the authorizer,
-		// hence inside this block.
-		s.mountBackends(mux)
+		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/loginrecords", s.handleListLoginRecords)
+
+		// Control-plane backends are served exclusively via ReverseProxy CRs;
+		// inference data plane is unified under /v1/* with router metadata under
+		// /oapis/router.modelsphere.dev/v1alpha1/*.
+		s.mountRouterMetadata(mux)
 		s.mountWorkload(mux)
 
 		if s.router != nil {
 			s.mountRouter(mux)
+		} else if inf := s.sessionInferenceRouter(); inf != nil {
+			mux.Handle("/v1/", inf)
 		}
 	}
 

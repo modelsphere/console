@@ -13,6 +13,7 @@ import {
   revisionRows,
   rowState,
   sloBlocked,
+  sloEnabled,
   visibleTabs,
 } from "@/modules/inferences/lib";
 
@@ -340,5 +341,25 @@ describe("defaultContainer", () => {
     expect(defaultContainer([{ name: "init", init: true, state: "terminated" }, { name: "engine", state: "waiting" }, { name: "side", state: "running" }])).toBe("side");
     expect(defaultContainer([{ name: "init", init: true, state: "running" }, { name: "engine", state: "waiting" }])).toBe("engine");
     expect(defaultContainer([])).toBe("");
+  });
+});
+
+describe("sloEnabled", () => {
+  const mkPlan = (layers: Record<string, Record<string, unknown>>): Plan => ({
+    apiVersion: "plan.swiss/v1",
+    release: { name: "m", namespace: "ns" },
+    source: { model: "m", variant: "v" },
+    chart: { name: "vllm", version: "1.0.0" },
+    engine: "vllm",
+    profile: "p",
+    hash: "h",
+    layers,
+  });
+
+  it("respects layer precedence when a later layer disables modelRoute.slo", () => {
+    expect(sloEnabled(mkPlan({ catalog: { modelRoute: { slo: { enabled: true } } }, form: { sloRequirement: { enabled: false } }, edit: { modelRoute: { slo: { enabled: false } } } }))).toBe(false);
+    expect(sloEnabled(mkPlan({ catalog: { modelRoute: { slo: { enabled: true } } }, edit: { modelRoute: { slo: null } } }))).toBe(false);
+    expect(sloEnabled(mkPlan({ catalog: { modelRoute: { slo: { enabled: false } } }, edit: { modelRoute: { slo: { enabled: true } } } }))).toBe(true);
+    expect(sloEnabled(mkPlan({ form: { sloRequirement: { enabled: true } } }))).toBe(true);
   });
 });
