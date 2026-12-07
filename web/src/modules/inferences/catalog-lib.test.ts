@@ -28,6 +28,18 @@ const model = (over: Partial<CatalogModel>): CatalogModel => ({
 
 const node = (over: Partial<Node>): Node => ({ Schedulable: true, GPUs: 8, GPUProduct: "NVIDIA-H100-80GB-HBM3", ...over }) as Node;
 
+it.each([
+  ["-3.5% on the tuning benchmark", -3.5],
+  ["+44% on the tuning benchmark", 44],
+  ["Tuned recipe without a recorded percentage", null],
+])("preserves signed uplift from legacy recipe description: %s", (description, expected) => {
+  const m = model({});
+  m.variants[0].id = "optimized";
+  m.variants[0].description = description;
+  m.variants[1].id = "baseline";
+  expect(facetsOf(m).cmp?.uplift).toBe(expected);
+});
+
 describe("filters and the URL", () => {
   it("reads swiss's parameter names, defaulting the sort to name", () => {
     const f = filtersFrom(new URLSearchParams("q=qwen&engine=vllm&tuned=1&sort=bogus"));
