@@ -29,7 +29,7 @@ Test the distinction by switching from orange to violet. Service links, focus in
 | --- | --- | --- |
 | Resource list | Place `PageBanner` above the content area containing `ResourceTable`. Put search and `FilterSelect` in `filters` and the create or deploy action in `toolbarLeft`. Let the table handle refresh, column visibility, and pagination. The name and Details action open the same route with the resource identifier and namespace. The disclosure control expands child rows. | [InferenceList](../../web/src/modules/inferences/InferenceList.tsx) |
 | Resource detail | Put the name, status, back navigation, and primary actions in `DetailHeader`. Use `Tabs`, `PanelTabs`, and `TabsContent` for multiple sections. Use `SectionCard` and `PropertyList` for overview fields and `ResourceTable` for members. | [InferenceDetail](../../web/src/modules/inferences/InferenceDetail.tsx) |
-| Create or edit drawer | Put the title and description in `SheetHeader`, the scrollable form in `SheetBody`, and Cancel and Submit in `SheetFooter`. The page handles validation, unsaved changes, permissions, and submission results. | [DeploySheet](../../web/src/modules/inferences/components/DeploySheet.tsx) |
+| Create or edit drawer | Put the title and description in `SheetHeader`. `SheetBody` supplies standard padding and a scroll area. `SheetFooter` adds a top border and aligns actions to the right, wrapping them when space is limited. The page handles validation, unsaved changes, permissions, and submission results. | [DeploySheet](../../web/src/modules/inferences/components/DeploySheet.tsx) |
 
 In this list layout, the page filters `rows` by `query` and supplies the columns, labels, and action permissions.
 
