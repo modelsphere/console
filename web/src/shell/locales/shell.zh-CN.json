@@ -1,10 +1,14 @@
 {
   "applications": {
     "title": "应用",
-    "description": "切换应用，显示对应的菜单和页面。"
+    "description": "切换应用，显示对应的菜单和页面。",
+    "searchPlaceholder": "搜索应用...",
+    "clearSearch": "清除搜索",
+    "noMatches": "没有匹配的应用",
+    "toggleShortcut": "打开或关闭应用切换"
   },
   "scope": {
-    "console": "Console"
+    "console": "ModelSphere"
   },
   "plugins": {
     "failed": "部分插件加载失败，展开查看详情"

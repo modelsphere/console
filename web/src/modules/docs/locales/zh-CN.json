@@ -1,6 +1,6 @@
 {
   "title": "使用文档",
-  "description": "从登录到用程序调用模型：部署推理实例、在 Playground 里试用、发放 API 密钥、管理用户和角色。",
+  "description": "从登录到用程序调用模型：部署推理实例、在实验场里试用、发放 API 密钥、管理用户和角色。",
   "chapters": "目录",
   "notFound": "没有这一章。",
   "prev": "上一章",

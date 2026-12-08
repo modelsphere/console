@@ -26,6 +26,48 @@
     --shell-canvas: var(--surface-canvas);
     --shell-canvas-image: var(--surface-canvas-image);
   }
+
+  /* Edge-platform light palette for top-nav layouts: crisp white chrome over cool slate-blue canvas. */
+  :root:not(.dark):not([data-surface="board"]) {
+    --sidebar: #ffffff;
+    --sidebar-foreground: #374151;
+    --sidebar-accent: #f8fafc;
+    --sidebar-accent-foreground: #111827;
+    --sidebar-border: #e5e7eb;
+    --surface-page: #eff4f9;
+    --surface-toolbar: #f9fbfd;
+    --surface-section: #f8fafc;
+    --border: #e5e7eb;
+    --shell-classic-canvas: #eff4f9;
+  }
+}
+
+/* Edge-platform edge-to-edge white page banner band in non-board top-nav layouts. */
+:root:not([data-surface="board"]) [data-slot="page-banner"][data-variant="plain"] > div {
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 0.875rem 1.5rem;
+}
+
+:root:not([data-surface="board"]) [data-slot="page-banner"][data-variant="plain"] h1,
+:root:not([data-surface="board"]) [data-slot="page-banner"][data-variant="plain"] h1 [aria-current="page"] {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+:root:not([data-surface="board"]) [data-slot="page-banner"][data-variant="plain"] [data-slot="page-banner-description"] {
+  margin-top: 0.25rem;
+}
+
+/* Give standalone data tables a crisp card border and subtle shadow on the cool canvas. */
+:root:not([data-surface="board"]) [data-slot="resource-table"] {
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+}
+
+:root:not([data-surface="board"]) :where(section, [data-slot="card"]) [data-slot="resource-table"] {
+  border: 0;
+  box-shadow: none;
 }
 
 html,

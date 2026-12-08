@@ -30,6 +30,7 @@ import { serviceRelationship } from "./service-relationship";
 import { ServiceRelationshipBadge } from "@/modules/inferences/components/ServiceOwnership";
 import { StatusDot } from "@/modules/inferences/components/StatusDot";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
+import { InferenceCreateDialog } from "@/modules/inferences/components/InferenceCreateDialog";
 import { UninstallDialog, type UninstallTarget } from "@/modules/inferences/components/UninstallDialog";
 
 // swissd caps a page at 100.
@@ -51,6 +52,8 @@ export function InferenceList() {
   const setPage = (page: number) => setView((current) => ({ ...current, page }));
   const [uninstalling, setUninstalling] = useState<UninstallTarget | null>(null);
   const [upgrading, setUpgrading] = useState<DeployTarget | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [classicDeploy, setClassicDeploy] = useState<DeployTarget | null>(null);
   const paused = usePollingPaused();
 
   const [params, setParams] = useSearchParams();
@@ -77,7 +80,7 @@ export function InferenceList() {
     queryKey: ["deployments", "inferences", page, pageSize],
     queryFn: () => api.deployments(page, pageSize),
     enabled: !filtered,
-    ...pollOptions(!upgrading && !paused, 15_000),
+    ...pollOptions(!upgrading && !creating && !classicDeploy && !paused, 15_000),
     placeholderData: (prev) => prev,
   });
   const completePage = paged.data && !paged.isPlaceholderData && paged.data.deployments.length === paged.data.summary.total ? paged.data : undefined;
@@ -85,7 +88,7 @@ export function InferenceList() {
     ...allDeploymentsQuery,
     enabled: filtered || (loadNamespaces && !completePage),
     placeholderData: completePage,
-    ...pollOptions(!upgrading && !paused, filtered ? 15_000 : false),
+    ...pollOptions(!upgrading && !creating && !classicDeploy && !paused, filtered ? 15_000 : false),
   });
   const list = filtered ? inventory : paged;
   const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
@@ -119,7 +122,7 @@ export function InferenceList() {
     {
       key: "release",
       title: t("list.columns.name"),
-      width: 232,
+      width: 196,
       fixed: "left",
       hideable: false,
       render: (d) => (
@@ -140,7 +143,7 @@ export function InferenceList() {
         </div>
       ),
     },
-    { key: "state", title: t("list.columns.state"), width: 80, align: "center", render: (d) => <StatusDot state={rowState(d)} /> },
+    { key: "state", title: t("list.columns.state"), width: 88, render: (d) => <StatusDot state={rowState(d)} /> },
     {
       key: "model",
       title: t("list.columns.model"),
@@ -151,25 +154,24 @@ export function InferenceList() {
         </div>
       ) : t("list.untracked"),
     },
-    { key: "namespace", title: t("list.columns.namespace"), width: 86 },
+    { key: "namespace", title: t("list.columns.namespace"), width: 136 },
     {
       key: "route",
       title: t("list.columns.route"),
       render: (d) => (d.route ? <ValueText value={`/${d.route}/`} mono truncate valueClassName="text-xs" /> : <span className="text-muted-foreground">-</span>),
     },
-    { key: "chart", title: t("list.columns.chart"), width: 106, render: (d) => <span className="text-sm">{d.chart || "-"}</span> },
-    { key: "revision", title: t("list.columns.revision"), width: 50, render: (d) => <span className="tabular-nums">{d.revision ?? "-"}</span> },
+    { key: "chart", title: t("list.columns.chart"), width: 120, render: (d) => <span className="text-sm">{d.chart || "-"}</span> },
+    { key: "revision", title: t("list.columns.revision"), width: 56, render: (d) => <span className="tabular-nums">{d.revision ?? "-"}</span> },
     {
       key: "updated",
       title: t("list.columns.updated"),
-      width: 150,
-      render: (d) => (d.updated ? formatDateTime(d.updated) : "-"),
+      width: 164,
+      render: (d) => <span className="tabular-nums">{d.updated ? formatDateTime(d.updated) : "-"}</span>,
     },
     {
       key: "drift",
       title: t("list.columns.catalog"),
-      width: 84,
-      align: "center",
+      width: 92,
       render: (d) =>
         d.drift ? (
           <Tooltip>
@@ -209,9 +211,14 @@ export function InferenceList() {
   ];
 
   const deploy = (
-    <Button onClick={() => navigate(p("catalog"))}>
-      {t("list.deploy")}
-    </Button>
+    <div className="flex items-center gap-2">
+      <Button disabled={readOnly} onClick={() => setCreating(true)}>
+        {t("list.createWizard")}
+      </Button>
+      <Button variant="outline" onClick={() => navigate(p("catalog"))}>
+        {t("list.deploy")}
+      </Button>
+    </div>
   );
 
   return (
@@ -268,7 +275,18 @@ export function InferenceList() {
         />
       </div>
       <UninstallDialog target={uninstalling} onClose={() => setUninstalling(null)} />
-      <DeploySheet target={upgrading} onClose={() => setUpgrading(null)} />
+      <DeploySheet
+        target={upgrading ?? classicDeploy}
+        onClose={() => {
+          setUpgrading(null);
+          setClassicDeploy(null);
+        }}
+      />
+      <InferenceCreateDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onSwitchClassic={(target) => setClassicDeploy(target)}
+      />
     </div>
   );
 }

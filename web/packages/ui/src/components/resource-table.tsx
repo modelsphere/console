@@ -321,10 +321,10 @@ function defaultCompare(a: unknown, b: unknown): number {
 }
 
 /** Keep the selection cells and the first pinned column's offset at the same width. */
-const SELECT_COL_WIDTH = 35
+const SELECT_COL_WIDTH = 40
 
 /** The expand cell's width also contributes to the first pinned column's offset. */
-const EXPAND_COL_WIDTH = 40
+const EXPAND_COL_WIDTH = 44
 
 /**
  * Write horizontal scroll state to the container's data attributes so pinned header and body cells can
@@ -370,8 +370,8 @@ function useActionsWidth(
       const cells = root.querySelectorAll<HTMLElement>('[data-slot="row-actions"]')
       let max = 0
       cells.forEach((el) => { max = Math.max(max, el.scrollWidth) })
-      // Include cell padding and clearance from the pinned column divider.
-      setWidth(max > 0 ? Math.ceil(max) + 24 : 0)
+      // Include cell padding (px-3 last:pr-4) and clearance from the pinned column divider.
+      setWidth(max > 0 ? Math.ceil(max) + 32 : 0)
     }
     measure()
     // Remeasure after icons or translated labels change the natural width.
@@ -1003,6 +1003,7 @@ export function ResourceTable<T extends Record<string, any>>({
     <TooltipProvider>
       {/* On board surfaces, the toolbar sits on the page and only the table body has its own background. */}
       <div
+        data-slot="resource-table"
         className={cn(
           "overflow-hidden rounded-lg bg-card",
           fill && "flex h-full min-h-0 flex-col",
@@ -1229,6 +1230,7 @@ export function ResourceTable<T extends Record<string, any>>({
                   <TableHead
                     style={{ width: sp(SELECT_COL_WIDTH), position: "sticky", left: 0, zIndex: 2 }}
                     className={cn(
+                      "px-1.5 first:pl-3",
                       STICKY_CELL,
                       // Draw the shadow only on the last left-pinned cell: a data column, the expand control or the selection
                       // control.
@@ -1252,7 +1254,7 @@ export function ResourceTable<T extends Record<string, any>>({
                       left: sp(selectable ? SELECT_COL_WIDTH : 0),
                       zIndex: 2,
                     }}
-                    className={cn(STICKY_CELL, !hasLeftFixed && STICKY_EDGE_LEFT)}
+                    className={cn("px-1.5 first:pl-3", STICKY_CELL, !hasLeftFixed && STICKY_EDGE_LEFT)}
                   >
                   </TableHead>
                 )}
@@ -1327,7 +1329,7 @@ export function ResourceTable<T extends Record<string, any>>({
               {/* Use separate states for load failure, an empty dataset and no filter matches. */}
               {!isInitialLoading && error && (
                 <TableRow>
-                  <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14")}>
+                  <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14", "first:pl-0 last:pr-0")}>
                     {/* Anchor the status to the visible scroll width. A cell spanning all columns can be wider than the viewport. */}
                     <div className="sticky left-0" style={{ width: viewWidth ? `${viewWidth}px` : "100%" }}>
                     <Empty className={emptySize === "compact" ? "gap-3 p-0 md:p-0" : undefined}>
@@ -1353,7 +1355,7 @@ export function ResourceTable<T extends Record<string, any>>({
 
               {!isInitialLoading && !error && pageRows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14")}>
+                  <TableCell colSpan={colSpan} className={cn("px-0", emptySize === "compact" ? "py-6" : "py-14", "first:pl-0 last:pr-0")}>
                     {/* Center the empty state within the visible width of the scroll container. */}
                     <div className="sticky left-0" style={{ width: viewWidth ? `${viewWidth}px` : "100%" }}>
                     {hasChips ? (
@@ -1445,6 +1447,7 @@ export function ResourceTable<T extends Record<string, any>>({
                         <TableCell
                           style={{ position: "sticky", left: 0, zIndex: 2 }}
                           className={cn(
+                            "px-1.5 first:pl-3",
                             STICKY_CELL,
                             !hasLeftFixed && !expandable && STICKY_EDGE_LEFT
                           )}
@@ -1472,7 +1475,7 @@ export function ResourceTable<T extends Record<string, any>>({
                             left: sp(selectable ? SELECT_COL_WIDTH : 0),
                             zIndex: 2,
                           }}
-                          className={cn(STICKY_CELL, !hasLeftFixed && STICKY_EDGE_LEFT)}
+                          className={cn("px-1.5 first:pl-3", STICKY_CELL, !hasLeftFixed && STICKY_EDGE_LEFT)}
                           // Expanding a row must not trigger the row's navigation action.
                           onClick={(e) => e.stopPropagation()}
                         >
@@ -1556,7 +1559,7 @@ export function ResourceTable<T extends Record<string, any>>({
                         // Expanded panels do not use the data row's hover state.
                         className={cn(ROW_BG, "hover:bg-inherit")}
                       >
-                        <TableCell colSpan={colSpan} className="p-0">
+                        <TableCell colSpan={colSpan} className="p-0 first:pl-0 last:pr-0">
                           {/* Keep expanded content aligned to the visible scroll area as columns move horizontally. */}
                           <div
                             className="sticky left-0"
@@ -1693,9 +1696,9 @@ function RowActionCell<T>({
       data-slot="row-actions"
       className={cn(
         "flex w-max items-center gap-0.5 whitespace-nowrap",
-        align === "left" && "justify-start",
+        align === "left" && "-ml-1.5 justify-start",
         align === "center" && "justify-center",
-        align === "right" && "ml-auto justify-end"
+        align === "right" && "-mr-1.5 ml-auto justify-end"
       )}
     >
       {inline.map(renderInline)}

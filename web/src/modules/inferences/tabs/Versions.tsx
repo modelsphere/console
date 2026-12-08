@@ -35,13 +35,13 @@ export function Versions({ namespace, release, rollbackBlocked }: { namespace: s
       ),
     },
     { key: "model", title: t("versions.columns.model"), render: (r) => modelLine(r) || "-" },
-    { key: "chart", title: t("versions.columns.chart"), width: 180, render: (r) => r.chart || "-" },
-    { key: "time", title: t("versions.columns.time"), width: 170, render: (r) => (r.run ? formatDateTime(r.run.endedAt) : "-") },
-    { key: "actor", title: t("versions.columns.actor"), width: 120, render: (r) => r.run?.actor || "-" },
+    { key: "chart", title: t("versions.columns.chart"), width: 132, render: (r) => r.chart || "-" },
+    { key: "time", title: t("versions.columns.time"), width: 162, render: (r) => (r.run ? formatDateTime(r.run.endedAt) : "-") },
+    { key: "actor", title: t("versions.columns.actor"), width: 96, render: (r) => r.run?.actor || "-" },
     {
       key: "note",
       title: t("versions.columns.note"),
-      render: (r) => (r.run?.note ? <span className="line-clamp-2 text-muted-foreground" title={r.run.note}>{r.run.note}</span> : "-"),
+      render: (r) => (r.run?.note ? <span className="block truncate text-muted-foreground" title={r.run.note}>{r.run.note}</span> : "-"),
     },
   ];
 
@@ -82,10 +82,10 @@ function RevisionValues({ namespace, release, revision }: { namespace: string; r
     queryFn: () => api.revisionValues(namespace, release, revision),
   });
   if (values.isPending) return <LoadingBlock className="min-h-16 bg-transparent" />;
-  if (values.error) return <p className="text-sm text-destructive">{values.error.message}</p>;
+  if (values.error) return <p className="p-4 text-sm text-destructive">{values.error.message}</p>;
   const v = values.data;
   return (
-    <Tabs defaultValue="supplied" className="gap-2">
+    <Tabs defaultValue="supplied" className="gap-2 p-4">
       <TabsList>
         <TabsTrigger value="supplied">{t("versions.supplied")}</TabsTrigger>
         <TabsTrigger value="all">{t("versions.all")}</TabsTrigger>

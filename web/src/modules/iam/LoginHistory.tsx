@@ -16,21 +16,22 @@ export function LoginHistory() {
   const rows = (data?.items ?? []).filter((r) => !query || (r.user ?? "").toLowerCase().includes(query));
 
   const columns: ResourceColumn<LoginRecord>[] = [
-    { key: "time", title: t("loginHistory.table.time"), width: 190, render: (record) => formatDateTime(record.time) },
+    { key: "time", title: t("loginHistory.table.time"), width: 170, render: (record) => formatDateTime(record.time) },
     {
       key: "user",
       title: t("loginHistory.table.user"),
+      width: 136,
       render: (record) => <span className="font-medium">{record.user || "-"}</span>,
     },
     {
       key: "success",
       title: t("loginHistory.table.status"),
-      width: 220,
+      width: 280,
       render: (record) =>
         record.success ? (
           <Badge variant="success">{t("loginHistory.status.success")}</Badge>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Badge variant="destructive">{t("loginHistory.status.failure")}</Badge>
             <span className="truncate text-sm text-muted-foreground" title={record.reason}>
               {record.reason || "-"}
@@ -38,7 +39,7 @@ export function LoginHistory() {
           </div>
         ),
     },
-    { key: "sourceIP", title: t("loginHistory.table.ip"), width: 150, render: (record) => record.sourceIP || "-" },
+    { key: "sourceIP", title: t("loginHistory.table.ip"), width: 144, render: (record) => record.sourceIP || "-" },
     {
       key: "userAgent",
       title: t("loginHistory.table.userAgent"),

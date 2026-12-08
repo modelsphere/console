@@ -33,7 +33,7 @@ export function Chat() {
   const payload = () => buildPayload(historyOf(chat.turns), params);
 
   return (
-    <div>
+    <div className="flex h-full flex-col">
       <PageBanner
         title={t("chat.title")}
         icon={<FlaskConical className="size-5" />}
@@ -48,13 +48,13 @@ export function Chat() {
         }
       />
 
-      <div className="space-y-4 p-4">
-        <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
-          <Card className="h-fit lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto">
-            <CardHeader>
+      <div className="min-h-0 flex-1 overflow-auto bg-surface-page p-4">
+        <div className="grid h-full min-h-[540px] gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
+            <CardHeader className="shrink-0 border-b border-border py-3.5">
               <CardTitle className="text-base">{t("chat.params")}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4">
               <div className="space-y-2">
                 <Label htmlFor="pg-model">{t("chat.model")}</Label>
                 <ModelSelect id="pg-model" value={model} onChange={setModel} />
@@ -75,8 +75,8 @@ export function Chat() {
             </CardContent>
           </Card>
 
-          <Card className="flex h-[calc(100vh-14rem)] min-h-[520px] flex-col gap-0 py-0">
-            <CardHeader className="border-b border-border pt-4">
+          <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
+            <CardHeader className="shrink-0 border-b border-border py-3.5">
               <CardTitle className="text-base">
                 {t("chat.transcript")}
                 <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{chat.sessionId.slice(0, 8)}</span>

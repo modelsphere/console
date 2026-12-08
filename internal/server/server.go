@@ -37,9 +37,10 @@ type Server struct {
 	store  *iam.Store
 	authz  *iam.Authorizer
 
-	router   *router.Router
-	registry *prometheus.Registry
-	models   *modelIndex
+	router           *router.Router
+	registry         *prometheus.Registry
+	models           *modelIndex
+	gatewayTransport http.RoundTripper
 
 	targetsOnce sync.Once
 	targets     map[string]targetResolver
@@ -63,7 +64,8 @@ type PluginRegistry interface {
 func New(cfg *config.Config, kube *cluster.Kube, log *slog.Logger, version string) *Server {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	return &Server{cfg: cfg, kube: kube, log: log, version: version, registry: reg, models: newModelIndex(log)}
+	gwTransport := cluster.NewServiceTransport(kube, nil)
+	return &Server{cfg: cfg, kube: kube, log: log, version: version, registry: reg, gatewayTransport: gwTransport, models: newModelIndex(log, gwTransport)}
 }
 
 // SetWeb installs the SPA filesystem. Without one, console is API only.
@@ -96,6 +98,7 @@ func (s *Server) EnableRouter(store *router.Store) {
 	}
 	s.router = router.New(store, backend, maxBody, s.log, s.registry)
 	s.router.SetSessionAuth(s.v1SessionAuth)
+	s.router.SetTransport(s.gatewayTransport)
 }
 
 // MetricsHandler serves the Prometheus metrics, on their own listener.

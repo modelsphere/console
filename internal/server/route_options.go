@@ -57,7 +57,7 @@ func (s *Server) handleRouteOptions(w http.ResponseWriter, r *http.Request, b co
 		}
 		routes = []string{route}
 	}
-	client := &http.Client{Timeout: probeTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: s.gatewayTransport, Timeout: probeTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	failed := false
 	for _, name := range routes {
 		body, status, err := readRouteOptions(ctx, client, routeURL(target, name)+"/_route_opts")

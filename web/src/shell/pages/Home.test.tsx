@@ -262,7 +262,7 @@ describe("model operations dashboard", () => {
     expect(html).toContain("还没有推理实例");
     expect(html).toContain("部署模型");
     expect(html).toContain('href="/inferences/catalog"');
-    expect(html).toContain("tab=runs");
+    expect(html).toContain("/inferences/runs?namespace=models");
   });
   it("does not restore the removed global refresh control", () => {
     const c = client();

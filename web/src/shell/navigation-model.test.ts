@@ -94,7 +94,7 @@ describe("entry registry and navigation compositions", () => {
     expect(result.activeID).toBe("console");
     expect(paths(result)).toContain("/canary");
     expect(result.applications.map(item => item.id)).toEqual(["console", "operations/cluster"]);
-    expect(result.groups.find(group => group.id === "console/iam")?.ns).toBe("iam");
+    expect(result.groups.find(group => group.id === "console/system")?.ns).toBe("shell");
   });
 
   it("builds a composition without modifying provider pages or their default menu metadata", () => {

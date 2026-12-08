@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
-import { FilterSelect, PageBanner } from "@modelsphere/ui";
-import { Activity } from "lucide-react";
+import { Button, FilterSelect, PageBanner } from "@modelsphere/ui";
+import { Activity, X } from "lucide-react";
 import { useT } from "@/modules/inferences/i18n";
 import { RunsTable } from "@/modules/inferences/components/RunsTable";
 
@@ -29,9 +29,30 @@ export function RunsPage() {
           namespace={namespace || undefined}
           release={release || undefined}
           action={action || undefined}
-          filters={<FilterSelect title={t("runsPage.action")} options={ACTIONS.map((a) => ({ value: a, label: t(`runsPage.actions.${a}`) }))} value={action} onValueChange={(v) => set({ action: v })} />}
-          activeFilters={release ? [{ key: "service", label: t("runsPage.service"), display: `${release} · ${namespace}` }] : []}
-          onRemoveFilter={() => set({ namespace: "", release: "" })}
+          filters={
+            <>
+              <FilterSelect
+                title={t("runsPage.action")}
+                options={ACTIONS.map((a) => ({ value: a, label: t(`runsPage.actions.${a}`) }))}
+                value={action}
+                onValueChange={(v) => set({ action: v })}
+              />
+              {release && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => set({ namespace: "", release: "" })}
+                  className="h-8 gap-1.5 border-dashed px-2.5 text-xs font-normal"
+                  title={t("runsPage.clearService")}
+                >
+                  <span className="text-muted-foreground">{t("runsPage.service")}</span>
+                  <span className="font-medium text-foreground">{namespace ? `${release} · ${namespace}` : release}</span>
+                  <X className="size-3.5 text-muted-foreground" />
+                </Button>
+              )}
+            </>
+          }
         />
       </div>
     </div>

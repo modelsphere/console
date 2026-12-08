@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { ConsoleModule, NavGroup, NavItem } from "./module";
 import { entryItem, entryVisible, type RegisteredEntry } from "./navigation-registry";
 import type { CompositionGroup, HostNavigation } from "./navigation-types";
@@ -8,6 +9,7 @@ export interface Placement {
   group: string;
   title: string;
   ns?: string;
+  icon?: LucideIcon;
   explicit: boolean;
 }
 
@@ -17,7 +19,7 @@ export function compositionPlacements(groups: CompositionGroup[], entries: Regis
     const entry = entries.find(candidate => candidate.provider === reference.provider && candidate.name === reference.entry);
     const context = reference.scope ?? scope;
     return entry && (!context || (entry.menu.scope ?? "platform") === context)
-      ? [{ entry, application, group: group.name, title: group.title, ns: ns ?? group.ns, explicit: true }] : [];
+      ? [{ entry, application, group: group.name, title: group.title, ns: ns ?? group.ns, icon: group.icon, explicit: true }] : [];
   }));
 }
 
@@ -68,6 +70,7 @@ export function navigationGroups(placements: Placement[], entries: RegisteredEnt
   }
   return [...groups.values()].map(group => ({
     id: `${group[0].application}/${group[0].group}`, title: group[0].title || undefined, ns: group[0].ns,
+    icon: group.find(placement => placement.icon)?.icon,
     items: groupItems(group.filter(placement => entryVisible(placement.entry, entries, has))),
     paths: group.flatMap(placement => [placement.entry.path, `${placement.entry.path}/*`]),
   })).filter(group => group.items.length);

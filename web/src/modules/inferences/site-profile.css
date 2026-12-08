@@ -1,0 +1,165 @@
+@layer components {
+  .ms-profile-shell {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: var(--radius-lg, 0.5rem);
+    border: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  .ms-profile-layout {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+  }
+
+  .ms-profile-nav {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem;
+  }
+
+  .ms-profile-nav-list {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+  }
+
+  .ms-profile-cat {
+    min-height: 2.375rem;
+    height: auto;
+    flex-shrink: 0;
+    justify-content: flex-start;
+    gap: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+
+  .ms-profile-cat[data-active="true"] {
+    background: color-mix(in oklab, var(--primary) 10%, transparent);
+    font-weight: 500;
+    color: var(--primary);
+  }
+
+  .ms-profile-cat[data-active="true"]:hover {
+    background: color-mix(in oklab, var(--primary) 10%, transparent);
+    color: var(--primary);
+  }
+
+  .ms-profile-toolbar {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-toolbar);
+    padding: 0.75rem 1rem;
+  }
+
+  .ms-profile-content {
+    min-height: 0;
+    flex: 1 1 0%;
+    overflow: auto;
+    padding: 1.25rem 1rem;
+  }
+
+  .ms-profile-section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1rem;
+  }
+
+  .ms-profile-row {
+    display: flex;
+    min-height: 6rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    padding-block: 1.25rem;
+  }
+
+  .ms-profile-row:last-child {
+    border-bottom: 0;
+  }
+
+  .ms-profile-row-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    padding-block: 1.25rem;
+  }
+
+  .ms-profile-row-stack:last-child {
+    border-bottom: 0;
+  }
+
+  .ms-profile-row-actions {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .ms-profile-sheet {
+    gap: 0;
+    width: 750px;
+    max-width: 100%;
+  }
+
+  @media (min-width: 768px) {
+    .ms-profile-layout {
+      flex-direction: row;
+    }
+
+    .ms-profile-nav {
+      width: 13rem;
+      border-right: 1px solid var(--border);
+      border-bottom: 0;
+      padding: 1.5rem 1rem;
+    }
+
+    .ms-profile-nav-list {
+      flex-direction: column;
+      overflow-x: visible;
+    }
+
+    .ms-profile-cat {
+      width: 100%;
+    }
+
+    .ms-profile-toolbar {
+      padding-inline: 1.75rem;
+    }
+
+    .ms-profile-content {
+      padding: 1.5rem 1.75rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .ms-profile-row {
+      flex-direction: row;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .ms-profile-row-actions {
+      max-width: 32rem;
+      justify-content: flex-end;
+      gap: 1.5rem;
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, PropertyList, SectionCard, cn } from "@modelsphere/ui";
 import { CircleCheck, CircleDashed, CircleX, Loader2, TriangleAlert } from "lucide-react";
@@ -22,6 +23,7 @@ import { StatusDot } from "@/modules/inferences/components/StatusDot";
 import { InstallMethodLabel } from "@/modules/inferences/components/InstallMethodLabel";
 import { LoadHint } from "@/modules/inferences/components/LoadHint";
 import { EventRow, useReleaseEvents } from "@/modules/inferences/tabs/Events";
+import { RunDetailSheet } from "@/modules/inferences/components/RunsTable";
 
 const RECENT = 5;
 
@@ -162,31 +164,41 @@ export function Overview({
 
 function RecentRuns({ runs, hasStore }: { runs?: Run[]; hasStore: boolean }) {
   const t = useT();
+  const [selected, setSelected] = useState<Run | null>(null);
   if (!hasStore) return <p className="text-sm text-muted-foreground">{t("overview.noStore")}</p>;
   if (!runs?.length) return <p className="text-sm text-muted-foreground">{t("overview.noRuns")}</p>;
   return (
-    <ol className="space-y-3">
-      {runs.map((r) => (
-        <li key={r.id} className="flex gap-2.5">
-          <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", r.error ? "bg-destructive" : r.changed ? "bg-success" : "bg-muted-foreground/60")} />
-          <div className="min-w-0 flex-1 text-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-medium">
-                {r.action}
-                {r.revision !== undefined && <span className="ml-1.5 font-normal text-muted-foreground">r{r.revision}</span>}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatDateTime(r.startedAt)}</span>
-            </div>
-            {r.actor && <div className="text-xs text-muted-foreground">{r.actor}</div>}
-            {(r.error || r.note) && (
-              <div className={cn("mt-0.5 line-clamp-2 text-xs", r.error ? "text-destructive" : "text-muted-foreground")} title={r.error ?? r.note}>
-                {r.error ?? r.note}
+    <>
+      <ol className="space-y-1.5">
+        {runs.map((r) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => setSelected(r)}
+              className="flex w-full gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
+            >
+              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", r.error ? "bg-destructive" : r.changed ? "bg-success" : "bg-muted-foreground/60")} />
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">
+                    {t(`runsPage.actions.${r.action}`, { defaultValue: r.action })}
+                    {r.revision !== undefined && <span className="ml-1.5 font-normal text-muted-foreground">r{r.revision}</span>}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatDateTime(r.startedAt)}</span>
+                </div>
+                {r.actor && <div className="text-xs text-muted-foreground">{r.actor}</div>}
+                {(r.error || r.note) && (
+                  <div className={cn("mt-0.5 line-clamp-2 text-xs", r.error ? "text-destructive" : "text-muted-foreground")} title={r.error ?? r.note}>
+                    {r.error ?? r.note}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </li>
-      ))}
-    </ol>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <RunDetailSheet run={selected} onClose={() => setSelected(null)} />
+    </>
   );
 }
 

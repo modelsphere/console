@@ -56,7 +56,7 @@ export function stalled(s: Pick<ReleaseStatus, "pods">): boolean {
   return s.pods.some((p) => !p.ready && p.ageSeconds > STALL_SECONDS);
 }
 
-export const TABS = ["overview", "instances", "logs", "events", "resources", "check", "versions", "runs", "plan"] as const;
+export const TABS = ["overview", "instances", "logs", "events", "resources", "check", "versions", "plan"] as const;
 export type Tab = (typeof TABS)[number];
 
 export function visibleTabs(opts: { plan: boolean }): Tab[] {
@@ -93,6 +93,14 @@ export function detailPath(release: string, namespace: string, tab?: Tab): strin
   const q = new URLSearchParams({ namespace });
   if (tab && tab !== "overview") q.set("tab", tab);
   return `${encodeURIComponent(release)}/details?${q}`;
+}
+
+export function runsPath(release?: string, namespace?: string): string {
+  const q = new URLSearchParams();
+  if (namespace) q.set("namespace", namespace);
+  if (release) q.set("release", release);
+  const qs = q.toString();
+  return qs ? `runs?${qs}` : "runs";
 }
 
 export function modelLine(m: { model?: string; version?: string; variant?: string }): string {

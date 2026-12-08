@@ -73,20 +73,20 @@ describe("navGroups", () => {
   it("lists menu pages under their module, with absolute paths", () => {
     expect(labels(() => true)).toEqual([
       ["", ["概览@/$"]],
-      ["访问控制", ["用户@/iam/users", "角色@/iam/roles"]],
+      ["系统管理", ["用户@/iam/users", "角色@/iam/roles"]],
       ["模型部署", ["部署@/swiss$"]],
     ]);
   });
 
   it("hides pages the user lacks permission for", () => {
-    expect(labels((p) => p === "roles.view")[1]).toEqual(["访问控制", ["角色@/iam/roles"]]);
+    expect(labels((p) => p === "roles.view")[1]).toEqual(["系统管理", ["角色@/iam/roles"]]);
   });
 
   it("opens the module a page is mounted under, menu entry or not", () => {
     const groups = navGroups([iam, mod()], () => true);
     expect(activeGroupTitle(groups, "/swiss")).toBe("模型部署");
     expect(activeGroupTitle(groups, "/swiss/deployments/ns/r")).toBe("模型部署");
-    expect(activeGroupTitle(groups, "/iam/users/alice")).toBe("访问控制");
+    expect(activeGroupTitle(groups, "/iam/users/alice")).toBe("系统管理");
     expect(activeGroupTitle(groups, "/swissx")).toBeUndefined();
     expect(activeGroupTitle(groups, "/")).toBeUndefined();
   });

@@ -1,0 +1,248 @@
+@layer components {
+  .ms-app-launcher-trigger {
+    position: relative;
+    display: inline-flex;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+
+  .ms-app-launcher-trigger[data-open="true"] {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+
+  .dark .ms-app-launcher-trigger[data-open="true"] {
+    background: color-mix(in oklab, var(--sidebar-foreground) 12%, transparent);
+    color: var(--sidebar-foreground);
+  }
+
+  .ms-app-launcher-trigger-icon {
+    position: absolute;
+    transition: opacity 150ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ms-app-launcher-trigger-icon[data-visible="true"] {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+
+  .ms-app-launcher-trigger-icon[data-visible="false"] {
+    opacity: 0;
+    transform: scale(0.75) rotate(-45deg);
+    pointer-events: none;
+  }
+
+  .ms-app-launcher-panel {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--launcher-top, 3.5rem);
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--surface-section);
+    color: var(--foreground);
+    font-size: 13px;
+    animation: ms-launcher-reveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dark .ms-app-launcher-panel {
+    background: var(--surface-toolbar);
+  }
+
+  .ms-app-launcher-inner {
+    width: 100%;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .ms-app-launcher-header {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+    padding: 1.25rem 1.5rem 1rem;
+  }
+
+  .ms-app-launcher-body {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.75rem 1.5rem 2rem;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .ms-app-launcher-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 1rem 0.75rem;
+  }
+
+  .ms-app-launcher-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.625rem;
+    padding: 1rem 0.5rem 0.75rem;
+    border-radius: 0.75rem;
+    color: var(--foreground);
+    text-decoration: none;
+    outline: none;
+    box-shadow: inset 0 0 0 1px transparent;
+    transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
+  }
+
+  .ms-app-launcher-tile:hover,
+  .ms-app-launcher-tile:focus-visible {
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  }
+
+  .ms-app-launcher-tile:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--ring), 0 0 0 2px color-mix(in oklab, var(--ring) 25%, transparent);
+  }
+
+  .ms-app-launcher-tile[data-active="true"] {
+    background: color-mix(in oklab, var(--primary) 6%, var(--card));
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 30%, transparent);
+    color: var(--primary);
+  }
+
+  .ms-app-launcher-icon-box {
+    display: flex;
+    width: 3.5rem;
+    height: 3.5rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: color-mix(in oklab, var(--foreground) 72%, transparent);
+    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+    transition: color 200ms ease-out, border-color 200ms ease-out, translate 200ms ease-out;
+  }
+
+  .ms-app-launcher-tile:hover .ms-app-launcher-icon-box,
+  .ms-app-launcher-tile:focus-visible .ms-app-launcher-icon-box,
+  .ms-app-launcher-tile[data-active="true"] .ms-app-launcher-icon-box {
+    border-color: color-mix(in oklab, var(--primary) 40%, transparent);
+    color: var(--primary);
+  }
+
+  .ms-app-launcher-glyph,
+  .ms-app-launcher-glyph > * {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .ms-app-launcher-check {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    color: var(--primary);
+  }
+
+  .ms-app-launcher-footer {
+    flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    padding: 0.625rem 1.5rem;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+
+  .ms-app-launcher-footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem 1rem;
+  }
+
+  .ms-app-launcher-kbd {
+    display: inline-flex;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.375rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--border);
+    background: var(--surface-toolbar);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    line-height: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ms-app-launcher-tile:hover .ms-app-launcher-icon-box,
+    .ms-app-launcher-tile:focus-visible .ms-app-launcher-icon-box {
+      translate: 0 -2px;
+    }
+
+    .ms-app-launcher-tile:is(:hover, :focus-visible) .ms-app-launcher-glyph > * {
+      animation: ms-launcher-part-lift 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .ms-app-launcher-tile:is(:hover, :focus-visible) .ms-app-launcher-glyph > :nth-child(2) {
+      animation-delay: 45ms;
+    }
+
+    .ms-app-launcher-tile:is(:hover, :focus-visible) .ms-app-launcher-glyph > :nth-child(3) {
+      animation-delay: 90ms;
+    }
+
+    .ms-app-launcher-tile:is(:hover, :focus-visible) .ms-app-launcher-glyph > :nth-child(4) {
+      animation-delay: 135ms;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ms-app-launcher-panel {
+      animation: none;
+    }
+
+    .ms-app-launcher-trigger,
+    .ms-app-launcher-trigger-icon,
+    .ms-app-launcher-tile,
+    .ms-app-launcher-icon-box {
+      transition: none;
+    }
+  }
+}
+
+@keyframes ms-launcher-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ms-launcher-part-lift {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  40% {
+    transform: translateY(-1px) scale(0.94);
+    opacity: 0.7;
+  }
+  70% {
+    transform: translateY(0.4px) scale(1.02);
+    opacity: 1;
+  }
+}

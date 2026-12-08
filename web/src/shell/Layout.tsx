@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuGroup,
 } from "@modelsphere/ui";
-import { LogOut, Boxes, KeyRound, UserRound, ChevronDown, ExternalLink, Sun, Moon, ChevronLeft, ChevronRight, Palette, Languages, Check, SunMoon } from "lucide-react";
+import { LogOut, Boxes, KeyRound, UserRound, ExternalLink, Sun, Moon, ChevronLeft, ChevronRight, Palette, Languages, Check, SunMoon, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/shell/auth";
 import { usePermissions } from "@/shell/permissions";
 import { ChangePasswordDialog } from "@/shell/ChangePasswordDialog";
@@ -99,16 +99,25 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
       ))}
     </nav>
   );
+  const activeApp = applications.find(app => app.id === activeID);
+  const brand = activeApp
+    ? {
+        to: activeApp.to,
+        icon: activeApp.icon,
+        label: t(`${activeApp.ns}:scope.${activeApp.scope}`, { defaultValue: activeApp.label }),
+      }
+    : { to: "/", icon: Boxes, label: "ModelSphere" };
   const top = <TopBar
+    brand={brand}
     links={links} applications={twoColumns && !groupRail ? [] : applications} userMenuLinks={userMenuLinks}
     onPreferences={() => setPrefsOpen(true)} />;
   const side = (
     <aside data-slot="shell-sidebar" style={{ ...secondary.style, width: collapsed ? sidebar.collapsedWidth : sidebar.width }}
       className={`${secondary.className} flex shrink-0 flex-col overflow-hidden transition-[width] duration-300 motion-reduce:transition-none ${board ? "" : "bg-sidebar text-sidebar-foreground"} ${layout === "classic" ? "my-3 ml-3 rounded-lg" : board ? "" : "border-r border-sidebar-border"}`}>
-      <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-1 pb-1 pt-4" : "px-3.5 py-4"}`}>
+      <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-1 pb-1 pt-4" : "px-3 py-3"}`}>
         <Sidebar key={activeID} groups={sideGroups} collapsed={collapsed} board={board} accordion={sidebar.accordion} collapsedShowTitle={sidebar.collapsedShowTitle} flattenOnCollapse={groupRail} />
       </nav>
-      <div className="shrink-0 border-t border-border p-2">
+      <div className="shrink-0 border-t border-sidebar-border p-2">
         <Button type="button" variant="ghost" size="sm" onClick={toggle} aria-expanded={!collapsed}
           aria-label={t(collapsed ? "layout.expandSidebar" : "layout.collapseSidebar")} className="h-8 w-full justify-center px-2">
           {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
@@ -145,18 +154,18 @@ const TONE = {
   light: {
     bar: "border-b bg-card text-[var(--shell-foreground)]",
     icon: "text-muted-foreground hover:bg-accent hover:text-foreground",
-    logo: "text-primary",
-    accountIcon: "bg-accent text-muted-foreground",
-    accountOpen: "data-popup-open:bg-accent data-popup-open:border-border",
+    logo: "bg-primary text-primary-foreground",
+    accountIcon: "bg-primary text-primary-foreground",
+    accountOpen: "data-popup-open:ring-primary/25",
     chipWarn: "bg-warning/10 text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_45%,transparent)]",
     chipDot: "ring-card",
   },
   dark: {
     bar: "border-b border-sidebar-border bg-sidebar text-sidebar-foreground",
-    icon: "text-white/55 hover:bg-white/8 hover:text-white",
-    logo: "text-primary",
-    accountIcon: "bg-sidebar-foreground/8 text-sidebar-foreground/75",
-    accountOpen: "data-popup-open:bg-sidebar-foreground/8 data-popup-open:border-sidebar-foreground/12",
+    icon: "text-white/75 hover:bg-white/10 hover:text-white",
+    logo: "bg-primary text-primary-foreground",
+    accountIcon: "bg-primary text-primary-foreground",
+    accountOpen: "data-popup-open:ring-white/30",
     chipWarn: "bg-warning/10 text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_45%,transparent)]",
     chipDot: "ring-sidebar",
   },
@@ -165,11 +174,13 @@ const TONE = {
 const accountRow = "w-full cursor-pointer gap-[10px] rounded-none px-[14px] py-[8px] text-[12.5px] font-normal text-muted-foreground hover:bg-accent data-highlighted:bg-accent";
 
 function TopBar({
+  brand,
   links,
   applications,
   userMenuLinks,
   onPreferences,
 }: {
+  brand: { to: string; icon: LucideIcon; label: string };
   links: NavItem[];
   applications: ApplicationItem[];
   userMenuLinks: UserMenuLink[];
@@ -186,14 +197,17 @@ function TopBar({
   const { widget } = usePreferences();
   const { locale, setLocale } = useLocale();
   const toggleTheme = () => updatePreferences({ theme: { mode: getIsDark() ? "light" : "dark" } });
+  const BrandIcon = brand.icon;
 
   return (
-    <header style={chrome.style} className={`${chrome.className} flex h-14 shrink-0 items-center gap-2 px-2 sm:gap-3 sm:px-4 ${t.bar}`}>
-      <NavLink to="/" aria-label="ModelSphere" className="flex shrink-0 items-center gap-2.5">
-        <Boxes className={`h-[26px] w-[26px] shrink-0 ${t.logo}`} />
-        <span className="hidden text-sm font-semibold sm:inline">ModelSphere</span>
-      </NavLink>
+    <header style={chrome.style} className={`${chrome.className} relative z-[45] flex h-14 shrink-0 items-center gap-2 px-2 sm:gap-3 sm:px-4 ${t.bar}`}>
       <ApplicationLauncher items={applications} className={t.icon} />
+      <NavLink to={brand.to} aria-label={brand.label} className="flex shrink-0 items-center gap-2.5">
+        <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${t.logo}`}>
+          <BrandIcon className="size-4 shrink-0" />
+        </span>
+        <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">{brand.label}</span>
+      </NavLink>
 
       <div className="ml-auto flex items-center gap-1">
         {links.map((item) => {
@@ -227,13 +241,12 @@ function TopBar({
           <DropdownMenuTrigger
             aria-label={tr("layout.userMenu")}
             title={menu.noLogin ? tr("layout.noLogin") : identity.name || tr("layout.userMenu")}
-            className={`flex shrink-0 items-center gap-[8px] rounded-[8px] border border-transparent py-[4px] pr-[8px] pl-[4px] transition-colors data-popup-open:ring-[3px] data-popup-open:ring-primary/18 ${t.accountOpen} ${menu.noLogin ? t.chipWarn : ""}`}
+            className={`ml-1 flex shrink-0 items-center rounded-full p-0.5 transition-all data-popup-open:ring-2 ${t.accountOpen} ${menu.noLogin ? t.chipWarn : ""}`}
           >
-            <span className={`relative inline-flex size-7 items-center justify-center rounded-full ${menu.noLogin ? "bg-warning/20 text-warning" : t.accountIcon}`}>
-              <UserRound className="size-4" />
+            <span className={`relative inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold ${menu.noLogin ? "bg-warning/20 text-warning" : t.accountIcon}`}>
+              {menu.noLogin ? <UserRound className="size-4" /> : initial}
               {menu.noLogin && <span aria-hidden className={`absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-warning ring-2 ${t.chipDot}`} />}
             </span>
-            <ChevronDown className="size-[12px] opacity-55" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-[288px] max-w-[calc(100vw-16px)] rounded-[12px] p-0 shadow-[0_12px_32px_-4px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] ring-0">
             <DropdownMenuGroup>
