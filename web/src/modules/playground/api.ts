@@ -91,9 +91,9 @@ export const api = {
     return body.data ?? [];
   },
 
-  // targets combines published ModelFleet services (when the inference-fleets
-  // plugin is installed and readable) and standalone Swiss deployments, each
-  // joined with what the gateway reports about its route.
+  // targets lists published ModelFleet services when the inference-fleets
+  // plugin is installed and readable (using Swiss deployments only for catalog
+  // metadata enrichment), and falls back to Swiss deployments otherwise.
   targets: async (): Promise<Target[]> => {
     const [deploymentsRes, routesRes, fleetsRes] = await Promise.allSettled([
       swiss.deployments(1, 100),
@@ -106,7 +106,7 @@ export const api = {
     }
     const deployments = deploymentsRes.status === "fulfilled" ? (deploymentsRes.value.deployments ?? []) : [];
     const routes = routesRes.value.routes ?? [];
-    const fleets = fleetsRes.status === "fulfilled" ? (fleetsRes.value.items ?? []) : [];
+    const fleets = fleetsRes.status === "fulfilled" ? (fleetsRes.value.items ?? []) : undefined;
     return joinTargets(deployments, routes, fleets);
   },
 

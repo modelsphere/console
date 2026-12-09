@@ -12,7 +12,7 @@ export const LAYOUTS: { value: Layout; key: string }[] = [
   { value: "minimal", key: "minimal" },
 ];
 
-export const DEFAULT_LAYOUT: Layout = "minimal";
+export const DEFAULT_LAYOUT: Layout = "mixed-nav";
 
 export const STORAGE_KEY = "rise-preferences";
 const SCHEMA_VERSION = 4;

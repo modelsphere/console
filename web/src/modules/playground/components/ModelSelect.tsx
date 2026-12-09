@@ -54,11 +54,6 @@ export function ModelSelect({ id, value, onChange, className }: { id?: string; v
               <div className="flex min-w-0 flex-col">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate">{title}</span>
-                  {m.kind === "fleet" ? (
-                    <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
-                      {t("modelSelect.fleetBadge")}
-                    </span>
-                  ) : null}
                   {m.ready && m.model && m.model !== title ? (
                     <span className="truncate font-mono text-xs text-muted-foreground">model={m.model}</span>
                   ) : null}

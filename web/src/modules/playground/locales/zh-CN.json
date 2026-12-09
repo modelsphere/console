@@ -4,7 +4,7 @@
     "newChat": "新建对话",
     "params": "参数",
     "model": "模型",
-    "modelsSource": "已发布的模型服务与推理实例；未就绪的会置灰并注明原因。",
+    "modelsSource": "模型服务列表；未就绪的会置灰并注明原因。",
     "sessionHint": "同一个对话使用固定的 X-Session-Id：网关把整段对话固定在同一个推理实例上，前缀缓存因此保持命中。",
     "transcript": "对话",
     "emptyTitle": "选择一个模型开始对话。",

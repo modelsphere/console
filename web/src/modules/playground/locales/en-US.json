@@ -10,7 +10,7 @@
     "newChat": "New chat",
     "params": "Parameters",
     "model": "Model",
-    "modelsSource": "Published model services and inference instances; ones not ready yet are greyed out with why.",
+    "modelsSource": "Published model services; ones not ready yet are greyed out with why.",
     "sessionHint": "A conversation keeps one X-Session-Id: the gateway pins the whole conversation to one inference instance, so the prefix cache stays warm.",
     "transcript": "Conversation",
     "emptyTitle": "Pick a model to start chatting.",

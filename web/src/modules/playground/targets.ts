@@ -97,15 +97,16 @@ export function targetLabel(t: Target): string {
   return `${title} · ${t.model}`;
 }
 
-// joinTargets combines published ModelFleet services and standalone Swiss
-// deployments with what the gateway reports for each route. Member deployments
-// already owned by a ModelFleet are folded into their parent service so users
-// see the same service names shown under Model Services (/inference-fleets).
-// Routes owned by neither a fleet nor a deployment are left out.
+// joinTargets resolves Playground targets from ModelFleet services when the
+// inference-fleets plugin is available (fleets !== undefined), using Swiss
+// deployments only to enrich catalog metadata. When the inference-fleets plugin
+// is unavailable (fleets === undefined), it falls back to listing standalone
+// Swiss deployments joined with gateway routes. Routes owned by neither a fleet
+// nor a deployment are left out.
 export function joinTargets(
   deployments: Deployment[],
   routes: RouteModels[],
-  fleets: FleetTargetSource[] = [],
+  fleets?: FleetTargetSource[],
 ): Target[] {
   const byRoute = new Map(routes.map((r) => [r.route, r]));
   const deploymentByRoute = new Map<string, Deployment>();
@@ -116,7 +117,6 @@ export function joinTargets(
     if (!deploymentByRelease.has(d.release)) deploymentByRelease.set(d.release, d);
   }
 
-  const claimedRoutes = new Set<string>();
   const usedIds = new Set<string>();
   const claimId = (preferred: string, fallback: string): string => {
     const id = preferred && !usedIds.has(preferred) ? preferred : fallback;
@@ -124,135 +124,130 @@ export function joinTargets(
     return id;
   };
 
-  const fleetTargets = fleets.map((f): Target => {
-    const serviceName = f.spec.modelName?.trim() || f.metadata.name;
-    const members = f.spec.members ?? [];
-    const activeMemberRoutes: string[] = [];
-    const allMemberRoutes: string[] = [];
-    for (const member of members) {
-      const route = routeNameOf(member.backend?.modelRouteRef);
-      if (!route) continue;
-      allMemberRoutes.push(route);
-      claimedRoutes.add(route);
-      if (!member.disabled) activeMemberRoutes.push(route);
-    }
-
-    // Match the first ready route belonging to this fleet: prefer active member
-    // routes serving the fleet's modelName, then any ready active member route,
-    // then a direct aggregate route named after the service or fleet, then any
-    // ready gateway route serving the fleet's modelName.
-    const candidateRoutes = [
-      ...activeMemberRoutes,
-      ...(serviceName ? [serviceName] : []),
-      ...(f.metadata.name && f.metadata.name !== serviceName ? [f.metadata.name] : []),
-    ];
-    const uniqueCandidates = [...new Set(candidateRoutes)];
-
-    let matchedRoute: (RouteModels & { models: [string, ...string[]] }) | undefined;
-    for (const routeName of uniqueCandidates) {
-      const r = byRoute.get(routeName);
-      if (isRouteReady(r) && r.models.includes(serviceName)) {
-        matchedRoute = r;
-        break;
+  if (fleets !== undefined) {
+    const fleetTargets = fleets.map((f): Target => {
+      const serviceName = f.spec.modelName?.trim() || f.metadata.name;
+      const members = f.spec.members ?? [];
+      const activeMemberRoutes: string[] = [];
+      const allMemberRoutes: string[] = [];
+      for (const member of members) {
+        const route = routeNameOf(member.backend?.modelRouteRef);
+        if (!route) continue;
+        allMemberRoutes.push(route);
+        if (!member.disabled) activeMemberRoutes.push(route);
       }
-    }
-    if (!matchedRoute) {
+
+      // Match the first ready route belonging to this fleet: prefer active member
+      // routes serving the fleet's modelName, then any ready active member route,
+      // then a direct aggregate route named after the service or fleet, then any
+      // ready gateway route serving the fleet's modelName.
+      const candidateRoutes = [
+        ...activeMemberRoutes,
+        ...(serviceName ? [serviceName] : []),
+        ...(f.metadata.name && f.metadata.name !== serviceName ? [f.metadata.name] : []),
+      ];
+      const uniqueCandidates = [...new Set(candidateRoutes)];
+
+      let matchedRoute: (RouteModels & { models: [string, ...string[]] }) | undefined;
       for (const routeName of uniqueCandidates) {
         const r = byRoute.get(routeName);
-        if (isRouteReady(r)) {
+        if (isRouteReady(r) && r.models.includes(serviceName)) {
           matchedRoute = r;
           break;
         }
       }
-    }
-    if (!matchedRoute && !isFleetStopped(f)) {
-      const byModel = routes.find((r) => isRouteReady(r) && r.models.includes(serviceName));
-      if (byModel && isRouteReady(byModel)) matchedRoute = byModel;
-    }
+      if (!matchedRoute) {
+        for (const routeName of uniqueCandidates) {
+          const r = byRoute.get(routeName);
+          if (isRouteReady(r)) {
+            matchedRoute = r;
+            break;
+          }
+        }
+      }
+      if (!matchedRoute && !isFleetStopped(f)) {
+        const byModel = routes.find((r) => isRouteReady(r) && r.models.includes(serviceName));
+        if (byModel && isRouteReady(byModel)) matchedRoute = byModel;
+      }
 
-    const fallbackId = `fleet:${f.metadata.namespace}/${f.metadata.name}`;
-    const metadataDeployment =
-      (matchedRoute ? deploymentByRoute.get(matchedRoute.route) : undefined) ??
-      allMemberRoutes.map((r) => deploymentByRoute.get(r) ?? deploymentByRelease.get(r)).find(Boolean);
+      const fallbackId = `fleet:${f.metadata.namespace}/${f.metadata.name}`;
+      const metadataDeployment =
+        (matchedRoute ? deploymentByRoute.get(matchedRoute.route) : undefined) ??
+        allMemberRoutes.map((r) => deploymentByRoute.get(r) ?? deploymentByRelease.get(r)).find(Boolean);
 
-    const base = {
-      kind: "fleet" as const,
-      serviceName,
-      fleetName: f.metadata.name,
-      release: metadataDeployment?.release ?? matchedRoute?.route ?? serviceName,
-      namespace: f.metadata.namespace,
-      catalogModel: metadataDeployment?.model,
-      version: metadataDeployment?.version,
-      variant: metadataDeployment?.variant,
-    };
-
-    if (matchedRoute) {
-      const served = matchedRoute.models.includes(serviceName) ? serviceName : matchedRoute.models[0];
-      claimedRoutes.add(matchedRoute.route);
-      return {
-        ...base,
-        id: claimId(matchedRoute.route, fallbackId),
-        route: matchedRoute.route,
-        model: served,
-        ready: true,
+      const base = {
+        kind: "fleet" as const,
+        serviceName,
+        fleetName: f.metadata.name,
+        release: metadataDeployment?.release ?? matchedRoute?.route ?? serviceName,
+        namespace: f.metadata.namespace,
+        catalogModel: metadataDeployment?.model,
+        version: metadataDeployment?.version,
+        variant: metadataDeployment?.variant,
       };
-    }
 
-    if (isFleetStopped(f)) {
-      return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "stopped" } };
-    }
+      if (matchedRoute) {
+        const served = matchedRoute.models.includes(serviceName) ? serviceName : matchedRoute.models[0];
+        return {
+          ...base,
+          id: claimId(matchedRoute.route, fallbackId),
+          route: matchedRoute.route,
+          model: served,
+          ready: true,
+        };
+      }
 
-    const primaryRoute = activeMemberRoutes[0] ?? allMemberRoutes[0];
-    if (!primaryRoute) {
-      return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "noRoute" } };
-    }
-    const r = byRoute.get(primaryRoute);
-    if (!r) {
+      if (isFleetStopped(f)) {
+        return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "stopped" } };
+      }
+
+      const primaryRoute = activeMemberRoutes[0] ?? allMemberRoutes[0];
+      if (!primaryRoute) {
+        return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "noRoute" } };
+      }
+      const r = byRoute.get(primaryRoute);
+      if (!r) {
+        return {
+          ...base,
+          id: claimId(fallbackId, fallbackId),
+          route: primaryRoute,
+          model: "",
+          ready: false,
+          reason: { kind: "notPublished", route: primaryRoute },
+        };
+      }
       return {
         ...base,
         id: claimId(fallbackId, fallbackId),
         route: primaryRoute,
         model: "",
         ready: false,
-        reason: { kind: "notPublished", route: primaryRoute },
+        reason: { kind: "notServing", route: primaryRoute, error: r.error },
       };
-    }
-    return {
-      ...base,
-      id: claimId(fallbackId, fallbackId),
-      route: primaryRoute,
-      model: "",
-      ready: false,
-      reason: { kind: "notServing", route: primaryRoute, error: r.error },
-    };
-  });
-
-  const deploymentTargets = deployments
-    .filter((d) => !d.route || !claimedRoutes.has(d.route))
-    .map((d): Target => {
-      const fallbackId = `${d.namespace}/${d.release}`;
-      const base = {
-        kind: "deployment" as const,
-        release: d.release,
-        namespace: d.namespace,
-        catalogModel: d.model,
-        version: d.version,
-        variant: d.variant,
-      };
-      if (!d.route) return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "noRoute" } };
-      const r = byRoute.get(d.route);
-      if (!r) return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: "", ready: false, reason: { kind: "notPublished", route: d.route } };
-      const served = r.models?.[0];
-      if (r.error || !served) return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: "", ready: false, reason: { kind: "notServing", route: d.route, error: r.error } };
-      return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: served, ready: true };
     });
 
-  return [...fleetTargets, ...deploymentTargets].sort((a, b) => {
-    const readyDiff = Number(b.ready) - Number(a.ready);
-    if (readyDiff !== 0) return readyDiff;
-    const fleetDiff = Number(b.kind === "fleet") - Number(a.kind === "fleet");
-    return fleetDiff;
+    return fleetTargets.sort((a, b) => Number(b.ready) - Number(a.ready));
+  }
+
+  const deploymentTargets = deployments.map((d): Target => {
+    const fallbackId = `${d.namespace}/${d.release}`;
+    const base = {
+      kind: "deployment" as const,
+      release: d.release,
+      namespace: d.namespace,
+      catalogModel: d.model,
+      version: d.version,
+      variant: d.variant,
+    };
+    if (!d.route) return { ...base, id: claimId(fallbackId, fallbackId), model: "", ready: false, reason: { kind: "noRoute" } };
+    const r = byRoute.get(d.route);
+    if (!r) return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: "", ready: false, reason: { kind: "notPublished", route: d.route } };
+    const served = r.models?.[0];
+    if (r.error || !served) return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: "", ready: false, reason: { kind: "notServing", route: d.route, error: r.error } };
+    return { ...base, id: claimId(d.route, fallbackId), route: d.route, model: served, ready: true };
   });
+
+  return deploymentTargets.sort((a, b) => Number(b.ready) - Number(a.ready));
 }
 
 // findPreferredTarget resolves ?model= and/or ?route= query parameters against

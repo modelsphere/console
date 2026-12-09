@@ -63,7 +63,7 @@ describe("joinTargets", () => {
     expect(joinTargets([], routes)).toEqual([]);
   });
 
-  it("includes ModelFleet services, folds their member deployments, and keeps non-Swiss fleet routes", () => {
+  it("lists ModelFleet services exclusively when fleets are provided, enriching catalog metadata and keeping non-Swiss fleet routes", () => {
     const liveRoutes = [
       { route: "qwen-01", models: null, error: "503" },
       { route: "qwen-distilled-k3-01", models: null, error: "503" },
@@ -95,7 +95,6 @@ describe("joinTargets", () => {
       ["fleet", "qwen-distilled-k3", "qwen-distilled-k3-02", "qwen-distilled-k3", true, ""],
       ["fleet", "qwen-distilled-k3-single", "qwen-distilled-k3-single-01", "qwen-distilled-k3-single", true, ""],
       ["fleet", "qwen-trial", "qwen-trial", "qwen-trial", true, ""],
-      ["deployment", "qwen3-8b-wizard-demo", "qwen3-8b-wizard-demo", "Qwen3-8B", true, ""],
       ["fleet", "qwen", "", "", false, "stopped"],
     ]);
 
@@ -104,17 +103,18 @@ describe("joinTargets", () => {
     expect(k3Single?.catalogModel).toBe("qwen3.6-35b-a3b");
     expect(k3Single && targetLabel(k3Single)).toBe("qwen-distilled-k3-single");
 
-    const standalone = got.find((t) => t.release === "qwen3-8b-wizard-demo");
+    // Standalone Swiss deployments are only shown when fleets is undefined.
+    const fallback = joinTargets(deployments, liveRoutes);
+    const standalone = fallback.find((t) => t.release === "qwen3-8b-wizard-demo");
     expect(standalone && targetLabel(standalone)).toBe("qwen3-8b-wizard-demo · Qwen3-8B");
   });
 
-  it("matches requested query model or route across fleet services and deployments", () => {
-    const targets = joinTargets(
-      [dep("qwen3-8b-wizard-demo", "qwen3-8b-wizard-demo", "qwen3-8b")],
+  it("matches requested query model or route across fleet services and deployment fallback", () => {
+    const fleetTargets = joinTargets(
+      [dep("qwen-distilled-k3-single-01", "qwen-distilled-k3-single-01")],
       [
         { route: "qwen-distilled-k3-single-01", models: ["qwen-distilled-k3-single"] },
         { route: "qwen-trial", models: ["qwen-trial"] },
-        { route: "qwen3-8b-wizard-demo", models: ["Qwen3-8B"] },
       ],
       [
         fleet("qwen-distilled-k3-single", [{ name: "member-01", ref: "qwen-distilled-k3-single/qwen-distilled-k3-single-01" }]),
@@ -122,10 +122,15 @@ describe("joinTargets", () => {
       ],
     );
 
-    expect(findPreferredTarget(targets, "qwen-distilled-k3-single")?.route).toBe("qwen-distilled-k3-single-01");
-    expect(findPreferredTarget(targets, "qwen-trial")?.route).toBe("qwen-trial");
-    expect(findPreferredTarget(targets, "qwen3-8b")?.route).toBe("qwen3-8b-wizard-demo");
-    expect(findPreferredTarget(targets, "missing-service")).toBeUndefined();
-    expect(findPreferredTarget(targets, "", "qwen-trial")?.serviceName).toBe("qwen-trial");
+    expect(findPreferredTarget(fleetTargets, "qwen-distilled-k3-single")?.route).toBe("qwen-distilled-k3-single-01");
+    expect(findPreferredTarget(fleetTargets, "qwen-trial")?.route).toBe("qwen-trial");
+    expect(findPreferredTarget(fleetTargets, "missing-service")).toBeUndefined();
+    expect(findPreferredTarget(fleetTargets, "", "qwen-trial")?.serviceName).toBe("qwen-trial");
+
+    const deploymentTargets = joinTargets(
+      [dep("qwen3-8b-wizard-demo", "qwen3-8b-wizard-demo", "qwen3-8b")],
+      [{ route: "qwen3-8b-wizard-demo", models: ["Qwen3-8B"] }],
+    );
+    expect(findPreferredTarget(deploymentTargets, "qwen3-8b")?.route).toBe("qwen3-8b-wizard-demo");
   });
 });
