@@ -52,11 +52,16 @@ export function InferenceList() {
   const setPage = (page: number) => setView((current) => ({ ...current, page }));
   const [uninstalling, setUninstalling] = useState<UninstallTarget | null>(null);
   const [upgrading, setUpgrading] = useState<DeployTarget | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [manuallyCreating, setCreating] = useState(false);
   const [classicDeploy, setClassicDeploy] = useState<DeployTarget | null>(null);
   const paused = usePollingPaused();
 
   const [params, setParams] = useSearchParams();
+  const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
+  const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
+  const handoff = params.get("deploy") === "1";
+  const creating = !readOnly && (manuallyCreating || handoff);
+  const modelKey = params.get("modelKey");
   const search = params.get("q") ?? "";
   const needle = search.trim().toLowerCase();
   const namespace = params.get("namespace") ?? "";
@@ -91,9 +96,6 @@ export function InferenceList() {
     ...pollOptions(!upgrading && !creating && !classicDeploy && !paused, filtered ? 15_000 : false),
   });
   const list = filtered ? inventory : paged;
-  const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
-  const readOnly = cluster.data ? !cluster.data.allowDeploy : false;
-
   const rows: Row[] = (list.data?.deployments ?? [])
     .filter((d) => (!namespace || d.namespace === namespace)
       && (!states.length || states.includes(rowState(d).key))
@@ -211,14 +213,9 @@ export function InferenceList() {
   ];
 
   const deploy = (
-    <div className="flex items-center gap-2">
-      <Button disabled={readOnly} onClick={() => setCreating(true)}>
-        {t("list.createWizard")}
-      </Button>
-      <Button variant="outline" onClick={() => navigate(p("catalog"))}>
-        {t("list.deploy")}
-      </Button>
-    </div>
+    <Button disabled={readOnly} onClick={() => setCreating(true)}>
+      {t("list.createWizard")}
+    </Button>
   );
 
   return (
@@ -284,7 +281,18 @@ export function InferenceList() {
       />
       <InferenceCreateDialog
         open={creating}
-        onClose={() => setCreating(false)}
+        initialCatalog={handoff ? params.get("catalog") ?? undefined : undefined}
+        initialModel={handoff ? params.get("model") ?? undefined : undefined}
+        initialVariant={handoff ? params.get("variant") ?? undefined : undefined}
+        initialLocalPath={handoff ? params.get("localPath") ?? undefined : undefined}
+        initialPinnedNode={handoff ? params.get("node") ?? undefined : undefined}
+        initialModelLabel={handoff && modelKey ? `${params.get("labelPrefix") || "model.modelsphere.dev"}/${modelKey}` : undefined}
+        onClose={() => {
+          setCreating(false);
+          const next = new URLSearchParams(params);
+          for (const key of ["deploy", "node", "localPath", "modelKey", "labelPrefix", "catalog", "model", "variant"]) next.delete(key);
+          setParams(next, { replace: true, state: { ...location.state, listEntry: location.state?.listEntry ?? location.key } });
+        }}
         onSwitchClassic={(target) => setClassicDeploy(target)}
       />
     </div>
