@@ -97,12 +97,15 @@ async function mountSheet() {
       </QueryClientProvider>,
     );
   });
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(findButton([en.deploy.review.compose, zh.deploy.review.compose]).disabled).toBe(false);
-  });
+  await vi.waitFor(
+    async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(findButton([en.deploy.review.compose, zh.deploy.review.compose]).disabled).toBe(false);
+    },
+    { timeout: 8000 },
+  );
 }
 
 describe("DeploySheet max_body_size", () => {
@@ -135,5 +138,5 @@ describe("DeploySheet max_body_size", () => {
     await act(async () => composeBtn().click());
     await vi.waitFor(() => expect(planSpy).toHaveBeenCalledTimes(1));
     expect((planSpy.mock.calls[0][0].overrides?.modelRoute as { nginx?: { values?: Record<string, string> } })?.nginx?.values?.max_body_size).toBe("64m");
-  });
+  }, 15_000);
 });

@@ -517,4 +517,13 @@ describe("PD role scheduling", () => {
     const active = renderToStaticMarkup(<DeployForm {...baseProps} />);
     expect(active).toMatch(/^<fieldset(?![^>]*disabled)/);
   });
+
+  it("warns on Publish a route when route.nginxService is missing in Site Profile", () => {
+    const basicProps = { ...baseProps, expanded: { basic: true, resources: false, routing: false, advanced: false } };
+    const hasNotice = (html: string) => [en, zh].some((l) => html.includes(l.deploy.fields.modelRouteNoService));
+
+    expect(hasNotice(renderToStaticMarkup(<DeployForm {...basicProps} form={{ ...EMPTY, modelRoute: true }} routeEntrypointMissing />))).toBe(true);
+    expect(hasNotice(renderToStaticMarkup(<DeployForm {...basicProps} form={{ ...EMPTY, modelRoute: false }} routeEntrypointMissing />))).toBe(false);
+    expect(hasNotice(renderToStaticMarkup(<DeployForm {...basicProps} form={{ ...EMPTY, modelRoute: true }} routeEntrypointMissing={false} />))).toBe(false);
+  });
 });

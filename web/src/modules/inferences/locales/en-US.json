@@ -664,6 +664,7 @@
       "imageSource": "Engine image source",
       "modelRoute": "Publish a route",
       "modelRouteHint": "Publishes a ModelRoute to openresty",
+      "modelRouteNoService": "Openresty Service (route.nginxService) is not configured in Site Profile; configure it there for route checks and inference access.",
       "route": "Route path",
       "exposeRoutedPeer": "Expose routed peer",
       "exposeRoutedPeerHint": "Echoes the chosen backend as X-Routed-Peer; on by default in the chart",

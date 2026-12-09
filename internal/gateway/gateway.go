@@ -52,7 +52,10 @@ type Entry struct {
 	KeySource string
 }
 
-var ErrNoRoutes = fmt.Errorf("no session_route_<route>.conf entry")
+var (
+	ErrNoRoutes     = fmt.Errorf("no session_route_<route>.conf entry")
+	ErrNoEntrypoint = fmt.Errorf("names no route.nginxService")
+)
 
 // refresh is how long a resolved entrypoint is reused. Long enough that a busy
 // Playground does not read the same two ConfigMaps per request, short enough that
@@ -133,7 +136,7 @@ func (r *Resolver) resolve(ctx context.Context, catalog bool) (*Entry, error) {
 		serviceRef = profile.Route.NginxService
 	}
 	if serviceRef == "" {
-		return nil, fmt.Errorf("%s names no route.nginxService, so there is no entrypoint to send inference to", profileRef)
+		return nil, fmt.Errorf("%s %w, so there is no entrypoint to send inference to", profileRef, ErrNoEntrypoint)
 	}
 	svcNS, svcName, err := splitRef(serviceRef, "")
 	if err != nil {
