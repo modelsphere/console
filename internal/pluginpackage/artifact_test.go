@@ -125,6 +125,90 @@ func TestInspectRejectsArchiveWithoutFrontendEntry(t *testing.T) {
 	}
 }
 
+func TestInspectDirectoryRespectsHelmIgnore(t *testing.T) {
+	directory := writeChartDirectory(t)
+	if err := os.WriteFile(filepath.Join(directory, ".helmignore"), []byte("node_modules\nignored-link\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Join(directory, "node_modules", ".bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(directory, "node_modules", "acorn.js")
+	if err := os.WriteFile(target, []byte("cli"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../acorn.js", filepath.Join(binDir, "acorn")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("Chart.yaml", filepath.Join(directory, "ignored-link")); err != nil {
+		t.Fatal(err)
+	}
+
+	artifact, err := Inspect(directory)
+	if err != nil {
+		t.Fatalf("Inspect() error = %v", err)
+	}
+	if !artifact.Directory || artifact.Chart.Name != "canaryd" {
+		t.Fatalf("unexpected artifact: %+v", artifact)
+	}
+}
+
+func TestInspectDirectoryRejectsNonIgnoredSymlink(t *testing.T) {
+	directory := writeChartDirectory(t)
+	if err := os.WriteFile(filepath.Join(directory, ".helmignore"), []byte("node_modules\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("Chart.yaml", filepath.Join(directory, "frontend", "link.js")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Inspect(directory)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("Inspect() error = %v, want symbolic link error", err)
+	}
+}
+
+func TestInspectDirectoryRejectsSymlinkedHelmIgnore(t *testing.T) {
+	directory := writeChartDirectory(t)
+	external := filepath.Join(t.TempDir(), "ignore")
+	if err := os.WriteFile(external, []byte("node_modules\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(directory, ".helmignore")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Inspect(directory)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("Inspect() error = %v, want symbolic link error", err)
+	}
+}
+
+func TestInspectDirectoryRejectsIgnoredFrontendEntry(t *testing.T) {
+	directory := writeChartDirectory(t)
+	if err := os.WriteFile(filepath.Join(directory, ".helmignore"), []byte("frontend/index.umd.js\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Inspect(directory)
+	if err == nil || !strings.Contains(err.Error(), "frontend entry \"frontend/index.umd.js\" is missing") {
+		t.Fatalf("Inspect() error = %v, want missing frontend entry error", err)
+	}
+}
+
+func TestInspectDirectoryRejectsInvalidHelmIgnore(t *testing.T) {
+	directory := writeChartDirectory(t)
+	if err := os.WriteFile(filepath.Join(directory, ".helmignore"), []byte("**/node_modules\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Inspect(directory)
+	if err == nil || !strings.Contains(err.Error(), "parse .helmignore") {
+		t.Fatalf("Inspect() error = %v, want parse .helmignore error", err)
+	}
+}
+
 func writeChartDirectory(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
