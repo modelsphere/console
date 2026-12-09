@@ -245,8 +245,10 @@ function InferenceCreateDialogBody({
   const [force, setForce] = useState(false);
 
   const seedReady = Boolean(modelName && entry.data && !entry.isPlaceholderData && !profile.isPending);
+  const entryReady = Boolean(modelName && v && entry.data && !entry.isPlaceholderData && !entry.isPending && !entry.isError);
   const siteDefaults = useMemo(() => siteSwitchDefaults(profile.data), [profile.data]);
   const variantValues = entry.data?.variant.values;
+  const composeSeqRef = useRef(0);
 
   useEffect(() => {
     if (!seedReady) return;
@@ -254,6 +256,11 @@ function InferenceCreateDialogBody({
     if (seed && JSON.stringify(seed) === JSON.stringify(next)) return;
     setForm((current) => reseed(current, seed ?? {}, next));
     setSeed(next);
+    if (seed) {
+      composeSeqRef.current += 1;
+      setPlan(null);
+      setComposedFlags(undefined);
+    }
   }, [seedReady, siteDefaults, variantValues, seed]);
 
   useEffect(() => {
@@ -268,8 +275,6 @@ function InferenceCreateDialogBody({
     { form, modelName: pickedModel, variant, version, chartVersion, recovery, yamlDraft: yamlMode ? yamlDraft : form.edits },
     { form: initialFormSnapshot, modelName: initialModel ?? "", variant: initialVariant ?? "", version: "", chartVersion: "", recovery: initialRecovery, yamlDraft: initialFormSnapshot.edits },
   );
-
-  const composeSeqRef = useRef(0);
 
   const invalidatePlan = () => {
     composeSeqRef.current += 1;
@@ -406,11 +411,16 @@ function InferenceCreateDialogBody({
   const state = pipelineState({ diff, exists: live.data?.exists, applied: Boolean(applied) });
 
   const apply = useMutation({
-    mutationFn: () =>
-      state.action === "install"
-        ? deployApi.install(plan!.hash, note.trim(), method, flags)
-        : deployApi.apply(plan!.hash, diff?.revision, note.trim(), force ? { ...flags, forceConflicts: true } : flags),
-    onSuccess: (res) => {
+    mutationFn: async () => {
+      const submittedPlan = plan!;
+      const submittedAction = state.action;
+      const res =
+        submittedAction === "install"
+          ? await deployApi.install(submittedPlan.hash, note.trim(), method, flags)
+          : await deployApi.apply(submittedPlan.hash, diff?.revision, note.trim(), force ? { ...flags, forceConflicts: true } : flags);
+      return { res, submittedPlan, submittedAction };
+    },
+    onSuccess: ({ res, submittedPlan, submittedAction }) => {
       setApplied(res);
       for (const key of REFRESH) qc.invalidateQueries({ queryKey: key });
       if (saves.length) {
@@ -423,8 +433,8 @@ function InferenceCreateDialogBody({
         );
       }
       onClose();
-      navigate(p(detailPath(plan!.release.name, plan!.release.namespace)), {
-        state: { sloSetup: state.action === "install" && sloEnabled(plan!) },
+      navigate(p(detailPath(submittedPlan.release.name, submittedPlan.release.namespace)), {
+        state: { sloSetup: submittedAction === "install" && sloEnabled(submittedPlan) },
       });
     },
   });
@@ -460,6 +470,7 @@ function InferenceCreateDialogBody({
   const canCompose = Boolean(
     !readOnly &&
       cluster.data?.allowDeploy &&
+      entryReady &&
       canLeaveRuntime &&
       !affinityInvalid(form.affinity) &&
       !bodySizeInvalid(extraValue(form, "max_body_size")) &&
@@ -467,6 +478,7 @@ function InferenceCreateDialogBody({
   );
 
   const goToStep = (nextIndex: number) => {
+    if (apply.isPending) return;
     const clamped = Math.max(0, Math.min(WIZARD_STEPS.length - 1, nextIndex));
     if (clamped > 0 && !canLeaveBasics) {
       setSubmitted(true);
@@ -625,6 +637,7 @@ function InferenceCreateDialogBody({
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={apply.isPending}
                 onClick={() => {
                   onClose();
                   onSwitchClassic({ kind: "deploy", model: modelName, catalog: catalogName, variant: keptVariant || undefined });
@@ -638,7 +651,7 @@ function InferenceCreateDialogBody({
               <Switch
                 aria-label={t("wizard.editYaml")}
                 checked={yamlMode}
-                disabled={!modelName || !v || compose.isPending}
+                disabled={!modelName || !v || compose.isPending || apply.isPending}
                 onCheckedChange={toggleYamlMode}
               />
             </div>
@@ -666,7 +679,7 @@ function InferenceCreateDialogBody({
                       className="ms-wizard-step"
                       data-state={stateAttr}
                       aria-current={idx === stepIndex ? "step" : undefined}
-                      disabled={locked}
+                      disabled={locked || apply.isPending}
                       onClick={() => goToStep(idx)}
                     >
                       <span className="ms-wizard-step-badge">
