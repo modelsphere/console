@@ -13,6 +13,7 @@ import (
 
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"gopkg.in/yaml.v3"
+	"helm.sh/helm/v3/pkg/ignore"
 	sigyaml "sigs.k8s.io/yaml"
 )
 
@@ -160,22 +161,73 @@ func inspectArchive(input string, packageSize int64) (Artifact, error) {
 	return parseMetadata(input, false, chartData, manifestData, names)
 }
 
+func loadHelmIgnore(root string) (*ignore.Rules, error) {
+	rules := ignore.Empty()
+	ignorePath := filepath.Join(root, ignore.HelmIgnore)
+	stat, err := os.Lstat(ignorePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			rules.AddDefaults()
+			return rules, nil
+		}
+		return nil, err
+	}
+	if stat.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("plugin directory contains a symbolic link: %s", ignorePath)
+	}
+	if !stat.Mode().IsRegular() {
+		return nil, fmt.Errorf("plugin directory contains a non-regular file: %s", ignorePath)
+	}
+	if stat.Size() > maxFileBytes {
+		return nil, fmt.Errorf("plugin directory exceeds file or expansion limits")
+	}
+	file, err := os.Open(ignorePath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	parsed, err := ignore.Parse(io.LimitReader(file, maxFileBytes))
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", ignore.HelmIgnore, err)
+	}
+	parsed.AddDefaults()
+	return parsed, nil
+}
+
 func boundedDirectory(root string) (pluginContents, error) {
+	rules, err := loadHelmIgnore(root)
+	if err != nil {
+		return pluginContents{}, fmt.Errorf("inspect plugin directory: %w", err)
+	}
 	contents := pluginContents{metadata: map[string][]byte{}, names: map[string]struct{}{}}
 	var total int64
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if path == root {
+			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		if entry.IsDir() {
+			if rules.Ignore(relative, info) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if rules.Ignore(relative, info) {
+			return nil
+		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("plugin directory contains a symbolic link: %s", path)
-		}
-		if entry.IsDir() {
-			return nil
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("plugin directory contains a non-regular file: %s", path)
@@ -184,11 +236,6 @@ func boundedDirectory(root string) (pluginContents, error) {
 			return fmt.Errorf("plugin directory exceeds file or expansion limits")
 		}
 		total += info.Size()
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		relative = filepath.ToSlash(relative)
 		if len(contents.names) >= maxFiles {
 			return fmt.Errorf("plugin directory contains more than %d files", maxFiles)
 		}
