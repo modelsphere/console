@@ -20,7 +20,7 @@ export const consoleNavigation: HostNavigation = {
     {
       name: "playground",
       ns: "shell",
-      title: "实验场",
+      title: "Playground",
       icon: FlaskConical,
       menus: reference("playground", "index"),
     },

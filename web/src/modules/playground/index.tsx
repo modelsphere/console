@@ -11,7 +11,7 @@ const Chat = lazy(() => import("@/modules/playground/Chat").then((m) => ({ defau
 // own -- only playground.use and access to the llm backend.
 export const playgroundModule: ConsoleModule = {
   id: "playground",
-  title: "实验场",
+  title: "Playground",
   basePath: "/playground",
   frame: "flush",
   pages: [
