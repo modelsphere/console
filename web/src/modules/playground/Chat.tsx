@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button, Card, CardContent, CardHeader, CardTitle, Label, PageBanner } from "@modelsphere/ui";
 import { Eraser, FlaskConical } from "lucide-react";
 import { buildPayload } from "@/modules/playground/api";
@@ -15,6 +16,8 @@ import { historyOf, modelsHint, useChat } from "@/modules/playground/useChat";
 
 export function Chat() {
   const t = useT();
+  const [searchParams] = useSearchParams();
+  const requestedModel = searchParams.get("model")?.trim() ?? "";
   const models = useModels();
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -26,9 +29,17 @@ export function Chat() {
   const chat = useChat(params, apiKey);
 
   useEffect(() => {
-    const first = models.data?.find((m) => m.ready)?.id;
-    if (!model && first) setModel(first);
-  }, [models.data, model]);
+    if (model || !models.data?.length) return;
+    const preferred = requestedModel
+      ? models.data.find(
+          (m) =>
+            m.ready &&
+            (m.model === requestedModel || m.release === requestedModel || m.id === requestedModel),
+        )
+      : undefined;
+    const first = preferred?.id ?? models.data.find((m) => m.ready)?.id;
+    if (first) setModel(first);
+  }, [models.data, model, requestedModel]);
 
   const payload = () => buildPayload(historyOf(chat.turns), params);
 
