@@ -28,6 +28,7 @@ import { ApplicationLauncher } from "./ApplicationLauncher";
 import type { ApplicationItem } from "./applications";
 import { applicationNavigation } from "./application-navigation";
 import { LOCALES, navLabel, useLocale, useT } from "@/shell/i18n";
+import "./layout.css";
 
 // Rise Global shell layouts, selected in Preferences:
 // minimal: the sidebar sits on the canvas. The header and page share a rounded surface.
@@ -200,7 +201,7 @@ function TopBar({
   const BrandIcon = brand.icon;
 
   return (
-    <header style={chrome.style} className={`${chrome.className} relative z-[45] flex h-14 shrink-0 items-center gap-2 px-2 sm:gap-3 sm:px-4 ${t.bar}`}>
+    <header style={chrome.style} className={`ms-shell-header ${chrome.className} ${t.bar}`}>
       <ApplicationLauncher items={applications} className={t.icon} />
       <NavLink to={brand.to} aria-label={brand.label} className="flex shrink-0 items-center gap-2.5">
         <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${t.logo}`}>

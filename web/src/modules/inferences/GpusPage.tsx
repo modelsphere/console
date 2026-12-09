@@ -309,7 +309,17 @@ export function GpusPage() {
           </Alert>
         )}
 
-        {!nodes.isLoading && products.length === 0 ? (
+        {nodes.error ? (
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{t("dashboard.nodesError", { error: nodes.error.message })}</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => void nodes.refetch()}>
+                {t("dashboard.retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : !nodes.isLoading && products.length === 0 ? (
           <div className="rounded-lg border border-border bg-card p-10">
             <EmptyState title={t("gpus.empty")} />
           </div>

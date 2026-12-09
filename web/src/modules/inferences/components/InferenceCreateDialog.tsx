@@ -269,7 +269,10 @@ function InferenceCreateDialogBody({
     { form: initialFormSnapshot, modelName: initialModel ?? "", variant: initialVariant ?? "", version: "", chartVersion: "", recovery: initialRecovery, yamlDraft: initialFormSnapshot.edits },
   );
 
+  const composeSeqRef = useRef(0);
+
   const invalidatePlan = () => {
+    composeSeqRef.current += 1;
     if (plan) {
       setPlan(null);
       setComposedFlags(undefined);
@@ -289,6 +292,7 @@ function InferenceCreateDialogBody({
 
   const selectModel = (nextModel: string) => {
     if (nextModel === modelName) return;
+    composeSeqRef.current += 1;
     const previousDefault = modelName ? defaultServiceId(modelName) : "";
     const nextDefault = defaultServiceId(nextModel);
     setPickedModel(nextModel);
@@ -367,6 +371,7 @@ function InferenceCreateDialogBody({
 
   const compose = useMutation({
     mutationFn: async () => {
+      const seq = ++composeSeqRef.current;
       const nextFlags = applyFlags(form);
       const inputErr = recoveryInputError(recovery);
       if (inputErr) throw new Error(t(`deploy.recovery.errors.${inputErr}`));
@@ -379,9 +384,10 @@ function InferenceCreateDialogBody({
       );
       const invalid = recoveryError(proposed, recovery);
       if (invalid) throw new Error(t(`deploy.recovery.errors.${invalid}`));
-      return { plan: proposed, flags: nextFlags };
+      return { plan: proposed, flags: nextFlags, seq };
     },
-    onSuccess: ({ plan: pl, flags: nextFlags }) => {
+    onSuccess: ({ plan: pl, flags: nextFlags, seq }) => {
+      if (seq !== composeSeqRef.current) return;
       setPlan(pl);
       setComposedFlags(nextFlags);
       dryRun.mutate({ plan: pl, flags: nextFlags });
@@ -632,7 +638,7 @@ function InferenceCreateDialogBody({
               <Switch
                 aria-label={t("wizard.editYaml")}
                 checked={yamlMode}
-                disabled={!modelName || !v}
+                disabled={!modelName || !v || compose.isPending}
                 onCheckedChange={toggleYamlMode}
               />
             </div>
