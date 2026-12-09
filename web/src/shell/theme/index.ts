@@ -69,11 +69,17 @@ export function useShellTheme(part: 'header' | 'sidebar' | 'sidebar-sub'): {
   const t = resolvePrimaryTheme(theme)
 
   const navyChrome = semi && !realDark
+  // Use the deeper royal primary tone for solid brand and avatar fills on the dark navy header.
+  const headerBrand = part === 'header' && navyChrome
 
   return {
     className: 'dark',
     style: {
-      ...(t ? { '--primary': t.dark, '--primary-foreground': t.fgDark } : {}),
+      ...(t
+        ? headerBrand
+          ? { '--primary': t.light, '--primary-foreground': t.fgLight }
+          : { '--primary': t.dark, '--primary-foreground': t.fgDark }
+        : {}),
       ...(navyChrome
         ? {
             '--sidebar': 'var(--chrome)',

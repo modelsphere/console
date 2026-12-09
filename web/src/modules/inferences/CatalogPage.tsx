@@ -33,6 +33,7 @@ import { useCatalogChoice } from "@swiss/components/CatalogChoice";
 import { TuningBadge } from "./components/TuningBadge";
 import { useT } from "@/modules/inferences/i18n";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
+import { InferenceCreateDialog } from "@/modules/inferences/components/InferenceCreateDialog";
 import { writableCatalogs } from "@/modules/inferences/catalog-write-lib";
 import { SETTINGS_FILE } from "@/modules/inferences/catalog-write-api";
 import { NewModelSheet } from "@/modules/inferences/components/NewModelSheet";
@@ -59,7 +60,8 @@ export function CatalogPage() {
   const set = (patch: Partial<CatalogFilters>) => setParams((prev) => withFilters(prev, patch), { replace: true });
   const shown = all.filter((x) => matches(x, f)).sort(sorters[f.sort]);
   const filtered = activeFilters(f).length > 0;
-  const [deploying, setDeploying] = useState<DeployTarget | null>(null);
+  const [deploying, setDeploying] = useState<{ model: string; catalog: string } | null>(null);
+  const [classicDeploy, setClassicDeploy] = useState<DeployTarget | null>(null);
   // Remounting on clear drops a search still waiting to be written.
   const [clears, setClears] = useState(0);
   const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
@@ -70,7 +72,7 @@ export function CatalogPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const copyFrom = catalog.data?.models.find((m) => m.variants.length);
-  const onDeploy = cluster.data?.allowDeploy ? (model: string, catalog: string) => setDeploying({ kind: "deploy", model, catalog }) : undefined;
+  const onDeploy = cluster.data?.allowDeploy ? (model: string, catalog: string) => setDeploying({ model, catalog }) : undefined;
 
   const facet = (key: "family" | "engine" | "hardware" | "tag") => (
     <FilterSelect
@@ -194,7 +196,14 @@ export function CatalogPage() {
           </div>
         </div>
       </div>
-      <DeploySheet target={deploying} onClose={() => setDeploying(null)} />
+      <InferenceCreateDialog
+        open={Boolean(deploying)}
+        initialCatalog={deploying?.catalog}
+        initialModel={deploying?.model}
+        onClose={() => setDeploying(null)}
+        onSwitchClassic={(target) => setClassicDeploy(target)}
+      />
+      <DeploySheet target={classicDeploy} onClose={() => setClassicDeploy(null)} />
       {sheet === "model" && (
         <NewModelSheet
           catalog={choice.selected}

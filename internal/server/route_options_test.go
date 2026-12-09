@@ -34,7 +34,7 @@ func TestRouteOptionsDiscoversCatalogDespiteInferencePin(t *testing.T) {
 	defer up.Close()
 	base, _ := url.Parse(up.URL)
 	transport := http.DefaultTransport
-	http.DefaultTransport = routeOptionsTransport(func(r *http.Request) (*http.Response, error) {
+	gatewayTransport := routeOptionsTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "openresty.llm.svc:8080" {
 			t.Errorf("gateway host = %q", r.URL.Host)
 		}
@@ -42,7 +42,6 @@ func TestRouteOptionsDiscoversCatalogDespiteInferencePin(t *testing.T) {
 		clone.URL.Scheme, clone.URL.Host = base.Scheme, base.Host
 		return transport.RoundTrip(clone)
 	})
-	t.Cleanup(func() { http.DefaultTransport = transport })
 	for _, tc := range []struct {
 		name string
 		gw   config.Gateway
@@ -58,7 +57,9 @@ func TestRouteOptionsDiscoversCatalogDespiteInferencePin(t *testing.T) {
 				"session_route_model.conf": "set $route model;",
 			}
 			cfg := &config.Config{Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", Gateway: &tc.gw}}}
-			h := testServerWithConfig(t, cfg, objects...).Handler()
+			srv := testServerWithConfig(t, cfg, objects...)
+			srv.gatewayTransport = gatewayTransport
+			h := srv.Handler()
 			admin := login(t, h, "admin", "admin-pw")
 			for _, path := range []string{"/oapis/router.modelsphere.dev/v1alpha1/route-options", "/oapis/router.modelsphere.dev/v1alpha1/route-options?route=model"} {
 				rec := do(h, "GET", path, admin, "")

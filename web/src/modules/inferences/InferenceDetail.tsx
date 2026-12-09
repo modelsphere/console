@@ -11,7 +11,7 @@ import { ReleaseObjects } from "@swiss/components/ReleaseObjects";
 import { Endpoint } from "@swiss/components/Endpoint";
 import { Provenance } from "@swiss/components/Provenance";
 import { useT } from "@/modules/inferences/i18n";
-import { modelLine, parseTab, releaseState, sloBlocked, visibleTabs, type Tab } from "@/modules/inferences/lib";
+import { modelLine, parseTab, releaseState, runsPath, sloBlocked, visibleTabs, type Tab } from "@/modules/inferences/lib";
 import { evaluateResourceAction } from "@/extensions/registry";
 import { extractServicePolicy, useResourceExtensionData } from "@/extensions/queries";
 import { ResourceExtensionSurface } from "@/extensions/surface";
@@ -24,7 +24,6 @@ import { SLOSheet } from "@/modules/inferences/components/SLOSheet";
 import { Overview } from "@/modules/inferences/tabs/Overview";
 import { Instances } from "@/modules/inferences/tabs/Instances";
 import { Versions } from "@/modules/inferences/tabs/Versions";
-import { Runs } from "@/modules/inferences/tabs/Runs";
 import { Logs } from "@/modules/inferences/tabs/Logs";
 import { Events } from "@/modules/inferences/tabs/Events";
 
@@ -176,7 +175,7 @@ export function InferenceDetail() {
         <PanelTabs items={visible.map((key) => ({ value: key, label: t(`tabs.${key}`), count: counts[key] }))} />
 
         <TabsContent value="overview">
-          <Overview namespace={namespace} release={release} status={s} plan={plan.data} objects={objects.data?.objects} objectsUnreadable={objects.isError} onAllRuns={() => setTab("runs")} onAllEvents={() => setTab("events")} onViewInstances={() => setTab("instances")} />
+          <Overview namespace={namespace} release={release} status={s} plan={plan.data} objects={objects.data?.objects} objectsUnreadable={objects.isError} onAllRuns={() => navigate(p(runsPath(release, namespace)))} onAllEvents={() => setTab("events")} onViewInstances={() => setTab("instances")} />
         </TabsContent>
         <TabsContent value="instances">
           <Instances status={s} onLogs={(pod) => setTab("logs", pod)} />
@@ -203,9 +202,6 @@ export function InferenceDetail() {
               (!plan.data ? t("disabled.untracked") : false)
             }
           />
-        </TabsContent>
-        <TabsContent value="runs">
-          <Runs namespace={namespace} release={release} />
         </TabsContent>
         {plan.data && (
           <TabsContent value="plan">

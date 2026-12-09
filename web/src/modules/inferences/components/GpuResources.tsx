@@ -43,42 +43,49 @@ export function GpuTable({ gpus, onChange }: { gpus?: GPUSpec[]; onChange?: (nex
       {list.length === 0 ? (
         <p className="text-xs text-muted-foreground">{gpus ? f("gpusNone") : t("profile.unset")}</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{f("gpuVendor")}</TableHead>
-              <TableHead>{f("gpuResource")}</TableHead>
-              <TableHead title={f("gpuDefaultColumnHint")}>{f("gpuDefault")}</TableHead>
-              <TableHead>{f("gpuLabelKey")}</TableHead>
-              <TableHead>
-                <span className="inline-flex items-center gap-1">
-                  {f("gpuClusterProducts")}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    aria-label={t("common:actions.refresh")}
-                    title={nodes.dataUpdatedAt ? t("profile.fields.gpuNodesReadAt", { time: new Date(nodes.dataUpdatedAt).toLocaleTimeString() }) : t("common:actions.refresh")}
-                    disabled={nodes.isFetching}
-                    onClick={() => nodes.refetch()}
-                  >
-                    <RefreshCw className={cn("size-3.5", nodes.isFetching && "animate-spin")} />
-                  </Button>
-                </span>
-              </TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {vendorGroups(inOrder(list, order)).map(({ vendor, entries }) =>
-              entries.map(({ entry: g, index: i }, k) => (
-              <TableRow key={g.resource} className={cn(entries.length > 1 && isVendorDefault(list, i) && DEFAULT_GPU_ROW_CLASS)}>
-                {k === 0 && (
-                  <TableCell rowSpan={entries.length} className="align-top font-medium">
-                    {vendor}
-                  </TableCell>
-                )}
-                <TableCell className="font-mono text-xs">{g.resource}</TableCell>
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-surface-toolbar hover:bg-surface-toolbar">
+                <TableHead>{f("gpuVendor")}</TableHead>
+                <TableHead>{f("gpuResource")}</TableHead>
+                <TableHead title={f("gpuDefaultColumnHint")}>{f("gpuDefault")}</TableHead>
+                <TableHead>{f("gpuLabelKey")}</TableHead>
+                <TableHead>
+                  <span className="inline-flex items-center gap-1">
+                    {f("gpuClusterProducts")}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6"
+                      aria-label={t("common:actions.refresh")}
+                      title={nodes.dataUpdatedAt ? t("profile.fields.gpuNodesReadAt", { time: new Date(nodes.dataUpdatedAt).toLocaleTimeString() }) : t("common:actions.refresh")}
+                      disabled={nodes.isFetching}
+                      onClick={() => nodes.refetch()}
+                    >
+                      <RefreshCw className={cn("size-3.5", nodes.isFetching && "animate-spin")} />
+                    </Button>
+                  </span>
+                </TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {vendorGroups(inOrder(list, order)).map(({ vendor, entries }) =>
+                entries.map(({ entry: g, index: i }, k) => (
+                <TableRow key={g.resource} className={cn("[&>td]:h-12 [&>td]:py-2.5", entries.length > 1 && isVendorDefault(list, i) && DEFAULT_GPU_ROW_CLASS)}>
+                  {k === 0 && (
+                    <TableCell
+                      rowSpan={entries.length}
+                      className={cn(
+                        "font-medium",
+                        entries.length > 1 ? "border-r border-border/60 bg-card align-top pt-3.5" : "align-middle"
+                      )}
+                    >
+                      {vendor}
+                    </TableCell>
+                  )}
+                <TableCell className={cn("font-mono text-xs", k > 0 && "first:pl-3")}>{g.resource}</TableCell>
                 <TableCell>
                   {/* A vendor with one resource has no choice to show. */}
                   {entries.length === 1 ? null : isVendorDefault(list, i) ? (
@@ -120,6 +127,7 @@ export function GpuTable({ gpus, onChange }: { gpus?: GPUSpec[]; onChange?: (nex
             )}
           </TableBody>
         </Table>
+        </div>
       )}
       {onChange && (
         <Button variant="ghost" size="sm" className="w-fit" onClick={() => setOpen(null)}>

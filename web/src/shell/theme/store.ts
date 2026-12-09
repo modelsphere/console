@@ -21,8 +21,13 @@ function readStored(): Preferences {
   } catch {
     return DEFAULT_PREFERENCES
   }
+  const theme = parseStoredGroup(raw, 'theme', DEFAULT_PREFERENCES.theme, PREFERENCES_SCHEMA_VERSION)
   return {
-    theme: parseStoredGroup(raw, 'theme', DEFAULT_PREFERENCES.theme, PREFERENCES_SCHEMA_VERSION),
+    theme: {
+      ...theme,
+      // Lock the shell layout to mixed-nav regardless of prior stored values.
+      layout: DEFAULT_PREFERENCES.theme.layout,
+    },
     sidebar: parseStoredGroup(
       raw,
       'sidebar',
@@ -91,7 +96,11 @@ export function updatePreferences(patch: {
   widget?: Partial<Preferences['widget']>
 }): void {
   snapshot = {
-    theme: { ...snapshot.theme, ...(patch.theme ?? {}) },
+    theme: {
+      ...snapshot.theme,
+      ...(patch.theme ?? {}),
+      layout: DEFAULT_PREFERENCES.theme.layout,
+    },
     sidebar: { ...snapshot.sidebar, ...(patch.sidebar ?? {}) },
     general: { ...snapshot.general, ...(patch.general ?? {}) },
     widget: { ...snapshot.widget, ...(patch.widget ?? {}) },

@@ -14,7 +14,7 @@ function memoryStorage(initial?: unknown) {
 describe("readLayout", () => {
   it("defaults to Global's factory layout when nothing is stored", () => {
     expect(readLayout(memoryStorage())).toBe(DEFAULT_LAYOUT);
-    expect(DEFAULT_LAYOUT).toBe("minimal");
+    expect(DEFAULT_LAYOUT).toBe("mixed-nav");
   });
 
   it("reads a layout Global wrote", () => {

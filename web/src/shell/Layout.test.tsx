@@ -1,4 +1,4 @@
-import { Boxes } from "lucide-react";
+import { Boxes, Network } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -103,5 +103,79 @@ describe("plug-in account menu links", () => {
     expect(html).not.toContain("Open reports");
     expect(html.match(/data-slot="dropdown-menu-separator"/g)).toHaveLength(1);
     expect(html).toMatch(/data-variant="destructive"[^>]*>.*?Sign out/);
+  });
+});
+
+describe("application launcher placement", () => {
+  it("renders the icon-only launcher at the far left of the header before the brand logo", () => {
+    setLocale("en-US");
+    const appModule: ConsoleModule = {
+      id: "fleet",
+      title: "Model Fleet",
+      basePath: "/fleet",
+      pages: [{ path: "nodes", element: null, menu: { key: "nodes", label: "Nodes", icon: Boxes, scope: "cluster" } }],
+      navigation: {
+        provider: "test/fleet",
+        scopes: [{ scope: "cluster", title: "Model Fleet", icon: Boxes }],
+        menus: [],
+        entries: [{ name: "nodes", path: "/fleet/nodes" }],
+        composition: {
+          groups: [{ name: "resources", title: "", menus: [{ provider: "test/fleet", entry: "nodes" }] }],
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <PermissionsProvider>
+          <Layout modules={[appModule]}><div /></Layout>
+        </PermissionsProvider>
+      </MemoryRouter>,
+    );
+    const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+    const launcherIdx = header.indexOf('id="application-launcher-trigger"');
+    const logoIdx = header.indexOf('aria-label="ModelSphere"');
+    expect(launcherIdx).toBeGreaterThan(-1);
+    expect(logoIdx).toBeGreaterThan(launcherIdx);
+  });
+
+  it("switches the top-left brand name, icon, and home link to the active application", () => {
+    setLocale("en-US");
+    const appModule: ConsoleModule = {
+      id: "fleet",
+      title: "Model Fleet",
+      basePath: "/fleet",
+      pages: [{ path: "nodes", element: null, menu: { key: "nodes", label: "Nodes", icon: Network, scope: "cluster" } }],
+      navigation: {
+        provider: "test/fleet",
+        scopes: [{ scope: "cluster", title: "K8S Cluster Manager", icon: Network }],
+        menus: [],
+        entries: [{ name: "nodes", path: "/fleet/nodes" }],
+        composition: {
+          groups: [{ name: "resources", title: "", menus: [{ provider: "test/fleet", entry: "nodes" }] }],
+        },
+      },
+    };
+    const homeHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/"]}>
+        <PermissionsProvider>
+          <Layout modules={[appModule]}><div /></Layout>
+        </PermissionsProvider>
+      </MemoryRouter>,
+    );
+    const appHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/fleet/nodes"]}>
+        <PermissionsProvider>
+          <Layout modules={[appModule]}><div /></Layout>
+        </PermissionsProvider>
+      </MemoryRouter>,
+    );
+    const homeHeader = homeHtml.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+    const appHeader = appHtml.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(homeHeader).toContain('aria-label="ModelSphere"');
+    expect(homeHeader).toContain("lucide-boxes");
+    expect(appHeader).toContain('aria-label="K8S Cluster Manager"');
+    expect(appHeader).toContain('href="/fleet/nodes"');
+    expect(appHeader).toContain("lucide-network");
+    expect(appHeader).not.toContain('aria-label="ModelSphere"');
   });
 });

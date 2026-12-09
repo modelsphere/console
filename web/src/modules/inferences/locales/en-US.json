@@ -68,10 +68,11 @@
     "模型服务": "Model Serving"
   },
   "menu": {
-    "index": "Inference Instances",
+    "index": "Inference Services",
     "catalog": "Model Library",
     "catalogTopbar": "Model Hub",
     "nodes": "Nodes",
+    "gpus": "Accelerators",
     "runs": "Activity",
     "siteProfile": "Site Profile"
   },
@@ -80,6 +81,7 @@
     "otherStates": "Other status",
     "title": "Inference Instances",
     "description": "The models swiss deployed, each serving an OpenAI-compatible endpoint. Deploy from the model library; upgrade, roll back and uninstall on each service.",
+    "createWizard": "Create inference service",
     "deploy": "Deploy a model",
     "empty": "No inference instances yet",
     "columns": {
@@ -278,7 +280,10 @@
     "failed": "Failed",
     "changed": "Changed",
     "unchanged": "No change",
-    "output": "Output",
+    "output": "Execution output",
+    "viewOutput": "View output",
+    "copyOutput": "Copy output",
+    "emptyOutput": "No output recorded for this run",
     "empty": "No activity yet"
   },
   "plan": {
@@ -798,7 +803,7 @@
   },
   "runsPage": {
     "title": "Activity",
-    "description": "Every deploy, upgrade, rollback and uninstall swissd ran on an inference instance. Expand a row for its full output.",
+    "description": "Every deploy, upgrade, rollback and uninstall swissd ran on an inference instance. Select a row to inspect its full output and diff.",
     "action": "Action",
     "service": "Service",
     "took": "Took",
@@ -813,10 +818,31 @@
   },
   "nodes": {
     "title": "Nodes",
-    "description": "The cluster's nodes and GPU inventory: which products have room, the largest deploy that fits, and which nodes are unavailable.",
+    "description": "Cluster node status, compute cards, allocation, and VRAM capacity; supports multiple card types per node.",
+    "cpuOnly": "CPU only",
+    "freeShort": "{n} free",
+    "wholeCards": "Whole {n}",
+    "cardCount": "{n} cards",
+    "copyIP": "Copy IP",
+    "units": {
+      "node": "nodes",
+      "kind": "types",
+      "card": "cards"
+    },
     "kpi": {
-      "free": "Free GPUs",
+      "totalNodes": "Total nodes",
+      "nodeTypes": "Node types",
+      "nodeBreakdown": "{gpu} accelerator · {cpu} CPU nodes",
+      "readyNodes": "Ready & schedulable",
+      "allSchedulable": "All nodes schedulable",
+      "totalCards": "Compute cards",
+      "totalVram": "Total VRAM",
+      "allocatedSummary": "{used} allocated · {pct}%",
+      "vramUsedSummary": "{used} allocated · {pct}%",
+      "modelTypes": "{n} card models",
+      "free": "Free cards",
       "largest": "Largest free on one node",
+      "largestInline": "Largest single-node free: {n}",
       "gpuNodes": "GPU nodes",
       "used": "GPUs in use",
       "notMeasured": "not measured",
@@ -830,13 +856,13 @@
     "usageError": "GPU usage could not be measured (the cluster-wide pod list was refused): {error}",
     "focus": {
       "all": "All",
-      "gpu": "GPU nodes",
+      "gpu": "Accelerator nodes",
       "room": "Has room",
       "full": "Full",
       "unavailable": "Unavailable",
       "cpu": "CPU nodes"
     },
-    "search": "Search nodes, IPs, taints or pods",
+    "search": "Node / IP / card model / pod",
     "product": {
       "nodes": "{n} nodes",
       "largest": "largest {n}",
@@ -844,11 +870,19 @@
     },
     "columns": {
       "name": "Node",
+      "system": "System / Runtime",
+      "accelerators": "Compute cards",
+      "allocation": "Allocation",
+      "vram": "VRAM",
       "gpuType": "GPU type",
       "gpus": "GPUs",
       "free": "Free",
       "used": "In use",
       "state": "State"
+    },
+    "actions": {
+      "viewCards": "View cards",
+      "noCards": "This node has no compute cards"
     },
     "state": {
       "ready": "Ready",
@@ -856,19 +890,87 @@
       "notReady": "Not ready"
     },
     "detail": {
-      "pods": "Pods holding GPUs",
-      "node": "Node",
-      "noPods": "No pod holds a GPU here",
+      "cards": "Card breakdown",
+      "pods": "Pods holding cards",
+      "node": "Node info",
+      "noPods": "No pod holds a compute card here",
       "kubelet": "Kubelet",
+      "system": "OS / Arch",
       "internalIP": "Internal IP",
       "externalIP": "External IP",
-      "resource": "GPU resource",
+      "resource": "Card resource",
+      "rdmaReady": "Available",
       "taints": "Taints",
       "conditions": "Conditions",
       "namespace": "Namespace",
       "pod": "Pod"
     },
     "empty": "No nodes match"
+  },
+  "gpus": {
+    "title": "Compute Cards",
+    "description": "Select a model to inspect card specs, allocation summary, host nodes, and active workloads.",
+    "modelSearch": "Search model / vendor / arch",
+    "search": "Search node, IP or pod",
+    "basicInfo": "Basic Info",
+    "deviceDetails": "Device Details",
+    "expandModels": "Expand model list",
+    "collapseModels": "Collapse model list",
+    "scope": {
+      "all": "All",
+      "available": "Available"
+    },
+    "caps": {
+      "wholeCard": "Whole card"
+    },
+    "summary": {
+      "usage": "Usage",
+      "used": "Used",
+      "free": "Free",
+      "capacity": "Distribution",
+      "nodes": "Nodes",
+      "largest": "Max free",
+      "state": "Status",
+      "abnormal": "Abnormal",
+      "workloads": "Workloads",
+      "driver": "Driver"
+    },
+    "state": {
+      "hasFree": "Available",
+      "full": "Full"
+    },
+    "tabs": {
+      "byNode": "By Node",
+      "workloads": "Workloads"
+    },
+    "kpi": {
+      "total": "Total cards",
+      "acrossNodes": "Across {n} nodes",
+      "free": "Free cards",
+      "used": "Allocated",
+      "utilization": "{pct}% allocated",
+      "models": "Card models",
+      "largestInline": "Largest single-node free: {n}"
+    },
+    "columns": {
+      "model": "Model",
+      "vendor": "Vendor",
+      "node": "Node",
+      "deviceState": "Status",
+      "modelMode": "Model / Slots",
+      "resource": "Resource",
+      "vram": "VRAM / card",
+      "total": "Count",
+      "free": "Free",
+      "allocation": "Allocation",
+      "allocatedCards": "Allocated",
+      "driver": "Driver / Runtime"
+    },
+    "detail": {
+      "specs": "Hardware specs",
+      "family": "Architecture"
+    },
+    "empty": "No compute cards match"
   },
   "profile": {
     "token": {
@@ -885,6 +987,23 @@
     "title": "Site Profile",
     "description": "How this cluster deploys: where models come from, where charts and images are pulled, and what routing and scaling connect to. Deploy forms do not retype any of it.",
     "edit": "Edit",
+    "editYaml": "Edit YAML",
+    "settings": "Settings",
+    "categoriesTitle": "Categories",
+    "tabAll": "All",
+    "searchPlaceholder": "Search settings or values...",
+    "clearSearch": "Clear search",
+    "count": "{count} items",
+    "noResults": "No matching settings",
+    "categories": {
+      "placement": "Scheduling & GPUs",
+      "catalog": "Catalog & Model",
+      "deploy": "Deployment",
+      "defaults": "Feature Defaults",
+      "routing": "Routing & Auth",
+      "scaling": "Cache & Scaling",
+      "other": "Other"
+    },
     "editTitle": "Edit the site profile",
     "editDescription": "The server parses before it stores; a profile that does not parse is not written.",
     "source": "Source: {source}",
@@ -1144,5 +1263,197 @@
     "standalone": "Standalone",
     "referenced": "Referenced by experiment",
     "owned": "Owned by experiment"
+  },
+  "wizard": {
+    "title": "Create inference service",
+    "description": "Configure model, runtime resources, KV cache, scaling/SLO, and access guards step by step, with live Helm YAML editing.",
+    "editYaml": "Edit YAML",
+    "stepperLabel": "Create inference service steps",
+    "stripSubtitle": "Swiss Helm deployment parameters",
+    "switchClassic": "Use classic deploy form",
+    "overrideCount": "{n} overrides",
+    "prev": "Previous",
+    "next": "Next",
+    "submit": "Create inference service",
+    "steps": {
+      "basics": "Model & recipe",
+      "runtime": "Runtime & resources",
+      "cache": "KV cache",
+      "scale": "Scaling & SLO",
+      "operations": "Access & reliability",
+      "review": "Review & create"
+    },
+    "basics": {
+      "sectionIdentity": "Deployment basics",
+      "serviceName": "Service name",
+      "serviceNameHint": "Also used as the Helm release name.",
+      "sectionModel": "Select model",
+      "changeModel": "Change model",
+      "searchModels": "Search models, families or repositories...",
+      "loadingModels": "Loading model catalog...",
+      "noModels": "No models match your search.",
+      "variantCount": "{n} recipes",
+      "sectionLoading": "Model loading"
+    },
+    "recipes": {
+      "title": "Deployment recipes",
+      "search": "Search recipes, engines or GPU models",
+      "count": "{shown} / {total} recipes",
+      "selected": "Recipe selected",
+      "current": "Selected",
+      "changeVersion": "Change version",
+      "empty": "Select a model on the left to inspect its deployment recipes.",
+      "fit": "Matching nodes: {matching} / needed {needed}"
+    },
+    "detail": {
+      "title": "Recipe details",
+      "empty": "Select a model and recipe to inspect its details and versions.",
+      "sectionVersion": "Version selection"
+    },
+    "topology": {
+      "single": "Single node",
+      "multi_node": "Multi-node",
+      "pd_distributed": "PD disaggregated",
+      "pd_colocated": "PD colocated"
+    },
+    "topologyDesc": {
+      "single": "A single Pod loads the full model across one or more GPUs.",
+      "multi_node": "A LeaderWorkerSet group runs one model instance across multiple nodes.",
+      "pd_distributed": "Prefill and Decode groups scale as disaggregated slices.",
+      "pd_colocated": "Prefill, Decode and Router run together inside the same Pod."
+    },
+    "runtime": {
+      "sectionTopology": "Resources & topology",
+      "replicasByScaler": "Autoscaling is enabled; set bounds in Scaling & SLO.",
+      "sectionEngine": "Runtime & engine",
+      "engineImage": "Engine image",
+      "doneEdit": "Done",
+      "sectionScheduling": "Scheduling, tolerations & install options",
+      "chartDefault": "Use chart default",
+      "priorityClassHint": "Kubernetes PriorityClass controlling scheduling queue order and preemption weight.",
+      "schedulerHint": "Kubernetes scheduler assigning inference Pods to GPU nodes (e.g. volcano or default-scheduler)."
+    },
+    "cache": {
+      "sectionTitle": "KV cache tiers",
+      "description": "Choose where request KV data is retained; host memory and shared storage offload modes are mutually exclusive.",
+      "tiers": {
+        "gpu": {
+          "label": "GPU memory only",
+          "desc": "Do not enable host memory or shared storage KV offload."
+        },
+        "host": {
+          "label": "Host memory",
+          "desc": "Extend KV cache into local node host memory."
+        },
+        "shared": {
+          "label": "Shared storage",
+          "desc": "Use a shared KV storage backend in addition to host memory."
+        }
+      },
+      "hostBudgetGb": "Host memory cache budget (GB)",
+      "hostBudgetHint": "When unset, SGLang automatically allocates 2.0× the GPU KV pool (capped at 80% of visible host memory). Enter a positive integer to fix the size.",
+      "hostBudgetAuto": "Auto (default 2× GPU KV pool, ≤ 80% host RAM)",
+      "hostBudgetAutoShort": "Auto (2× GPU pool)",
+      "vllmSegmentSize": "Per-engine host cache budget",
+      "vllmSegmentHint": "MooncakeStore segment size per node, e.g. 64GB.",
+      "storageBackend": "Shared storage backend",
+      "storageBackendHint": "Only shows shared KV backends configured in the site profile or current recipe.",
+      "mooncakeMaster": "Mooncake Master address",
+      "mooncakeMasterHint": "Leave blank to use the site profile or recipe default.",
+      "unconfiguredBadge": "Not configured",
+      "unconfiguredDesc": "No shared KV storage service is configured in the site profile or recipe. Configure one in Site Profile first, or use GPU / Host memory.",
+      "vllmUnsupportedBadge": "Unsupported",
+      "vllmUnsupportedDesc": "vLLM does not support shared storage KV offload yet; use GPU or host memory instead.",
+      "pdColocateBadge": "Unsupported",
+      "pdColocateDesc": "PD colocated topology does not support shared storage KV offload."
+    },
+    "scale": {
+      "sectionElasticity": "Scaling strategy",
+      "fixedTitle": "Fixed replicas",
+      "fixedDesc": "Keep a fixed instance count for predictable capacity or baselines.",
+      "autoTitle": "Autoscaling",
+      "autoDesc": "Scale replicas dynamically between min and max bounds via LLMScaler.",
+      "pdUnsupported": "Managed by the PD autoscaler; keep fixed replicas here.",
+      "sectionSlo": "Service level objectives (SLO)",
+      "ttftMs": "TTFT target (ms)",
+      "tpotMs": "TPOT target (ms)",
+      "optionalHint": "Optional; you can refine SLO targets on the service detail page after install."
+    },
+    "operations": {
+      "sectionAccess": "Access & routing",
+      "sectionGuards": "Reliability & shutdown",
+      "hangWatcher": "Hang detection & recovery",
+      "hangWatcherHint": "Let Hang Watcher take over engine liveness checks.",
+      "graceBudget": "Graceful shutdown budget",
+      "preStop": "Pre-stop drain",
+      "endpointSyncSeconds": "Endpoint sync wait (s)",
+      "drainSeconds": "Request drain (s)",
+      "shutdownReserveSeconds": "Engine shutdown reserve (s)",
+      "terminationGraceSeconds": "Pod termination grace period (s)",
+      "minGraceHint": "Minimum required budget is {seconds} s; termination grace should be at least this value."
+    },
+    "yaml": {
+      "title": "YAML configuration",
+      "description": "Edit custom override YAML alongside chart defaults and preview the final merged values live.",
+      "defaults": "Default values",
+      "custom": "Custom overrides",
+      "final": "Final values",
+      "editable": "Editable",
+      "fixToPreview": "Fix YAML syntax errors to preview final values.",
+      "apply": "Apply YAML & return"
+    },
+    "preflight": {
+      "title": "Local configuration checks",
+      "passed": "Checks passed",
+      "blocked": "{n} blockers",
+      "identity": "Deployment context",
+      "inputs": "Required inputs",
+      "operations": "Routing & recovery",
+      "modelMissing": "Select a model and deployment recipe first.",
+      "serviceInvalid": "Service name must be a valid DNS-1035 label.",
+      "inputsMissing": "Some required variant inputs are missing.",
+      "recoveryInvalid": "Generation recovery settings are incomplete.",
+      "routingInvalid": "Routing options or affinity rules have validation errors.",
+      "ready": "Ready",
+      "ok": "Review",
+      "fix": "Fix"
+    },
+    "review": {
+      "notComposed": "No deployment plan composed yet. Compose a plan to preview the diff."
+    },
+    "summary": {
+      "stepTitle": "{step} summary",
+      "deployTitle": "Deployment summary",
+      "unset": "Unset",
+      "namespace": "Namespace",
+      "model": "Model",
+      "variant": "Recipe",
+      "engine": "Engine",
+      "chart": "Chart",
+      "method": "Install method",
+      "topology": "Topology",
+      "gpu": "GPU requirement",
+      "replicas": "Replicas",
+      "image": "Engine image",
+      "compileCache": "Compile cache",
+      "kvTier": "KV cache tier",
+      "kvHostBudget": "Host cache budget",
+      "kvBackend": "Shared backend",
+      "scaler": "Autoscaling",
+      "slo": "SLO requirement",
+      "ttft": "TTFT target",
+      "tpot": "TPOT target",
+      "route": "Gateway route",
+      "cart": "Prefix routing (CART)",
+      "recovery": "Generation recovery",
+      "hangWatcher": "Hang watcher",
+      "grace": "Termination grace",
+      "overrides": "YAML overrides"
+    },
+    "discard": {
+      "title": "Discard unsaved inference configuration?",
+      "description": "All values entered in this wizard will be lost.",
+      "confirm": "Discard & close"
+    }
   }
 }

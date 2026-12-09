@@ -1,7 +1,7 @@
 import { apiFetch, ApiError, getT, request } from "@/shell";
 import "@/modules/playground/i18n";
 import { SSEParser } from "@/modules/playground/sse";
-import { joinTargets, type RouteModels, type Target } from "@/modules/playground/targets";
+import { joinTargets, type FleetTargetSource, type RouteModels, type Target } from "@/modules/playground/targets";
 import { api as swiss } from "@swiss/lib/api";
 
 // Playground calls the unified OpenAI-compatible /v1 router directly (using
@@ -9,6 +9,7 @@ import { api as swiss } from "@swiss/lib/api";
 // route readiness metadata comes from /oapis/router.modelsphere.dev/v1alpha1/routes.
 const BASE = "/v1";
 const ROUTES_URL = "/oapis/router.modelsphere.dev/v1alpha1/routes";
+const FLEETS_URL = "/oapis/inference-fleets.modelsphere.dev/v1alpha1/model-fleets";
 
 export interface Model {
   id: string;
@@ -90,15 +91,23 @@ export const api = {
     return body.data ?? [];
   },
 
-  // targets is the deployments the deployment pages list, each joined with what
-  // the gateway says about its route. One page of the largest size swissd
-  // serves: a Playground picker is not the place to page through releases.
+  // targets lists published ModelFleet services when the inference-fleets
+  // plugin is installed and readable (using Swiss deployments only for catalog
+  // metadata enrichment), and falls back to Swiss deployments otherwise.
   targets: async (): Promise<Target[]> => {
-    const [deployments, routes] = await Promise.all([
+    const [deploymentsRes, routesRes, fleetsRes] = await Promise.allSettled([
       swiss.deployments(1, 100),
       request<{ routes?: RouteModels[] }>("GET", ROUTES_URL),
+      request<{ items?: FleetTargetSource[] }>("GET", FLEETS_URL),
     ]);
-    return joinTargets(deployments.deployments ?? [], routes.routes ?? []);
+    if (routesRes.status === "rejected") throw routesRes.reason;
+    if (deploymentsRes.status === "rejected" && fleetsRes.status === "rejected") {
+      throw deploymentsRes.reason;
+    }
+    const deployments = deploymentsRes.status === "fulfilled" ? (deploymentsRes.value.deployments ?? []) : [];
+    const routes = routesRes.value.routes ?? [];
+    const fleets = fleetsRes.status === "fulfilled" ? (fleetsRes.value.items ?? []) : undefined;
+    return joinTargets(deployments, routes, fleets);
   },
 
   // streamChat posts one turn to /v1/chat/completions and reports deltas as

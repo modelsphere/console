@@ -28,7 +28,7 @@ import {
 import { formatDateTime, PermissionGuard, useModulePath, type ModuleOverviewProps } from "@/shell";
 import { api, type Deployment, type NodesResponse, type ReleaseStatus } from "@swiss/lib/api";
 import { useT } from "@/modules/inferences/i18n";
-import { detailPath, modelLine, releaseState, rowState } from "@/modules/inferences/lib";
+import { detailPath, modelLine, releaseState, rowState, runsPath } from "@/modules/inferences/lib";
 import { StatusDot } from "@/modules/inferences/components/StatusDot";
 import { ResourceOverview } from "@/modules/inferences/ResourceOverview";
 import { ClusterOverview } from "@/modules/inferences/ClusterOverview";
@@ -108,7 +108,7 @@ function Dashboard({ session }: ModuleOverviewProps) {
     {
       key: "state",
       title: t("list.columns.state"),
-      width: 150,
+      width: 112,
       render: (row) =>
         row.live.error ? (
           <Button variant="ghost" size="sm" onClick={() => void row.live.refetch()} title={row.live.error.message}>
@@ -122,12 +122,12 @@ function Dashboard({ session }: ModuleOverviewProps) {
     {
       key: "instances",
       title: t("dashboard.instances"),
-      width: 100,
+      width: 96,
       render: (row) => (
         <span className="tabular-nums">{row.live.data ? `${row.live.data.ready} / ${row.live.data.total}` : "-"}</span>
       ),
     },
-    { key: "namespace", title: t("list.columns.namespace"), width: 150 },
+    { key: "namespace", title: t("list.columns.namespace"), width: 180 },
     {
       key: "route",
       title: t("list.columns.route"),
@@ -233,7 +233,7 @@ function Dashboard({ session }: ModuleOverviewProps) {
                       <li key={run.id} className="space-y-1.5 px-4 py-3">
                         <div className="flex min-w-0 items-center justify-between gap-3">
                           <Link
-                            to={p(detailPath(run.release, run.namespace, "runs"))}
+                            to={p(runsPath(run.release, run.namespace))}
                             className="truncate text-sm font-medium text-primary hover:underline"
                           >
                             {run.release}

@@ -24,18 +24,22 @@ export interface TokenField {
 
 const GROUPS = ["placement", "catalog", "model", "inputs", "presets", "routing", "auth", "scaler", "pdScale", "defaults", "sites"] as const;
 
+export type ProfileSectionKey = (typeof GROUPS)[number] | "gpus";
+
 export function ProfileForm({
   value: p,
   onChange,
   submitted,
   collapsible,
   token,
+  section,
 }: {
   value: SiteProfile;
   onChange: (next: SiteProfile) => void;
   submitted: boolean;
   collapsible?: boolean;
   token?: (catalog: string) => TokenField;
+  section?: ProfileSectionKey;
 }) {
   const t = useT();
   const f = (k: string) => t(`profile.fields.${k}`);
@@ -50,21 +54,32 @@ export function ProfileForm({
   const str = (v: string) => v || undefined;
   const catalogs = p.catalogs ?? [];
   const catalogErrs = catalogErrors(catalogs);
-  const group = (g: (typeof GROUPS)[number], children: ReactNode) => (
-    <FormSection
-      title={t(`profile.groups.${g}`)}
-      summary={g !== "scaler" ? t(`profile.hints.${g}`) : undefined}
-      expanded={collapsible ? open[g] : undefined}
-      onExpandedChange={collapsible ? (o) => setOpen((s) => ({ ...s, [g]: o })) : undefined}
-    >
-      <div className="flex flex-col gap-3">{children}</div>
-    </FormSection>
-  );
+  const group = (g: (typeof GROUPS)[number], children: ReactNode) => {
+    if (section) return section === g ? <div className="flex flex-col gap-3">{children}</div> : null;
+    return (
+      <FormSection
+        title={t(`profile.groups.${g}`)}
+        summary={g !== "scaler" ? t(`profile.hints.${g}`) : undefined}
+        expanded={collapsible ? open[g] : undefined}
+        onExpandedChange={collapsible ? (o) => setOpen((s) => ({ ...s, [g]: o })) : undefined}
+      >
+        <div className="flex flex-col gap-3">{children}</div>
+      </FormSection>
+    );
+  };
   const input = (label: string, value: string | number | undefined, onValue: (v: string) => void, opts: { hint?: string; placeholder?: string; required?: boolean; error?: string; mono?: boolean } = {}) => (
     <FloatingField label={label} hint={opts.hint} required={opts.required} error={opts.error}>
       <FieldInput value={value ?? ""} onChange={(e) => onValue(e.target.value)} placeholder={opts.placeholder} className={opts.mono ? "font-mono text-xs" : undefined} />
     </FloatingField>
   );
+
+  const gpuEditor = (
+    <Group label={f("gpus")} hint={f("gpusHint")}>
+      <GpuTable gpus={p.nodes?.gpus} onChange={(gpus) => set({ nodes: withNodes(p.nodes, { gpus }) })} />
+    </Group>
+  );
+
+  if (section === "gpus") return <div className="flex flex-col gap-3">{gpuEditor}</div>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -78,9 +93,7 @@ export function ProfileForm({
             {input(f("priorityClass"), p.schedule?.priorityClassName, (v) => set({ schedule: { ...p.schedule, priorityClassName: str(v) } }), { placeholder: f("chartDefault") })}
           </div>
           {input(f("gpusPerNode"), p.nodes?.gpusPerNode, (v) => set({ nodes: withNodes(p.nodes, { gpusPerNode: v.replace(/\D/g, "") ? Number(v.replace(/\D/g, "")) : undefined }) }), { hint: f("gpusPerNodeHint") })}
-          <Group label={f("gpus")} hint={f("gpusHint")}>
-            <GpuTable gpus={p.nodes?.gpus} onChange={(gpus) => set({ nodes: withNodes(p.nodes, { gpus }) })} />
-          </Group>
+          {!section && gpuEditor}
           {p.nodes?.gpuProductAliases && (
             <div className="flex items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
               {f("gpuAliasesIgnored")}
