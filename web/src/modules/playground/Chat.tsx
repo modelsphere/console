@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button, Card, CardContent, CardHeader, CardTitle, Label, PageBanner } from "@modelsphere/ui";
 import { Eraser, FlaskConical } from "lucide-react";
@@ -12,34 +12,55 @@ import { ViewCode } from "@/modules/playground/components/ViewCode";
 import { tNodes } from "@/shell";
 import { useT } from "@/modules/playground/i18n";
 import { DEFAULT_FORM, toChatParams, type ParamsForm } from "@/modules/playground/params";
+import { findPreferredTarget, targetLabel } from "@/modules/playground/targets";
 import { historyOf, modelsHint, useChat } from "@/modules/playground/useChat";
 
 export function Chat() {
   const t = useT();
   const [searchParams] = useSearchParams();
   const requestedModel = searchParams.get("model")?.trim() ?? "";
+  const requestedRoute = searchParams.get("route")?.trim() ?? "";
   const models = useModels();
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [form, setForm] = useState<ParamsForm>(DEFAULT_FORM);
-  // model is the picked deployment's route; target is that deployment while it
+  const appliedQueryRef = useRef<string | null>(null);
+  // model is the selected target id; target is that service/deployment while it
   // is still listed and ready.
   const target = useTarget(model);
-  const params = useMemo(() => toChatParams(target?.model ?? "", form, target?.id), [target?.model, target?.id, form]);
+  const params = useMemo(
+    () => toChatParams(target?.model ?? "", form, target?.route ?? target?.id),
+    [target?.model, target?.route, target?.id, form],
+  );
   const chat = useChat(params, apiKey);
 
   useEffect(() => {
-    if (model || !models.data?.length) return;
-    const preferred = requestedModel
-      ? models.data.find(
-          (m) =>
-            m.ready &&
-            (m.model === requestedModel || m.release === requestedModel || m.id === requestedModel),
-        )
-      : undefined;
-    const first = preferred?.id ?? models.data.find((m) => m.ready)?.id;
-    if (first) setModel(first);
-  }, [models.data, model, requestedModel]);
+    if (!models.data?.length) return;
+    const queryKey = `${requestedModel}|${requestedRoute}`;
+    const hasQuery = Boolean(requestedModel || requestedRoute);
+
+    if (!hasQuery) {
+      appliedQueryRef.current = null;
+    } else if (appliedQueryRef.current !== queryKey) {
+      appliedQueryRef.current = queryKey;
+      const preferred = findPreferredTarget(models.data, requestedModel, requestedRoute);
+      if (preferred) {
+        setModel(preferred.id);
+        return;
+      }
+    }
+
+    if (!model) {
+      const first = models.data.find((m) => m.ready)?.id;
+      if (first) setModel(first);
+    }
+  }, [models.data, model, requestedModel, requestedRoute]);
+
+  const requestedMissing =
+    Boolean(requestedModel || requestedRoute) &&
+    models.isSuccess &&
+    models.data.some((m) => m.ready) &&
+    !findPreferredTarget(models.data, requestedModel, requestedRoute);
 
   const payload = () => buildPayload(historyOf(chat.turns), params);
 
@@ -74,7 +95,14 @@ export function Chat() {
                 ) : models.data && !models.data.some((m) => m.ready) ? (
                   <NoModels />
                 ) : (
-                  <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p>
+                  <>
+                    {requestedMissing ? (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        {t("modelSelect.requestedNotReady", { model: requestedModel || requestedRoute })}
+                      </p>
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p>
+                  </>
                 )}
               </div>
               <div className="space-y-2">
@@ -100,7 +128,7 @@ export function Chat() {
                 <div className="flex h-full flex-col items-center justify-center gap-2 py-16 text-center">
                   <FlaskConical className="h-8 w-8 text-muted-foreground" />
                   <p className="text-sm text-muted-foreground">
-                    {target ? tNodes(t, "chat.emptyWithModel", { model: <span className="font-mono text-foreground">{`${target.release} · ${target.model}`}</span> }) : t("chat.emptyTitle")}
+                    {target ? tNodes(t, "chat.emptyWithModel", { model: <span className="font-mono text-foreground">{targetLabel(target)}</span> }) : t("chat.emptyTitle")}
                   </p>
                   <p className="max-w-md text-xs text-muted-foreground">{t("chat.emptyHint")}</p>
                 </div>
