@@ -50,6 +50,32 @@ describe("inference-wizard-lib", () => {
     expect(kvCacheTierOf(effectiveWizardValues(base, sharedVllm))).toBe("gpu");
   });
 
+  it("merges site extra and selected preset layers before explicit edits", () => {
+    const profile = {
+      name: "site",
+      model: { pathTemplate: "/models/{{name}}" },
+      extra: { localKVOffload: { enabled: false, hicache: { size: 32 } } },
+      presets: {
+        "host-kv": {
+          values: {
+            localKVOffload: { enabled: true, hicache: { size: 128 } },
+            storageKVOffload: { storage_backend: "mooncake" },
+          },
+        },
+      },
+    };
+    const fromPreset = effectiveWizardValues({ localKVOffload: { enabled: false } }, "", { profile, preset: "host-kv" });
+    expect(kvCacheTierOf(fromPreset)).toBe("host");
+    expect((fromPreset.localKVOffload as { hicache?: { size?: number } }).hicache?.size).toBe(128);
+    expect(configuredSharedKvInfo({ profile, preset: "host-kv" }).backends).toEqual(["mooncake"]);
+
+    const overridden = effectiveWizardValues({ localKVOffload: { enabled: false } }, "localKVOffload:\n  enabled: false\n", {
+      profile,
+      preset: "host-kv",
+    });
+    expect(kvCacheTierOf(overridden)).toBe("gpu");
+  });
+
   it("exposes shared KV backends only when configured in site profile, recipe, or edits", () => {
     expect(configuredSharedKvInfo({}).backends).toEqual([]);
     expect(

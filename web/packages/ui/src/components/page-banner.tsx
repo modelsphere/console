@@ -103,7 +103,6 @@ export function PageBanner({
   return (
     <div
       data-slot="page-banner"
-      data-variant={variant}
       className={cn(
         "group/page-banner shrink-0",
         !keepActions && "[[data-page-banner=off]_&]:hidden",

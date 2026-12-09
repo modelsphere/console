@@ -40,7 +40,7 @@ import { EMPTY, planRequest } from "../deployment-settings";
 import { readRouteOptions } from "../api";
 import { composeAdaptivePlan, withAdaptiveConcurrency } from "../adaptive-concurrency";
 import { composeRecoveryPlan } from "../recovery-compose";
-import { mergeValues as mergeRecoveryValues, recoveryError, recoveryInputError, recoverySettings, withRecovery } from "../recovery";
+import { mergeValues as mergeRecoveryValues, recoveryError, recoveryInputError, recoverySettings, withRecovery, type RecoverySettings } from "../recovery";
 import { overridePaths, readYaml } from "../override-yaml";
 import {
   WIZARD_STEPS,
@@ -265,17 +265,26 @@ function InferenceCreateDialogBody({
     [seed, initialForm],
   );
   const dirty = useDirty(
-    { form, modelName: pickedModel, variant, version, chartVersion, recovery },
-    { form: initialFormSnapshot, modelName: initialModel ?? "", variant: initialVariant ?? "", version: "", chartVersion: "", recovery: initialRecovery },
+    { form, modelName: pickedModel, variant, version, chartVersion, recovery, yamlDraft: yamlMode ? yamlDraft : form.edits },
+    { form: initialFormSnapshot, modelName: initialModel ?? "", variant: initialVariant ?? "", version: "", chartVersion: "", recovery: initialRecovery, yamlDraft: initialFormSnapshot.edits },
   );
 
-  const change = (patch: Partial<Form>) => {
-    setForm((current) => ({ ...current, ...patch }));
+  const invalidatePlan = () => {
     if (plan) {
       setPlan(null);
       setComposedFlags(undefined);
       dryRun.reset();
     }
+  };
+
+  const change = (patch: Partial<Form>) => {
+    setForm((current) => ({ ...current, ...patch }));
+    invalidatePlan();
+  };
+
+  const changeRecovery = (patch: Partial<RecoverySettings>) => {
+    setRecoveryPatch((prev) => ({ ...prev, ...patch }));
+    invalidatePlan();
   };
 
   const selectModel = (nextModel: string) => {
@@ -491,7 +500,10 @@ function InferenceCreateDialogBody({
     setYamlMode(false);
   };
 
-  const mergedValues = useMemo(() => effectiveWizardValues(v?.values, form.edits), [v?.values, form.edits]);
+  const mergedValues = useMemo(
+    () => effectiveWizardValues(v?.values, form.edits, { profile: profile.data?.profile, preset: form.preset }),
+    [v?.values, form.edits, profile.data?.profile, form.preset],
+  );
   const kvTier = kvCacheTierOf(mergedValues);
   const topology = topologyKindOf(v, preview.pd);
   const chartLabel = v ? `${v.chart.name} ${chart.resolved ?? v.chart.version}` : "";
@@ -796,17 +808,18 @@ function InferenceCreateDialogBody({
                     />
                   )}
                   {step === "scale" && (
-                    <WizardScaleStep form={form} onChange={change} variant={v} pd={preview.pd} disabled={compose.isPending} />
+                    <WizardScaleStep form={form} onChange={change} variant={v} profile={profile.data?.profile} pd={preview.pd} disabled={compose.isPending} />
                   )}
                   {step === "operations" && (
                     <WizardOperationsStep
                       form={form}
                       onChange={change}
                       variant={v}
+                      profile={profile.data?.profile}
                       defaultId={defaultId}
                       routeEntrypointMissing={routeEntrypointMissing}
                       recovery={recovery}
-                      onRecoveryChange={(patch) => setRecoveryPatch((prev) => ({ ...prev, ...patch }))}
+                      onRecoveryChange={changeRecovery}
                       disabled={compose.isPending}
                     />
                   )}

@@ -913,11 +913,17 @@ export function WizardCacheStep({
   const t = useT();
   const engine = (variant?.engine ?? "sglang").toLowerCase();
   const editsMap = useMemo(() => safeParseEdits(form.edits), [form.edits]);
-  const merged = useMemo(() => effectiveWizardValues(variant?.values, form.edits), [variant?.values, form.edits]);
+  const merged = useMemo(
+    () => effectiveWizardValues(variant?.values, form.edits, { profile, preset: form.preset }),
+    [variant?.values, form.edits, profile, form.preset],
+  );
   const tier = kvCacheTierOf(merged);
   const hostPath = tier === "shared" ? "storageKVOffload.hicache.size" : "localKVOffload.hicache.size";
   const hostBudgetVal = getValuePath(merged, hostPath);
-  const sharedKv = useMemo(() => configuredSharedKvInfo({ profile, variant, edits: editsMap }), [profile, variant, editsMap]);
+  const sharedKv = useMemo(
+    () => configuredSharedKvInfo({ profile, variant, preset: form.preset, edits: editsMap }),
+    [profile, variant, form.preset, editsMap],
+  );
   const pdColocate = Boolean(pd?.enabled && pd?.colocate);
   const sharedDisabled = engine === "vllm" || pdColocate || sharedKv.backends.length === 0;
   const sharedBadge =
@@ -1049,18 +1055,23 @@ export function WizardScaleStep({
   form,
   onChange,
   variant,
+  profile,
   pd,
   disabled,
 }: {
   form: Form;
   onChange: (patch: Partial<Form>) => void;
   variant?: Variant;
+  profile?: SiteProfile;
   pd?: PdInfo;
   disabled?: boolean;
 }) {
   const t = useT();
   const f = (k: string) => t(`deploy.fields.${k}`);
-  const merged = useMemo(() => effectiveWizardValues(variant?.values, form.edits), [variant?.values, form.edits]);
+  const merged = useMemo(
+    () => effectiveWizardValues(variant?.values, form.edits, { profile, preset: form.preset }),
+    [variant?.values, form.edits, profile, form.preset],
+  );
   const isPd = Boolean(pd?.enabled);
   const shown = (value: string, fallback: string) => value || fallback;
   const defaultMinReplicas = String(getValuePath(merged, "scaler.minReplicas") ?? 1);
@@ -1170,6 +1181,7 @@ export function WizardOperationsStep({
   form,
   onChange,
   variant,
+  profile,
   defaultId,
   routeEntrypointMissing,
   recovery,
@@ -1179,6 +1191,7 @@ export function WizardOperationsStep({
   form: Form;
   onChange: (patch: Partial<Form>) => void;
   variant?: Variant;
+  profile?: SiteProfile;
   defaultId: string;
   routeEntrypointMissing: boolean;
   recovery: RecoverySettings;
@@ -1188,7 +1201,10 @@ export function WizardOperationsStep({
   const t = useT();
   const f = (k: string) => t(`deploy.fields.${k}`);
   const engine = (variant?.engine ?? "sglang").toLowerCase();
-  const merged = useMemo(() => effectiveWizardValues(variant?.values, form.edits), [variant?.values, form.edits]);
+  const merged = useMemo(
+    () => effectiveWizardValues(variant?.values, form.edits, { profile, preset: form.preset }),
+    [variant?.values, form.edits, profile, form.preset],
+  );
   const hangWatcher = getValuePath(merged, "hangWatcher.enabled") !== false;
   const preStop = getValuePath(merged, "lifecycle.preStop.enabled") !== false;
   const endpointSyncVal = getValuePath(merged, "lifecycle.preStop.endpointSyncSeconds");

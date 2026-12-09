@@ -23,6 +23,7 @@ import { Check, ChevronLeft, ChevronRight, Cpu, TriangleAlert, X } from "lucide-
 import { api } from "@swiss/lib/api";
 import { useModulePath } from "@/shell";
 import { useT } from "@/modules/inferences/i18n";
+import "./gpus-page.css";
 import {
   acceleratorRows,
   formatMemoryMiB,
@@ -407,7 +408,7 @@ export function GpusPage() {
               onClick={() => setPanelCollapsed((v) => !v)}
               aria-label={t(panelCollapsed ? "gpus.expandModels" : "gpus.collapseModels")}
               title={t(panelCollapsed ? "gpus.expandModels" : "gpus.collapseModels")}
-              className="mt-16 flex h-10 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground"
+              className="ms-gpus-collapse-handle"
             >
               {panelCollapsed ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
             </button>

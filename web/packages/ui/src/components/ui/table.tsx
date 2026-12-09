@@ -80,8 +80,8 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        // Keep header labels crisp and aligned with the toolbar and pagination edges.
-        "h-10 px-3 first:pl-4 last:pr-4 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground",
+        // Keep header labels at regular weight even inside a bold header cell.
+        "h-10 px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground",
         className
       )}
       {...props}
@@ -94,7 +94,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-3 first:pl-4 last:pr-4 py-3.5 align-middle whitespace-nowrap",
+        "px-2 py-3.5 align-middle whitespace-nowrap",
         className
       )}
       {...props}

@@ -171,17 +171,47 @@ function ProfileSettingsView({
   const f = (k: string) => t(`profile.fields.${k}`);
   const [category, setCategory] = useState<"" | CategoryId>("");
   const [query, setQuery] = useState("");
-  const [savingFeature, setSavingFeature] = useState<FeatureKey | null>(null);
+  const [savingFeatures, setSavingFeatures] = useState<Record<string, number>>({});
   const contentRef = useRef<HTMLDivElement>(null);
+  const latestProfileRef = useRef(p);
+  const pendingCountRef = useRef(0);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    if (pendingCountRef.current === 0) {
+      latestProfileRef.current = p;
+    }
+  }, [p]);
 
   const toggleFeature = useMutation({
-    mutationFn: ({ key, on }: { key: FeatureKey; on: boolean }) =>
-      api.saveProfile({ profile: { ...p, defaults: withFeature(p.defaults, key, on) } }),
-    onMutate: ({ key }) => setSavingFeature(key),
-    onSuccess: () => {
-      for (const key of [["profile"], ["cluster"], ["catalog"]]) qc.invalidateQueries({ queryKey: key });
+    mutationFn: ({ key, on }: { key: FeatureKey; on: boolean }) => {
+      pendingCountRef.current += 1;
+      setSavingFeatures((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+      const run = saveQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          const base = latestProfileRef.current;
+          const nextProfile: SiteProfile = { ...base, defaults: withFeature(base.defaults, key, on) };
+          const saved = await api.saveProfile({ profile: nextProfile });
+          latestProfileRef.current = saved.profile ?? nextProfile;
+          qc.setQueryData(["profile"], saved);
+          return saved;
+        });
+      saveQueueRef.current = run;
+      return run.finally(() => {
+        pendingCountRef.current -= 1;
+        setSavingFeatures((prev) => {
+          const remaining = (prev[key] ?? 1) - 1;
+          if (remaining > 0) return { ...prev, [key]: remaining };
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        if (pendingCountRef.current === 0) {
+          for (const qk of [["profile"], ["cluster"], ["catalog"]]) qc.invalidateQueries({ queryKey: qk });
+        }
+      });
     },
-    onSettled: () => setSavingFeature(null),
   });
 
   const term = query.trim().toLocaleLowerCase();
@@ -641,7 +671,7 @@ function ProfileSettingsView({
                                     <Switch
                                       aria-label={row.title}
                                       checked={featureOn(p.defaults, row.feature)}
-                                      disabled={savingFeature === row.feature}
+                                      disabled={Boolean(savingFeatures[row.feature])}
                                       onCheckedChange={(on) => toggleFeature.mutate({ key: row.feature!, on })}
                                     />
                                   </div>

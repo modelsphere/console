@@ -1,5 +1,6 @@
 import type { ModelVariant, SiteProfile, Variant } from "@swiss/lib/api";
 import type { Form } from "@swiss/components/DeploySettings";
+import { presetValues } from "@swiss/lib/formLayer";
 import type { PdInfo } from "@swiss/lib/pdRoles";
 import { mergeValues, parseValues, valuesYaml, type Values } from "./override-yaml";
 import { bodySizeInvalid, extraValue, serviceIdError } from "./deploy-lib";
@@ -42,10 +43,11 @@ export interface SharedKvConfig {
   mooncakeMaster: string;
 }
 
-// Derive shared KV storage backends actually configured by the site profile, recipe, or explicit YAML edits.
+// Derive shared KV storage backends actually configured by the site profile, recipe, preset, or explicit YAML edits.
 export function configuredSharedKvInfo(ctx: {
   profile?: SiteProfile;
   variant?: Variant;
+  preset?: string;
   edits?: Values;
 }): SharedKvConfig {
   const found = new Set<SglangStorageBackend>();
@@ -59,14 +61,17 @@ export function configuredSharedKvInfo(ctx: {
     const row = ctx.profile?.inputs?.find((item) => item.key === key);
     return row === undefined ? "" : String(row.value).trim();
   };
+  const preset = ctx.preset ? presetValues(ctx.profile, ctx.preset) : undefined;
 
   addIfValid(getValuePath(ctx.variant?.values, "storageKVOffload.storage_backend"));
   addIfValid(getValuePath(ctx.profile?.extra, "storageKVOffload.storage_backend"));
   addIfValid(siteInput("storageKVOffload.storage_backend"));
+  addIfValid(getValuePath(preset, "storageKVOffload.storage_backend"));
   addIfValid(getValuePath(ctx.edits, "storageKVOffload.storage_backend"));
 
   const mooncakeMaster =
     nonEmptyStr(getValuePath(ctx.edits, "storageKVOffload.mooncake.master")) ||
+    nonEmptyStr(getValuePath(preset, "storageKVOffload.mooncake.master")) ||
     nonEmptyStr(getValuePath(ctx.variant?.values, "storageKVOffload.mooncake.master")) ||
     siteInput("storageKVOffload.mooncake.master") ||
     nonEmptyStr(getValuePath(ctx.profile?.extra, "storageKVOffload.mooncake.master"));
@@ -123,9 +128,20 @@ export function safeParseEdits(editsText: string): Values {
   }
 }
 
-export function effectiveWizardValues(baseValues: Values | undefined, editsText: string): Values {
-  const base = isRecord(baseValues) ? baseValues : {};
-  return mergeValues(base, safeParseEdits(editsText));
+export function effectiveWizardValues(
+  baseValues: Values | undefined,
+  editsText: string,
+  options?: { profile?: SiteProfile; preset?: string },
+): Values {
+  let merged: Values = isRecord(baseValues) ? baseValues : {};
+  if (isRecord(options?.profile?.extra)) {
+    merged = mergeValues(merged, options.profile.extra);
+  }
+  const preset = options?.preset ? presetValues(options.profile, options.preset) : undefined;
+  if (isRecord(preset)) {
+    merged = mergeValues(merged, preset);
+  }
+  return mergeValues(merged, safeParseEdits(editsText));
 }
 
 // Applies dotted path updates into the edits YAML string while preserving unrelated keys.
