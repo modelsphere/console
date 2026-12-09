@@ -25,7 +25,7 @@ import { useImageSlots } from "@swiss/lib/useImageSlots";
 import { deployCapacity, gpuShort, pickableProducts, productChoices, unlistedProducts, vendorResources } from "@swiss/lib/gpu";
 import { isChartRange } from "@swiss/lib/upgrade";
 import { CHECK_MS, inputRows, inputsAnswered, siteSaves } from "@swiss/lib/inputs";
-import { affinityInvalid } from "@swiss/lib/affinity";
+import { affinityInvalid, affinityRules } from "@swiss/lib/affinity";
 import { saveSiteAnswers } from "@swiss/lib/siteAnswers";
 import { messageOf, useToast } from "@swiss/components/ui/toast";
 import { useDebounced } from "@swiss/lib/useDebounced";
@@ -74,6 +74,9 @@ export interface InferenceCreateDialogProps {
   initialCatalog?: string;
   initialModel?: string;
   initialVariant?: string;
+  initialLocalPath?: string;
+  initialPinnedNode?: string;
+  initialModelLabel?: string;
   onSwitchClassic?: (target: Extract<DeployTarget, { kind: "deploy" }>) => void;
 }
 
@@ -81,7 +84,7 @@ export function InferenceCreateDialog(props: InferenceCreateDialogProps) {
   if (!props.open) return null;
   return (
     <InferenceCreateDialogBody
-      key={`${props.initialCatalog ?? ""}:${props.initialModel ?? ""}:${props.initialVariant ?? ""}`}
+      key={JSON.stringify([props.initialCatalog, props.initialModel, props.initialVariant, props.initialLocalPath, props.initialPinnedNode, props.initialModelLabel])}
       {...props}
     />
   );
@@ -92,6 +95,9 @@ function InferenceCreateDialogBody({
   initialCatalog,
   initialModel,
   initialVariant,
+  initialLocalPath,
+  initialPinnedNode,
+  initialModelLabel,
   onSwitchClassic,
 }: InferenceCreateDialogProps) {
   usePausePolling();
@@ -203,7 +209,26 @@ function InferenceCreateDialogBody({
   const [recoveryPatch, setRecoveryPatch] = useState<Partial<ReturnType<typeof recoverySettings>>>({});
   const recovery = { ...initialRecovery, ...recoveryPatch };
 
-  const [form, setForm] = useState<Form>(() => ({ ...EMPTY, serviceId: initialModel ? defaultServiceId(initialModel) : "" }));
+  const initialForm = useMemo<Form>(() => ({
+    ...EMPTY,
+    serviceId: initialModel ? defaultServiceId(initialModel) : "",
+    localPath: initialLocalPath ?? "",
+    affinity: initialPinnedNode || initialModelLabel ? affinityRules({
+      affinity: {
+        nodeAffinity: {
+          requiredDuringSchedulingIgnoredDuringExecution: {
+            nodeSelectorTerms: [{
+              matchExpressions: [
+                ...(initialPinnedNode ? [{ key: "kubernetes.io/hostname", operator: "In", values: [initialPinnedNode] }] : []),
+                ...(initialModelLabel ? [{ key: initialModelLabel, operator: "In", values: ["ready"] }] : []),
+              ],
+            }],
+          },
+        },
+      },
+    }) : [],
+  }), [initialModel, initialLocalPath, initialPinnedNode, initialModelLabel]);
+  const [form, setForm] = useState<Form>(() => initialForm);
   const checkedInputs = useDebounced(form.inputs, CHECK_MS);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
   const [seed, setSeed] = useState<SwitchDefaults | null>(null);
@@ -236,8 +261,8 @@ function InferenceCreateDialogBody({
   }, [stepIndex, yamlMode]);
 
   const initialFormSnapshot = useMemo(
-    () => (seed ? reseed({ ...EMPTY, serviceId: initialModel ? defaultServiceId(initialModel) : "" }, {}, seed) : { ...EMPTY, serviceId: initialModel ? defaultServiceId(initialModel) : "" }),
-    [seed, initialModel],
+    () => (seed ? reseed(initialForm, {}, seed) : initialForm),
+    [seed, initialForm],
   );
   const dirty = useDirty(
     { form, modelName: pickedModel, variant, version, chartVersion, recovery },
@@ -601,6 +626,14 @@ function InferenceCreateDialogBody({
             </div>
           </div>
         </header>
+
+          {(initialPinnedNode || initialLocalPath) && (
+            <Alert className="mx-4 my-2 w-auto">
+              <AlertDescription>
+                {[initialPinnedNode && `已锁定节点 ${initialPinnedNode}`, initialLocalPath && `本地路径 ${form.localPath || "未设置"}`].filter(Boolean).join(" · ")}
+              </AlertDescription>
+            </Alert>
+          )}
 
           {!yamlMode && (
             <nav aria-label={t("wizard.stepperLabel")} className="ms-wizard-stepper">

@@ -187,6 +187,36 @@ describe("InferenceCreateDialog", () => {
     await vi.waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
   });
 
+  it.each([undefined, "model.modelsphere.dev/qwen3-8b"])("keeps the node-file handoff in the generated plan with label %s", async (label) => {
+    const planSpy = vi.spyOn(deployApi, "plan").mockResolvedValue(samplePlan);
+    vi.spyOn(deployApi, "diff").mockResolvedValue({ planHash: samplePlan.hash, changed: true, output: "", revision: 0, exists: false });
+    const catalog = await api.catalog("default");
+    vi.mocked(api.catalog).mockResolvedValue({ ...catalog, models: [...catalog.models, { ...catalog.models[0], name: "Qwen3-14B", displayName: "Qwen3-14B" }] });
+    await mountDialog({
+      initialCatalog: "default", initialModel: "Qwen3-8B", initialVariant: "sglang-tp1",
+      initialLocalPath: "/models/Qwen3-8B", initialPinnedNode: "gpu-01", initialModelLabel: label,
+    });
+    await vi.waitFor(() => expect(findButton([en.wizard.next, zh.wizard.next]).disabled).toBe(false));
+    expect(document.body.textContent).toContain("已锁定节点 gpu-01 · 本地路径 /models/Qwen3-8B");
+    expect(findButton(["Qwen3-8B"]).getAttribute("aria-pressed")).toBe("true");
+    // Changing models and recipe defaults must preserve the handoff fields.
+    await act(async () => findButton(["Qwen3-14B"]).click());
+    await vi.waitFor(() => expect(findButton([en.wizard.next, zh.wizard.next]).disabled).toBe(false));
+    for (let step = 0; step < 5; step++) {
+      await act(async () => findButton([en.wizard.next, zh.wizard.next]).click());
+    }
+    await vi.waitFor(() => expect(planSpy).toHaveBeenCalledTimes(1));
+    expect(planSpy.mock.calls[0][0]).toMatchObject({
+      model: "Qwen3-14B", localPath: "/models/Qwen3-8B",
+      overrides: { affinity: { nodeAffinity: { requiredDuringSchedulingIgnoredDuringExecution: {
+        nodeSelectorTerms: [{ matchExpressions: [
+          { key: "kubernetes.io/hostname", operator: "In", values: ["gpu-01"] },
+          ...(label ? [{ key: label, operator: "In", values: ["ready"] }] : []),
+        ] }],
+      } } } },
+    });
+  });
+
   it("allows switching back to the classic deploy form with the selected model", async () => {
     const onSwitchClassic = vi.fn();
     await mountDialog({ initialCatalog: "default", initialModel: "Qwen3-8B", onSwitchClassic });
