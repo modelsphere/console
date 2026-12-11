@@ -44,22 +44,9 @@ function keepDistEmbeddable(): Plugin {
   };
 }
 
-// One source, two builds. The swiss pages are the same files in both; only the
-// entry and two aliases differ:
-//
-// | mode             | entry                        | @swiss/lib/host | @swiss/components/ui | /api goes to            | out          |
-// |------------------|------------------------------|-----------------|----------------------|-------------------------|--------------|
-// | (default)        | index.html, console shell    | console.ts      | rise                 | console, $CONSOLE       | dist/        |
-// | `--mode swiss`   | modules/swiss/standalone     | standalone.ts   | shadcn               | swissd, $SWISSD         | dist-swiss/  |
 const src = path.resolve(import.meta.dirname, "src");
-const swissDir = path.join(src, "modules/swiss");
-
 const egressProxy = process.env.http_proxy ?? process.env.HTTP_PROXY;
-// What the dev server proxies to:
-//   CONSOLE=http://<host>:<port> npm run dev        a console; default the local `go run` on :8080
-//   SWISSD=http://<host>:<port> npm run dev:swiss   a swissd
 const consoleTarget = process.env.CONSOLE ?? "http://localhost:8080";
-const remote = process.env.SWISSD ?? "http://127.0.0.1:8080";
 
 // Through the egress proxy, except to this machine, which the proxy cannot reach.
 function via(target: string): ProxyOptions {
@@ -67,31 +54,22 @@ function via(target: string): ProxyOptions {
   return { target, changeOrigin: true, agent: egressProxy && !local ? new HttpProxyAgent(egressProxy) : undefined };
 }
 
-export default defineConfig(({ mode }) => {
-  const swiss = mode === "swiss";
-  const proxy: Record<string, string | ProxyOptions> = swiss
-    ? // swissd's own login: its session cookie is host-only and plain-http here, so it rides the proxy.
-      { "/api": via(remote) }
-    : { "/api": via(consoleTarget), "/oauth": via(consoleTarget), "/plugins": { ...via(consoleTarget), ws: true },
-      "/oapis": { ...via(consoleTarget), ws: true }, "/clusters": { ...via(consoleTarget), ws: true } };
-  return {
-    root: swiss ? path.join(swissDir, "standalone") : undefined,
-    plugins: [react(), tailwindcss(), ...(swiss ? [] : [pluginCssContract(), keepDistEmbeddable()])],
-    resolve: {
-      // First match wins, so the specific ones go before @swiss.
-      alias: [
-        { find: /^@swiss\/lib\/host$/, replacement: path.join(swissDir, "lib/host", swiss ? "standalone.ts" : "console.ts") },
-        { find: "@swiss/components/ui", replacement: path.join(swissDir, "components/ui", swiss ? "shadcn" : "rise") },
-        { find: "@swiss", replacement: swissDir },
-        { find: "@", replacement: src },
-      ],
+export default defineConfig(() => ({
+  plugins: [react(), tailwindcss(), pluginCssContract(), keepDistEmbeddable()],
+  resolve: {
+    alias: [{ find: "@", replacement: src }],
+  },
+  server: {
+    proxy: {
+      "/api": via(consoleTarget),
+      "/oauth": via(consoleTarget),
+      "/plugins": { ...via(consoleTarget), ws: true },
+      "/oapis": { ...via(consoleTarget), ws: true },
+      "/clusters": { ...via(consoleTarget), ws: true },
     },
-    server: { proxy },
-    build: {
-      outDir: path.resolve(import.meta.dirname, swiss ? "dist-swiss" : "dist"),
-      emptyOutDir: true,
-      // swissd embeds this bundle in a binary pulled on every rollout; keep growth noticed.
-      chunkSizeWarningLimit: swiss ? 400 : undefined,
-    },
-  };
-});
+  },
+  build: {
+    outDir: path.resolve(import.meta.dirname, "dist"),
+    emptyOutDir: true,
+  },
+}));

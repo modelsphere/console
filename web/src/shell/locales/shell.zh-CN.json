@@ -33,6 +33,7 @@
     "noLogin": "登录已关闭，当前为管理员身份"
   },
   "home": {
+    "widgetError": "概览组件加载失败",
     "title": "推理运行概览",
     "session": "当前会话",
     "user": "用户：",

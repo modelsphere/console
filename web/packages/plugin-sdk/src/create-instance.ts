@@ -1,6 +1,6 @@
 // 「从镜像仓库进入实例创建」的 URL 契约。
 //
-// 镜像页与三类创建表单分属不同插件（registry / model-x / custom-service，
+// 镜像页与两类创建表单分属不同插件（registry / custom-service，
 // 容器实例在框架 Console），插件之间不能 import 源码，所以只经 URL 交接：
 //
 //   <create-route>?create=1&imageRef=<host/path:tag>&imageTag=<tag>
@@ -17,7 +17,7 @@
 //     创建页仍须按自己当前的集群与项目清单校验，不能把预设值直接当成已存在。
 //   - 参数用 URLSearchParams 编码；读取方消费一次后从地址栏擦掉，避免刷新重开。
 
-export type CreateInstanceTarget = 'container' | 'inference' | 'application'
+export type CreateInstanceTarget = 'container' | 'application'
 
 export type CreateInstanceImageSource = 'public' | 'hosted' | 'external'
 
@@ -34,10 +34,9 @@ export interface CreateInstancePreset {
   clusterId: string
 }
 
-/** 三类创建表单各自的落点。路径由宿主 navigate 自动补当前 scope 前缀。 */
+/** 两类创建表单各自的落点。路径由宿主 navigate 自动补当前 scope 前缀。 */
 export const CREATE_INSTANCE_ROUTES: Readonly<Record<CreateInstanceTarget, string>> = {
   container: '/core.rise.io/v1/tenant/deployments',
-  inference: '/rise.io/v1/model-x/inferences',
   application: '/rise.io/v1/custom-service/services',
 }
 
@@ -85,7 +84,7 @@ function sourceOf(value: string): CreateInstanceImageSource | '' {
 }
 
 /**
- * 三类入口的目标地址。预设不完整时返回空串：调用方据此禁用入口，而不是跳到
+ * 两类入口的目标地址。预设不完整时返回空串：调用方据此禁用入口，而不是跳到
  * 一个没有预选的创建页。
  */
 export function buildCreateInstanceUrl(target: CreateInstanceTarget, preset: CreateInstancePreset): string {

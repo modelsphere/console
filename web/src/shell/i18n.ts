@@ -198,7 +198,8 @@ export function pageKey(path: string): string {
   return key || "index";
 }
 
-export function navLabel(t: TFn, ns: string | undefined, kind: "group" | "menu", key: string, fallback: string): string {
+export function navLabel(t: TFn, ns: string | undefined, kind: "group" | "menu", key: string, fallback: string, i18nKey?: string): string {
+  if (i18nKey) return t(i18nKey.includes(":") || !ns ? i18nKey : `${ns}:${i18nKey}`, { defaultValue: fallback });
   if (!ns) return fallback;
   const full = `${kind}.${key}`;
   const v = t(`${ns}:${full}`, { defaultValue: full });

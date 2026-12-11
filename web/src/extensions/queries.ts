@@ -1,15 +1,11 @@
 import { useQueries } from "@tanstack/react-query";
 import type { LoadedResourceData } from "./data";
 import { evaluateResourceAction, extensions } from "./registry";
-import type { ResourceDataExtension, ServicePolicy, ServicePolicySLO } from "./types";
+import type { ResourceDataExtension } from "./types";
 
 interface ExtensionResource {
   resourceKey: string;
   resource: unknown;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 export function resourceDataQueryKey(
@@ -60,21 +56,4 @@ export function useResourceActions(resourceType: string, resources: readonly Ext
   const loaded = useResourceExtensionData(resourceType, resources);
   return (resourceKey: string, resource: unknown, action: string) =>
     evaluateResourceAction(resourceType, resourceKey, resource, action, loaded.get(resourceKey));
-}
-
-export function extractServicePolicy(loaded?: LoadedResourceData): ServicePolicy | undefined {
-  if (!loaded) return undefined;
-  for (const value of loaded.values) {
-    if (!isRecord(value)) continue;
-    const hasMutable = typeof value.mutable === "boolean";
-    const hasSLO = isRecord(value.slo);
-    const hasEditLayer = isRecord(value.editLayer);
-    if (!hasMutable && !hasSLO && !hasEditLayer) continue;
-    return {
-      mutable: hasMutable ? (value.mutable as boolean) : undefined,
-      slo: hasSLO ? (value.slo as ServicePolicySLO) : undefined,
-      editLayer: hasEditLayer ? (value.editLayer as Record<string, unknown>) : undefined,
-    };
-  }
-  return undefined;
 }

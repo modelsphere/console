@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shell";
 import { api, type InferenceCredential, type ChatMessage, type ChatParams, type Delta } from "@/modules/playground/api";
+import { registerPlaygroundTargetProvider } from "@/shell/playground-targets";
+
+const providerCleanups: (() => void)[] = [];
 
 const params: ChatParams = { model: "kimi-k2.6", system: "简洁回答", temperature: 0.3, topP: 0.9, maxTokens: 64 };
 const messages: ChatMessage[] = [{ role: "user", content: "你好" }];
@@ -29,9 +32,12 @@ function call(onDelta: (d: Delta) => void, signal = new AbortController().signal
 beforeEach(() => {
   // apiFetch reads the session cookie; there is no document in a node test.
   vi.stubGlobal("document", { cookie: "" });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
 });
 
 afterEach(() => {
+  providerCleanups.splice(0).forEach((cleanup) => cleanup());
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -46,59 +52,112 @@ describe("playground api.models", () => {
 });
 
 describe("playground api.targets", () => {
-  it("combines ModelFleet services with gateway routes and still works when deployments fail", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.includes("/swiss.modelsphere.dev/")) {
-          return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
-        }
-        if (input.includes("/router.modelsphere.dev/v1alpha1/routes")) {
-          return new Response(JSON.stringify({ routes: [{ route: "qwen-trial", models: ["qwen-trial"] }] }), { status: 200 });
-        }
-        if (input.includes("/inference-fleets.modelsphere.dev/v1alpha1/model-fleets")) {
-          return new Response(
-            JSON.stringify({
-              namespace: "llm-route",
-              items: [
-                {
-                  metadata: { name: "qwen-trial", namespace: "llm-route" },
-                  spec: { modelName: "qwen-trial", members: [{ name: "m1", backend: { modelRouteRef: "qwen-trial" } }] },
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response("not found", { status: 404 });
-      }),
-    );
-
-    const targets = await api.targets();
-    expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ kind: "fleet", serviceName: "qwen-trial", route: "qwen-trial", model: "qwen-trial", ready: true });
+  it("loads external providers alongside router models and preserves model and route independently", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const load = vi.fn(async () => [{ id: "a", label: "Friendly model", modelName: "engine-name", status: "ready" as const, route: "gateway-a", detailPath: "/custom/a", groupLabel: "Custom group", badge: "GPU", meta: { version: 2 } }]);
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load }));
+    const targets = await api.targets({ signal: controller.signal });
+    expect(load).toHaveBeenCalledWith({ signal: controller.signal });
+    expect(fetchMock).toHaveBeenCalledWith("/v1/models", expect.any(Object));
+    expect(targets).toEqual([expect.objectContaining({ id: "external:custom/models/a", label: "Friendly model", model: "engine-name", route: "gateway-a", ready: true, detailPath: "/custom/a", groupLabel: "Custom group", badge: "GPU", meta: { version: 2 } })]);
   });
 
-  it("falls back cleanly to deployments when the inference-fleets plugin is unavailable", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.includes("/swiss.modelsphere.dev/")) {
-          return new Response(
-            JSON.stringify({ deployments: [{ release: "a", namespace: "ns", revision: 1, model: "qwen", route: "route-a" }] }),
-            { status: 200 },
-          );
-        }
-        if (input.includes("/router.modelsphere.dev/v1alpha1/routes")) {
-          return new Response(JSON.stringify({ routes: [{ route: "route-a", models: ["Qwen"] }] }), { status: 200 });
-        }
-        return new Response("not found", { status: 404 });
-      }),
-    );
+  it("keeps successful provider results when another provider rejects", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "bad", load: async () => { throw new Error("provider offline"); } }));
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "good", load: async () => [{ id: "a", modelName: "engine", label: "Engine", status: "ready" }] }));
+    await expect(api.targets()).resolves.toHaveLength(1);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("custom/bad"), expect.objectContaining({ message: "provider offline" }));
+  });
 
+  it("surfaces a provider failure when nothing can be loaded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "bad", load: async () => { throw new Error("provider denied"); } }));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("router offline"); }));
+    await expect(api.targets()).rejects.toThrow("provider denied");
+  });
+
+  it("never calls a provider without its permission and refreshes eligibility from the caller", async () => {
+    const load = vi.fn(async () => [{ id: "a", modelName: "engine", label: "Engine", status: "ready" as const }]);
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "private", permission: "models:read", load }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    await expect(api.targets({ hasPermission: () => false })).resolves.toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+    await expect(api.targets({ hasPermission: (permission) => permission === "models:read" })).resolves.toHaveLength(1);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses only /v1/models when no providers are registered", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "router-model" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.targets()).resolves.toEqual([{ id: "router:router-model", kind: "router", model: "router-model", label: "router-model", ready: true }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]).toEqual(["/v1/models", expect.any(Object)]);
+  });
+
+  it("surfaces router authentication failures", async () => {
+    const fetchMock = vi.fn(async () => new Response("forbidden", { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.targets()).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses router models when permitted providers return no targets", async () => {
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "empty", load: async () => [] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "public" }] }), { status: 200 })));
+    await expect(api.targets()).resolves.toEqual([expect.objectContaining({ id: "router:public", model: "public" })]);
+  });
+
+  it("merges router and provider targets, deduplicating plain models while preserving distinct routes", async () => {
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => [
+      { id: "a", label: "First", modelName: "engine", route: "route-a", status: "ready" },
+      { id: "b", label: "Second", modelName: "engine", route: "route-b", status: "ready" },
+    ] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "engine" }, { id: "public" }] }), { status: 200 })));
     const targets = await api.targets();
-    expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ kind: "deployment", release: "a", route: "route-a", model: "Qwen", ready: true });
+    expect(targets.map((target) => [target.model, target.route])).toEqual([["engine", "route-a"], ["engine", "route-b"], ["public", undefined]]);
+  });
+
+  it("keeps provider results when the router fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => [{ id: "a", label: "Engine", modelName: "engine", status: "ready" }] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("offline", { status: 503 })));
+    await expect(api.targets()).resolves.toEqual([expect.objectContaining({ model: "engine" })]);
+  });
+
+  it("keeps router results when providers fail", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => { throw new Error("provider offline"); } }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "public" }] }), { status: 200 })));
+    await expect(api.targets()).resolves.toEqual([expect.objectContaining({ model: "public" })]);
+  });
+
+  it("keeps a ready router model when its provider target is unavailable", async () => {
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => [{ id: "cold", label: "Cold engine", modelName: "engine", status: "unavailable" }] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "engine" }] }), { status: 200 })));
+    const targets = await api.targets();
+    expect(targets.map((target) => [target.kind, target.model, target.ready])).toEqual([["router", "engine", true], ["external", "engine", false]]);
+  });
+
+  it("passes cancellation to router discovery and rejects aborted results", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBe(controller.signal);
+      controller.abort();
+      return new Response(JSON.stringify({ data: [{ id: "public" }] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.targets({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("preserves unavailable provider targets alongside router discovery", async () => {
+    providerCleanups.push(registerPlaygroundTargetProvider("custom", { id: "cold", load: async () => [{ id: "a", modelName: "engine", label: "Engine", status: "unavailable" }] }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.targets()).resolves.toEqual([expect.objectContaining({ model: "engine", ready: false })]);
+    expect(fetchMock).toHaveBeenCalledWith("/v1/models", expect.any(Object));
   });
 });
 

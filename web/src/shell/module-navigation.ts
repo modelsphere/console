@@ -1,3 +1,4 @@
+import { menuIcon } from "./global-sdk/icons";
 import { matchPath } from "react-router";
 import type { ConsoleModule, NavGroup, NavItem } from "./module";
 import { applicationNavigation } from "./application-navigation";
@@ -13,11 +14,22 @@ export function flattenNavItems(items: NavItem[]): NavItem[] {
 
 export function topbarItems(modules: ConsoleModule[], has: (permission: string) => boolean): NavItem[] {
   const entries = entryRegistry(modules);
-  return entries.filter(entry => entry.page.topbar && entryVisible(entry, entries, has)).map(entry => {
+  const builtin = entries.filter(entry => entry.page.topbar && entryVisible(entry, entries, has)).map(entry => {
     const item = entryItem(entry);
     const topbar = typeof entry.page.topbar === "object" ? entry.page.topbar : undefined;
     return { ...item, label: topbar?.label ?? item.label, key: item.key + (topbar ? "Topbar" : "") };
   });
+  const seen = new Set(builtin.map(item => item.to));
+  const contributed = modules.flatMap(module => (module.topbarItems ?? [])
+    .filter(item => !item.permission || has(item.permission))
+    .map(item => ({ to: item.to, label: item.label, ns: module.id, key: item.id, i18nKey: item.i18nKey,
+      icon: menuIcon(item.icon), end: false, order: item.order })));
+  const unique = contributed.filter(item => {
+    if (seen.has(item.to)) return false;
+    seen.add(item.to);
+    return true;
+  });
+  return [...builtin, ...unique].sort((left, right) => (left.order ?? 999) - (right.order ?? 999));
 }
 
 function activeGroup(groups: NavGroup[], pathname: string): NavGroup | undefined {

@@ -45,6 +45,7 @@
     "noLogin": "Sign-in off — acting as the administrator"
   },
   "home": {
+    "widgetError": "Overview widget failed to load",
     "title": "Inference Overview",
     "session": "Current session",
     "user": "User: ",

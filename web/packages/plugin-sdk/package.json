@@ -17,6 +17,10 @@
       "import": "./dist/build.mjs",
       "require": "./dist/build.js"
     },
+    "./react-dom-shim": {
+      "import": "./dist/react-dom-shim.mjs",
+      "require": "./dist/react-dom-shim.js"
+    },
     "./react-shim": {
       "import": "./dist/react-shim.mjs",
       "require": "./dist/react-shim.js"

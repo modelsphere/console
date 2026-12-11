@@ -53,7 +53,16 @@ export function applicationNavigation(modules: ConsoleModule[], has: (permission
   }, ...installed] : [];
   const activeID = activeApplication(applications, pathname) ?? "console";
   const groups = navigationGroups(placements.filter(placement => placement.application === activeID), entries, has);
-  if (activeID === "console") groups.unshift(overviewGroup());
+  if (activeID === "console") {
+    groups.sort((left, right) => {
+      const rank = (id?: string) => {
+        const index = host.groups.findIndex(group => `console/${group.name}` === id);
+        return index === -1 ? host.groups.length : index;
+      };
+      return rank(left.id) - rank(right.id);
+    });
+    groups.unshift(overviewGroup());
+  }
   return { applications, activeID, groups };
 }
 

@@ -1,13 +1,38 @@
 // @vitest-environment happy-dom
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { act, cloneElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type InferenceCredential } from "../api";
-import { useModels } from "./ModelSelect";
+import { ModelSelect, NoModels, useModels } from "./ModelSelect";
+import { registerPlaygroundTargetProvider } from "@/shell/playground-targets";
+
+const permissions = vi.hoisted(() => ({ allowed: true }));
+vi.mock("@/shell/permissions", () => ({ usePermissions: () => ({ username: "tester", has: () => permissions.allowed }) }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let mounted: { root: Root; host: HTMLDivElement; client: QueryClient } | undefined;
+const cleanups: (() => void)[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+});
+
+afterEach(() => {
+  if (mounted) {
+    act(() => mounted?.root.unmount());
+    mounted.client.clear();
+    mounted.host.remove();
+    mounted = undefined;
+  }
+  cleanups.splice(0).forEach((cleanup) => cleanup());
+  permissions.allowed = true;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it("clears model choices as credentials change and aborts superseded requests", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const pending: AbortSignal[] = [];
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
     expect(path).toBe("/v1/models");
@@ -61,17 +86,15 @@ it("clears model choices as credentials change and aborts superseded requests", 
     act(() => root.unmount());
     client.clear();
     host.remove();
-    vi.unstubAllGlobals();
   }
 });
 
 it("filters legacy services by the selected key without falling back on errors", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const targets = [
-    { id: "service-a", model: "model-a", release: "a", namespace: "ns", ready: true },
-    { id: "service-a-second", model: "model-a", release: "a2", namespace: "ns", ready: true },
-    { id: "service-b", model: "model-b", release: "b", namespace: "ns", ready: true },
-    { id: "unknown", model: "", release: "c", namespace: "ns", ready: false },
+    { id: "service-a", kind: "external" as const, model: "model-a", label: "a", ready: true },
+    { id: "service-a-second", kind: "external" as const, model: "model-a", label: "a2", ready: true },
+    { id: "service-b", kind: "external" as const, model: "model-b", label: "b", ready: true },
+    { id: "unknown", kind: "external" as const, model: "", label: "c", ready: false },
   ];
   const targetQuery = vi.spyOn(api, "targets").mockResolvedValue(targets);
   const pending: AbortSignal[] = [];
@@ -135,6 +158,92 @@ it("filters legacy services by the selected key without falling back on errors",
     client.clear();
     host.remove();
     targetQuery.mockRestore();
-    vi.unstubAllGlobals();
   }
+});
+
+function CurrentModels() {
+  const models = useModels();
+  return <output>{models.data?.map((target) => target.model).join(",")}</output>;
+}
+
+async function mount(content: ReactElement) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const render = () => root.render(<MemoryRouter><QueryClientProvider client={client}>{cloneElement(content)}</QueryClientProvider></MemoryRouter>);
+  mounted = { root, host, client };
+  await act(async () => { render(); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  return { host, render };
+}
+
+describe("Playground provider UI", () => {
+  it("shows generic provider badges and group labels in the picker", async () => {
+    cleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => [
+      { id: "a", label: "Friendly service", modelName: "engine", status: "ready", badge: "Accelerated", groupLabel: "Custom targets" },
+    ] }));
+    const { host } = await mount(<ModelSelect value="" onChange={() => {}} />);
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[role="combobox"]')?.click(); });
+    expect(document.body.textContent).toContain("Custom targets");
+    expect(document.body.textContent).toContain("Accelerated");
+    expect(document.body.textContent).toContain("Friendly service");
+  });
+
+  it("renders provider detail links and leaves targets without a detail path unlinked", async () => {
+    cleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", load: async () => [
+      { id: "linked", label: "Linked service", modelName: "engine", status: "unavailable", detailPath: "/custom/linked" },
+      { id: "plain", label: "Plain service", modelName: "engine", status: "unavailable" },
+    ] }));
+    const { host } = await mount(<NoModels />);
+    expect(host.querySelector('a[href="/custom/linked"]')?.textContent).toBe("Linked service");
+    expect(host.textContent).toContain("Plain service");
+    expect(host.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("renders a clean empty state without providers or management links", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    const { host } = await mount(<NoModels />);
+    expect(host.textContent).toContain("No callable models are available.");
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("uses provider management paths and falls back to their catalog path", async () => {
+    cleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", managePath: "/custom/manage", catalogPath: "/custom/catalog", load: async () => [] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    const { host } = await mount(<NoModels />);
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/custom/manage");
+    await act(async () => { cleanups.splice(0).forEach((cleanup) => cleanup()); });
+    await act(async () => { cleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", catalogPath: "/custom/catalog", load: async () => [] })); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/custom/catalog");
+  });
+
+  it("hides management links from providers without permission", async () => {
+    permissions.allowed = false;
+    cleanups.push(registerPlaygroundTargetProvider("custom", { id: "models", permission: "models:read", managePath: "/custom/manage", load: async () => [] }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    const { host } = await mount(<NoModels />);
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("removes restricted targets after permission changes and re-queries after registration cleanup", async () => {
+    const load = vi.fn(async () => [{ id: "a", label: "External", modelName: "private-model", status: "ready" as const }]);
+    const remove = registerPlaygroundTargetProvider("custom", { id: "models", permission: "models:read", load });
+    cleanups.push(remove);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/v1/models"
+      ? new Response(JSON.stringify({ data: [{ id: "public-model" }] }), { status: 200 })
+      : new Response("unavailable", { status: 404 })));
+    const { host, render } = await mount(<CurrentModels />);
+    expect(host.textContent).toBe("private-model,public-model");
+    permissions.allowed = false;
+    await act(async () => { render(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(host.textContent).toBe("public-model");
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => { remove(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(host.textContent).toBe("public-model");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
 });

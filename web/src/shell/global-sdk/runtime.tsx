@@ -2,6 +2,8 @@ import * as React from "react";
 import { buildModule, type Definition } from "./navigation";
 import { compositionModule, type NavigationComposition } from "./composition";
 import { scopeForPath } from "./scope";
+import { i18n } from "@/shell/i18n";
+import { registerPlaygroundTargetProvider } from "@/shell/playground-targets";
 import type { HelpChapterRegistration } from "../../../packages/plugin-sdk/src/types";
 import { registerPluginHelpChapter, validateHelpChapter } from "@/modules/docs/plugin-chapters";
 import {
@@ -49,6 +51,27 @@ interface Registration {
 }
 
 function registerExtensions(registration: Registration): void {
+  const translations = registration.definition?.translations;
+  if (translations !== undefined) {
+    if (!translations || typeof translations !== "object" || Array.isArray(translations)) throw new Error("SDK translations must be locale dictionaries");
+    for (const [locale, messages] of Object.entries(translations)) {
+      if (!messages || typeof messages !== "object" || Array.isArray(messages) || Object.values(messages).some(value => typeof value !== "string")) {
+        throw new Error(`SDK translations for "${locale}" must contain string messages`);
+      }
+      const namespace = registration.plugin.id;
+      const previous = i18n.hasResourceBundle(locale, namespace) ? structuredClone(i18n.getResourceBundle(locale, namespace)) : undefined;
+      registration.cleanups.push(() => {
+        i18n.removeResourceBundle(locale, namespace);
+        if (previous) i18n.addResourceBundle(locale, namespace, previous, true, true);
+      });
+      i18n.addResourceBundle(locale, namespace, messages, true, true);
+    }
+  }
+  const providers = registration.definition?.playgroundTargets;
+  if (providers !== undefined && !Array.isArray(providers)) throw new Error("SDK playgroundTargets must be an array");
+  for (const provider of providers ?? []) {
+    registration.cleanups.push(registerPlaygroundTargetProvider(registration.plugin.id, provider));
+  }
   for (const extension of registration.data) {
     registration.cleanups.push(registerDataExtension({ ...extension, plugin: registration.plugin.id }));
   }

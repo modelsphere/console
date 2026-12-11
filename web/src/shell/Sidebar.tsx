@@ -75,7 +75,7 @@ function CollapsedGroup({ group, activeItem, showTitle }: { group: NavGroup; act
   const first = items[0];
   if (!first) return null;
   const Icon = group.icon ?? first.icon;
-  const label = group.title ? navLabel(t, group.ns, "group", group.title, group.title) : navLabel(t, first.ns, "menu", first.key, first.label);
+  const label = group.title ? navLabel(t, group.ns, "group", group.title, group.title) : navLabel(t, first.ns, "menu", first.key, first.label, first.i18nKey);
   const active = activeItem && items.includes(activeItem);
   return (
     <DropdownMenu modal={false}>
@@ -95,7 +95,7 @@ function CollapsedGroup({ group, activeItem, showTitle }: { group: NavGroup; act
               <DropdownMenuLinkItem key={item.to} render={<Link to={item.to} aria-current={selected ? "page" : false} />} closeOnClick
                 className={`gap-2 whitespace-nowrap rounded-none px-3 py-2 text-sm ${selected ? "bg-primary/10 font-medium text-primary focus:bg-primary/10 focus:text-primary" : "text-muted-foreground"}`}>
                 <ItemIcon className={`size-4 ${selected ? "text-primary" : "text-muted-foreground/50"}`} />
-                {navLabel(t, item.ns, "menu", item.key, item.label)}
+                {navLabel(t, item.ns, "menu", item.key, item.label, item.i18nKey)}
               </DropdownMenuLinkItem>
             );
           })}
@@ -148,7 +148,7 @@ function MenuBranch({ item, activeItem, board }: { item: NavItem; activeItem?: N
   const [open, setOpen] = useState(descendantActive);
   useEffect(() => { if (descendantActive) setOpen(true); }, [descendantActive, activeItem?.to]);
   if (!item.children?.length) return <MenuLink item={item} active={item === activeItem} board={board} />;
-  const label = navLabel(t, item.ns, "menu", item.key, item.label);
+  const label = navLabel(t, item.ns, "menu", item.key, item.label, item.i18nKey);
   return (
     <div>
       <div className="flex items-center gap-1 [&>a]:min-w-0 [&>a]:flex-1">
@@ -168,7 +168,7 @@ function MenuBranch({ item, activeItem, board }: { item: NavItem; activeItem?: N
 function MenuLink({ item, active, iconOnly = false, board = false, showTitle = false }: { item: NavItem; active: boolean; iconOnly?: boolean; board?: boolean; showTitle?: boolean }) {
   const t = useT("shell");
   const { to, icon: Icon } = item;
-  const label = navLabel(t, item.ns, "menu", item.key, item.label);
+  const label = navLabel(t, item.ns, "menu", item.key, item.label, item.i18nKey);
   return (
     <NavLink
       to={to}

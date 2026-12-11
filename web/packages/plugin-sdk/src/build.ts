@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { sharedImports } from "./shared-imports";
+import { HOST_SURFACES, sharedImports } from "./shared-imports";
 // @modelsphere/plugin-sdk — Build preset for Rise Global UMD plugins
 //
 // 平台构建约定的唯一实现（freeland#110 封装原则：样板下沉 SDK，插件仓零复制）：
@@ -113,6 +113,7 @@ export function writePluginCandidates(opts: { name: string; root?: string; outDi
 
 const sharedReactOptions: NonNullable<Options['esbuildOptions']> = (options) => {
   const shim = path.join(here, 'react-shim.mjs')
+  const domShim = path.join(here, 'react-dom-shim.mjs')
   const jsxShim = path.join(here, 'react-jsx-runtime-shim.mjs')
   options.jsx = 'transform'
   options.jsxFactory = 'React.createElement'
@@ -122,7 +123,7 @@ const sharedReactOptions: NonNullable<Options['esbuildOptions']> = (options) => 
     'react/jsx-runtime': jsxShim,
     'react/jsx-dev-runtime': jsxShim,
     react: shim,
-    'react-dom': shim,
+    'react-dom': domShim,
   }
 }
 
@@ -141,6 +142,7 @@ export function definePluginConfig(opts: PluginBuildOptions) {
     outExtension: () => ({ js: '.js' }),
     minify: true,
     external: [],
+    noExternal: Object.keys(HOST_SURFACES),
     banner: {
       js: 'var React = (window.__MODELSPHERE_SDK__ || window.__GLOBAL_SDK__ || window.__RISE_SDK__).React;',
     },

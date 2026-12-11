@@ -20,7 +20,7 @@ function Pre(props: ComponentProps<"pre">) {
   );
 }
 
-// "/inferences/catalog" in a chapter is a console page: navigate in place.
+// "/router/api-keys" in a chapter is a console page: navigate in place.
 function A({ href = "", node: _node, ...props }: ComponentProps<"a"> & { node?: unknown }) {
   if (href.startsWith("/")) return <Link to={href} {...props} />;
   return <a href={href} target="_blank" rel="noreferrer" {...props} />;

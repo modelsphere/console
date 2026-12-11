@@ -1,6 +1,6 @@
 import { readHostSDK } from "./host-global";
 // @modelsphere/plugin-sdk — React shim for UMD plugins
-// 插件 bundle 里的所有 `import React / react-dom` 都被构建预设 alias 到这里，
+// 插件 bundle 里的所有 `import React` 都被构建预设 alias 到这里，
 // 实际取宿主的 React 实例（单宿主唯一 React，见 ADR 插件模块格式选型）。
 //
 // 导出面是 React 公开 API 的**完整常用面**，不是"目前被引用到的几个"：

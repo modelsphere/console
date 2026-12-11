@@ -59,3 +59,57 @@ describe('readChartVersion', () => {
     expect(() => readChartVersion(root, 'demo')).toThrow(/没有顶层 version/)
   })
 })
+
+describe('shared host library imports', () => {
+  it.each(['__MODELSPHERE_SDK__', '__GLOBAL_SDK__', '__RISE_SDK__'])('rewrites named and default imports through %s without bundling libraries', async (alias) => {
+    const { createRequire } = await import('node:module')
+    const require = createRequire(import.meta.url)
+    const { build } = createRequire(require.resolve('tsup'))('esbuild')
+    const { runInNewContext } = await import('node:vm')
+    const { definePluginConfig } = await import('../src/build')
+    const { vi } = await import('vitest')
+    dir = mkdtempSync(path.join(process.cwd(), '.shared-imports-test-'))
+    writeFileSync(path.join(dir, 'Chart.yaml'), 'version: 1.0.0\n')
+    writeFileSync(path.join(dir, 'default.ts'), `import clsx from 'clsx'; export const defaultOnly = clsx` )
+    const entry = path.join(dir, 'index.ts')
+    writeFileSync(entry, `
+      import { defaultOnly } from './default'
+      import { Area, ComposedChart } from 'recharts'
+      import { parse, stringify } from 'yaml'
+      import { twMerge } from 'tailwind-merge'
+      import clsx, { clsx as namedClsx } from 'clsx'
+      import { default as aliasedClsx } from 'clsx'
+      import type { AreaProps } from 'recharts'
+      import { type ClassValue } from 'clsx'
+      import { useLocation } from 'react-router'
+      import { useQuery } from '@tanstack/react-query'
+      import { Button } from '@modelsphere/ui'
+      window.result = { defaultOnly, Area, ComposedChart, parse, stringify, twMerge, clsx, namedClsx, aliasedClsx, useLocation, useQuery, Button }
+    `)
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
+    const config = definePluginConfig({ name: 'shared-libraries', entry, cssSource: '.' }) as import('tsup').Options
+    cwd.mockRestore()
+    expect(config.noExternal).toEqual(expect.arrayContaining(['recharts', 'yaml', 'tailwind-merge', 'clsx']))
+    const result = await build({
+      entryPoints: [entry], bundle: true, write: false, format: 'iife', platform: 'browser',
+      metafile: true, plugins: config.esbuildPlugins,
+    })
+    expect(Object.keys(result.metafile!.inputs).some(file => file.includes('node_modules'))).toBe(false)
+    expect(result.outputFiles[0].text.length).toBeLessThan(5000)
+    const shared = {
+      Recharts: { Area: () => null, ComposedChart: () => null },
+      YAML: { parse: () => ({}), stringify: () => '' },
+      TailwindMerge: { twMerge: () => '' },
+      Clsx: { default: () => '', clsx: () => '' },
+      business: { console: { Router: { useLocation: () => ({}) }, Query: { useQuery: () => ({}) } } },
+      ui: { Button: () => null },
+    }
+    const window = { [alias]: shared, result: {} }
+    runInNewContext(result.outputFiles[0].text, { window })
+    expect(window.result).toEqual({
+      ...shared.Recharts, ...shared.YAML, ...shared.TailwindMerge,
+      defaultOnly: shared.Clsx.default, clsx: shared.Clsx.default, namedClsx: shared.Clsx.clsx, aliasedClsx: shared.Clsx.default,
+      ...shared.business.console.Router, ...shared.business.console.Query, ...shared.ui,
+    })
+  })
+})

@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
 import { Navigate, matchPath, useLocation, useParams } from "react-router";
+import { consoleNavigation } from "@/shell/console-navigation";
 import { usePermissions } from "@/shell/permissions";
 import { pagePath, routeSpecificity, type ConsoleModule, type ModulePage } from "@/shell/module";
 import { entryRegistry, type RegisteredEntry } from "@/shell/navigation-registry";
-import type { PluginNavigationComposition, UserMenuItemDefinition, UserMenuTarget } from "../../../packages/plugin-sdk/src/types";
+import type { PlaygroundTargetProvider, PluginNavigationComposition, PluginTopbarItem, PluginOverviewWidget, UserMenuItemDefinition, UserMenuTarget } from "../../../packages/plugin-sdk/src/types";
 import { compileNavigationComposition } from "./composition";
 import { menuIcon } from "./icons";
 import { absoluteRoute, pathNamespace, relativePath, routePath } from "./navigation-paths";
@@ -20,6 +21,8 @@ export interface SDKMenu {
   scope?: string;
   requiredScope?: string[];
   parent?: string;
+  section?: string;
+  i18nKey?: string;
   group?: string;
   order?: number;
   children?: SDKMenu[];
@@ -34,6 +37,10 @@ export interface Definition {
   entries?: (SDKMenu & { viewports?: string[] })[];
   navigationComposition?: PluginNavigationComposition;
   userMenu?: UserMenuItemDefinition[];
+  topbarItems?: PluginTopbarItem[];
+  overviewWidgets?: PluginOverviewWidget[];
+  translations?: Record<string, Record<string, string>>;
+  playgroundTargets?: PlaygroundTargetProvider[];
   scopes?: SDKScopeDeclaration[];
 }
 
@@ -78,9 +85,10 @@ function validateMenu(menu: SDKMenu): void {
     || typeof menu.path !== "string" || !menu.path.startsWith("/") || menu.path.startsWith("//")) {
     throw new Error("SDK menu requires a kebab-case name and same-origin absolute path");
   }
-  for (const field of ["title", "icon", "authKey", "parent", "group"] as const) {
+  for (const field of ["title", "icon", "authKey", "parent", "group", "section", "i18nKey"] as const) {
     if (menu[field] !== undefined && typeof menu[field] !== "string") throw new Error(`Invalid ${field} for menu "${menu.name}"`);
   }
+  if (menu.section !== undefined && !consoleNavigation.groups.some(group => group.name === menu.section)) throw new Error(`Unknown navigation section "${menu.section}"`);
   if (menu.hidden !== undefined && typeof menu.hidden !== "boolean") throw new Error(`Invalid hidden for menu "${menu.name}"`);
   if (menu.requiredScope !== undefined && !Array.isArray(menu.requiredScope)) throw new Error(`Invalid requiredScope for menu "${menu.name}"`);
   if (menu.children !== undefined && !Array.isArray(menu.children)) throw new Error(`Invalid children for menu "${menu.name}"`);
@@ -95,6 +103,7 @@ function compileMenus(menus: SDKMenu[], parent?: CompiledMenu, ancestors = new S
     validateMenu(menu);
     if (ancestors.has(menu)) throw new Error(`Cyclic children for menu "${menu.name}"`);
     const compiled: CompiledMenu = { ...menu, path: "/" + routePath(menu.path), children: undefined,
+      section: menu.section ?? parent?.section,
       scope: menu.scope ?? parent?.scope,
       treeParent: parent?.path, parent: menu.parent ?? parent?.parent,
       authKey: menu.authKey ?? parent?.authKey, hidden: menu.hidden || parent?.hidden };
@@ -112,7 +121,7 @@ function menuComponent(menu: SDKMenu, path: string, registration: NavigationRegi
 function menuMetadata(menu: CompiledMenu, definition?: Definition): NonNullable<ModulePage["menu"]> {
   return { label: menu.title ?? menu.name, icon: menuIcon(menu.icon || definition?.icon),
     key: menu.name.split("-").map((part, index) => index ? part.charAt(0).toUpperCase() + part.slice(1) : part).join(""),
-    scope: menu.scope, parent: menu.parent, treeParent: menu.treeParent, group: menu.group, order: menu.order ?? 999, hidden: menu.hidden };
+    section: menu.section, i18nKey: menu.i18nKey, scope: menu.scope, parent: menu.parent, treeParent: menu.treeParent, group: menu.group, order: menu.order, hidden: menu.hidden };
 }
 
 function menuPage(menu: CompiledMenu, primary: string, registration: NavigationRegistration): ModulePage {
@@ -206,7 +215,7 @@ export function buildModule(registration: NavigationRegistration): ConsoleModule
   const entryMenus = businessMenus(definition.entries ?? []);
   const legacyMenus = definition.menus ?? [];
   const sourceMenus = [...entryMenus, ...legacyMenus];
-  if (!sourceMenus.length) throw new Error("Entry did not register a menu");
+  if (!sourceMenus.length && !definition.topbarItems?.length && !definition.overviewWidgets?.length && !definition.playgroundTargets?.length) throw new Error("Entry did not register a menu or shell contribution");
   const menus = compileMenus(sourceMenus);
   const entries = compileMenus([...(definition.entries ?? []), ...(definition.menus ?? [])]);
   if (new Set(entries.map(menu => menu.name)).size !== entries.length) throw new Error("SDK menu name declared twice");
@@ -220,13 +229,13 @@ export function buildModule(registration: NavigationRegistration): ConsoleModule
     displayName: definition.displayName ?? plugin.id,
   });
   const primaryMenu = composition ? legacyMenus[0] ?? menus[0] : menus[0];
-  const basePath = pathNamespace(primaryMenu.path);
+  const basePath = primaryMenu ? pathNamespace(primaryMenu.path) : `/${plugin.id}`;
   const normalized = normalizedRoutes(registration.routes, basePath, [...new Set(menus.map(menu => pathNamespace(menu.path)))]);
   const navigation = { ...registration, routes: normalized.routes };
   const pages = menus.map(menu => menuPage(menu, basePath, navigation));
   addRoutes(pages, navigation, basePath, normalized.mounts);
   if (entryMenus.length) addBusinessRoutes(pages, entryMenus, basePath, navigation);
-  addLandings(pages, basePath, sourceMenus, composition ? legacyMenus : []);
+  if (sourceMenus.length) addLandings(pages, basePath, sourceMenus, composition ? legacyMenus : []);
   const module: ConsoleModule = { id: plugin.id, title: definition.displayName ?? definition.name, basePath,
     capability: plugin.backend?.name, frame: "flush", pages, navigation: {
       provider: `${plugin.group ?? "modelsphere.dev"}/${plugin.id}`, scopes,
@@ -235,6 +244,29 @@ export function buildModule(registration: NavigationRegistration): ConsoleModule
       ...(composition ? { composition } : {}),
     } };
   if (definition.userMenu !== undefined) module.userMenu = compileUserMenu(definition.userMenu, entryRegistry([module]));
+  if (definition.topbarItems !== undefined) {
+    if (!Array.isArray(definition.topbarItems)) throw new Error("SDK topbarItems must be an array");
+    module.topbarItems = definition.topbarItems.map(item => {
+      if (!item || typeof item.id !== "string" || !item.id.trim() || typeof item.label !== "string" || !item.label.trim()
+        || typeof item.to !== "string" || !item.to.startsWith("/") || item.to.startsWith("//")) throw new Error("SDK topbarItems require id, label and same-origin absolute to");
+      if (item.to !== "/") routePath(item.to);
+      for (const field of ["i18nKey", "icon", "permission"] as const) {
+        if (item[field] !== undefined && typeof item[field] !== "string") throw new Error(`Invalid topbar ${field}`);
+      }
+      if (item.order !== undefined && !Number.isFinite(item.order)) throw new Error("Invalid topbar order");
+      menuIcon(item.icon);
+      return { ...item };
+    });
+  }
+  if (definition.overviewWidgets !== undefined) {
+    if (!Array.isArray(definition.overviewWidgets)) throw new Error("SDK overviewWidgets must be an array");
+    module.overviewWidgets = definition.overviewWidgets.map(item => {
+      if (!item || typeof item.id !== "string" || !item.id.trim() || (typeof item.component !== "function" && !(item.component && typeof item.component === "object" && "$$typeof" in item.component))) throw new Error("SDK overviewWidgets require id and a component");
+      if (item.permission !== undefined && typeof item.permission !== "string") throw new Error("Invalid overview permission");
+      if (item.order !== undefined && !Number.isFinite(item.order)) throw new Error("Invalid overview order");
+      return { ...item };
+    });
+  }
   return module;
 }
 

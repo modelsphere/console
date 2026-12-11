@@ -1,15 +1,10 @@
-import { apiFetch, ApiError, getT, request } from "@/shell";
+import { apiFetch, ApiError, getT } from "@/shell";
 import "@/modules/playground/i18n";
 import { SSEParser } from "@/modules/playground/sse";
-import { joinTargets, type FleetTargetSource, type RouteModels, type Target } from "@/modules/playground/targets";
-import { api as swiss } from "@swiss/lib/api";
+import { externalTarget, type Target } from "@/modules/playground/targets";
+import { getPlaygroundTargetProviders, type RegisteredPlaygroundTargetProvider } from "@/shell/playground-targets";
 
-// Playground calls the unified OpenAI-compatible /v1 router directly (using
-// either the logged-in Console session or an optional custom API key), while
-// route readiness metadata comes from /oapis/router.modelsphere.dev/v1alpha1/routes.
 const BASE = "/v1";
-const ROUTES_URL = "/oapis/router.modelsphere.dev/v1alpha1/routes";
-const FLEETS_URL = "/oapis/inference-fleets.modelsphere.dev/v1alpha1/model-fleets";
 
 export interface Model {
   id: string;
@@ -25,7 +20,7 @@ export type ReasoningEffort = "" | "none" | "minimal" | "low" | "medium" | "high
 
 export interface ChatParams {
   model: string;
-  // The gateway route the deployment is published on. Two deployments may serve
+  // The gateway route the target is published on. Two targets may serve
   // the same model name; the route is what picks one.
   route?: string;
   system: string;
@@ -103,23 +98,37 @@ export const api = {
     return body.data ?? [];
   },
 
-  // targets lists published ModelFleet services when the inference-fleets
-  // plugin is installed and readable (using Swiss deployments only for catalog
-  // metadata enrichment), and falls back to Swiss deployments otherwise.
-  targets: async (): Promise<Target[]> => {
-    const [deploymentsRes, routesRes, fleetsRes] = await Promise.allSettled([
-      swiss.deployments(1, 100),
-      request<{ routes?: RouteModels[] }>("GET", ROUTES_URL),
-      request<{ items?: FleetTargetSource[] }>("GET", FLEETS_URL),
+  targets: async (options: {
+    providers?: readonly RegisteredPlaygroundTargetProvider[];
+    hasPermission?: (permission: string) => boolean;
+    signal?: AbortSignal;
+  } = {}): Promise<Target[]> => {
+    options.signal?.throwIfAborted();
+    const providers = (options.providers ?? getPlaygroundTargetProviders()).filter((provider) => !provider.permission || options.hasPermission?.(provider.permission));
+    const results = await Promise.allSettled([
+      ...providers.map(async (provider) => {
+        const targets = await provider.load({ signal: options.signal });
+        return targets.map((target) => externalTarget(provider.plugin, provider.id, target));
+      }),
+      api.models(undefined, options.signal).then((models) => models.map(routerTarget)),
     ]);
-    if (routesRes.status === "rejected") throw routesRes.reason;
-    if (deploymentsRes.status === "rejected" && fleetsRes.status === "rejected") {
-      throw deploymentsRes.reason;
-    }
-    const deployments = deploymentsRes.status === "fulfilled" ? (deploymentsRes.value.deployments ?? []) : [];
-    const routes = routesRes.value.routes ?? [];
-    const fleets = fleetsRes.status === "fulfilled" ? (fleetsRes.value.items ?? []) : undefined;
-    return joinTargets(deployments, routes, fleets);
+    options.signal?.throwIfAborted();
+    const targets: Target[] = [];
+    const errors: unknown[] = [];
+    let succeeded = false;
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        succeeded = true;
+        targets.push(...result.value);
+      } else {
+        errors.push(result.reason);
+        const source = index < providers.length ? `${providers[index].plugin}/${providers[index].id}` : "/v1/models";
+        console.warn(`Playground target source ${source} failed`, result.reason);
+      }
+    });
+    if (!succeeded) throw errors[0];
+    const providerModels = new Set(targets.filter((target) => target.kind === "external" && target.ready).map((target) => target.model));
+    return targets.filter((target) => target.kind !== "router" || !providerModels.has(target.model)).sort((a, b) => Number(b.ready) - Number(a.ready));
   },
 
   // streamChat posts one turn to /v1/chat/completions and reports deltas as
@@ -206,6 +215,10 @@ export const api = {
     return out;
   },
 };
+
+function routerTarget(model: Model): Target {
+  return { id: `router:${model.id}`, kind: "router", model: model.id, label: model.id, ready: true };
+}
 
 // buildPayload is the request body exactly as sent, so View Code can show the
 // same thing. include_usage is asked for explicitly: openresty adds it only on
