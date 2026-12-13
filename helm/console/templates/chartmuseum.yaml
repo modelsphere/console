@@ -77,19 +77,12 @@ spec:
         - name: chartmuseum
           image: "{{ .Values.chartmuseum.image.repository }}:{{ .Values.chartmuseum.image.tag }}"
           imagePullPolicy: {{ .Values.chartmuseum.image.pullPolicy }}
-          env:
-            - name: PORT
-              value: "8080"
-            - name: STORAGE
-              value: local
-            - name: STORAGE_LOCAL_ROOTDIR
-              value: /charts
-            - name: DEPTH
-              value: "0"
-            - name: ALLOW_OVERWRITE
-              value: "true"
-            - name: DISABLE_API
-              value: "false"
+          args:
+            - --storage=local
+            - --storage-local-rootdir=/charts
+            - --port=8080
+            - --depth=0
+            - --allow-overwrite
           ports:
             - name: http
               containerPort: 8080

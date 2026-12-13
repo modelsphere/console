@@ -1,14 +1,11 @@
-ARG CHARTMUSEUM_IMAGE=ghcr.io/helm/chartmuseum:v0.16.2
+ARG CHARTMUSEUM_IMAGE=ghcr.io/helm/chartmuseum:v0.16.3
 FROM ${CHARTMUSEUM_IMAGE}
 
 # Pre-packaged ModelSphere open-source charts (*.tgz) placed under ./charts/ before docker build.
-COPY charts/ /charts/
+COPY --chown=1000:0 --chmod=0775 charts/ /charts/
 
-ENV PORT=8080 \
-    STORAGE=local \
-    STORAGE_LOCAL_ROOTDIR=/charts \
-    DEPTH=0 \
-    ALLOW_OVERWRITE=true \
-    DISABLE_API=false
-
+USER 1000
 EXPOSE 8080
+
+ENTRYPOINT ["/chartmuseum"]
+CMD ["--storage=local", "--storage-local-rootdir=/charts", "--port=8080", "--depth=0", "--allow-overwrite"]
