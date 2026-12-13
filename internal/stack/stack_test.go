@@ -127,6 +127,17 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	if !strings.HasSuffix(offPlan.Steps[0].ChartRef, "console-0.3.0.tgz") || offPlan.Steps[0].Repository != "" {
 		t.Fatalf("unexpected offline chart ref: repo=%q ref=%q", offPlan.Steps[0].Repository, offPlan.Steps[0].ChartRef)
 	}
+
+	// Unified ChartMuseum HTTP repository overrides all upstream sources.
+	cmPlan, err := ResolvePlan(bom, PlanOptions{Profile: "standard", ChartRepo: "http://console-chartmuseum.modelsphere-system.svc:8080/"})
+	if err != nil {
+		t.Fatalf("chartmuseum plan error = %v", err)
+	}
+	for _, s := range cmPlan.Steps {
+		if s.Repository != "http://console-chartmuseum.modelsphere-system.svc:8080" || s.ChartRef != s.Component.Chart {
+			t.Fatalf("expected unified ChartMuseum repo for %s, got repo=%q ref=%q", s.Component.Name, s.Repository, s.ChartRef)
+		}
+	}
 }
 
 func TestExportGitOpsWritesPluginCRsWithoutFrontendSpec(t *testing.T) {

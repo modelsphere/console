@@ -21,6 +21,9 @@ const (
 	maxTotalBytes   = int64(256 << 20)
 	maxPackageBytes = int64(256 << 20)
 	maxFiles        = 4096
+	// FrontendSizeWarningBytes warns when inline Chart frontend/ assets grow large
+	// enough to risk hitting Kubernetes Helm release Secret size limits.
+	FrontendSizeWarningBytes = int64(512 << 10)
 )
 
 // ChartMetadata is the subset of Chart.yaml needed by the plugin lifecycle.
@@ -33,10 +36,11 @@ type ChartMetadata struct {
 
 // Artifact is an inspected directory or package that can be handed to Helm.
 type Artifact struct {
-	Input     string
-	Directory bool
-	Chart     ChartMetadata
-	Manifest  Manifest
+	Input         string
+	Directory     bool
+	Chart         ChartMetadata
+	Manifest      Manifest
+	FrontendBytes int64
 }
 
 // Inspect reads only the package metadata and enforces bounded, regular files.
@@ -60,8 +64,9 @@ func Inspect(input string) (Artifact, error) {
 // pluginContents holds the metadata documents and every regular file name, so
 // the declared frontend entry can be checked against what the artifact ships.
 type pluginContents struct {
-	metadata map[string][]byte
-	names    map[string]struct{}
+	metadata      map[string][]byte
+	names         map[string]struct{}
+	frontendBytes int64
 }
 
 func inspectDirectory(input string) (Artifact, error) {
@@ -77,7 +82,7 @@ func inspectDirectory(input string) (Artifact, error) {
 	if !ok {
 		return Artifact{}, fmt.Errorf("plugin.yaml is missing from %s", input)
 	}
-	artifact, err := parseMetadata(input, true, chartData, manifestData, contents.names)
+	artifact, err := parseMetadata(input, true, chartData, manifestData, contents.names, contents.frontendBytes)
 	if err != nil {
 		return Artifact{}, err
 	}
@@ -103,7 +108,7 @@ func inspectArchive(input string, packageSize int64) (Artifact, error) {
 	names := map[string]struct{}{}
 	archiveRoot := ""
 	hasArchiveRoot := false
-	var total int64
+	var total, frontendBytes int64
 	for {
 		header, nextErr := reader.Next()
 		if nextErr == io.EOF {
@@ -147,6 +152,9 @@ func inspectArchive(input string, packageSize int64) (Artifact, error) {
 			return Artifact{}, err
 		}
 		total += header.Size
+		if strings.HasPrefix(relative, "frontend/") && relative != "frontend/" {
+			frontendBytes += header.Size
+		}
 		switch relative {
 		case "Chart.yaml":
 			chartData = data
@@ -157,7 +165,7 @@ func inspectArchive(input string, packageSize int64) (Artifact, error) {
 	if chartData == nil || manifestData == nil {
 		return Artifact{}, fmt.Errorf("plugin package must contain Chart.yaml and plugin.yaml in one chart root")
 	}
-	return parseMetadata(input, false, chartData, manifestData, names)
+	return parseMetadata(input, false, chartData, manifestData, names, frontendBytes)
 }
 
 func boundedDirectory(root string) (pluginContents, error) {
@@ -193,6 +201,9 @@ func boundedDirectory(root string) (pluginContents, error) {
 			return fmt.Errorf("plugin directory contains more than %d files", maxFiles)
 		}
 		contents.names[relative] = struct{}{}
+		if strings.HasPrefix(relative, "frontend/") && relative != "frontend/" {
+			contents.frontendBytes += info.Size()
+		}
 		if relative == "Chart.yaml" || relative == "plugin.yaml" {
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -208,7 +219,7 @@ func boundedDirectory(root string) (pluginContents, error) {
 	return contents, nil
 }
 
-func parseMetadata(input string, directory bool, chartData, manifestData []byte, names map[string]struct{}) (Artifact, error) {
+func parseMetadata(input string, directory bool, chartData, manifestData []byte, names map[string]struct{}, frontendBytes int64) (Artifact, error) {
 	var chart ChartMetadata
 	if err := yaml.Unmarshal(chartData, &chart); err != nil {
 		return Artifact{}, fmt.Errorf("parse Chart.yaml: %w", err)
@@ -248,7 +259,7 @@ func parseMetadata(input string, directory bool, chartData, manifestData []byte,
 			Entry:   DefaultFrontendEntry,
 		}
 	}
-	return Artifact{Input: input, Directory: directory, Chart: chart, Manifest: manifest}, nil
+	return Artifact{Input: input, Directory: directory, Chart: chart, Manifest: manifest, FrontendBytes: frontendBytes}, nil
 }
 
 func hasFrontendFiles(names map[string]struct{}) bool {

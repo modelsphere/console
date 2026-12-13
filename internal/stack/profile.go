@@ -27,6 +27,7 @@ type SiteSpec struct {
 	Namespace  string                       `yaml:"namespace,omitempty"`
 	Preset     string                       `yaml:"preset,omitempty"`
 	Mirror     string                       `yaml:"mirror,omitempty"`
+	ChartRepo  string                       `yaml:"chartRepo,omitempty"`
 	Registry   string                       `yaml:"registry,omitempty"`
 	OfflineDir string                       `yaml:"offlineDir,omitempty"`
 	Storage    StorageSpec                  `yaml:"storage,omitempty"`
@@ -49,6 +50,7 @@ type ExtensionOverride struct {
 type PlanOptions struct {
 	Profile    string
 	Mirror     string
+	ChartRepo  string
 	Registry   string
 	OfflineDir string
 	Namespace  string
@@ -60,6 +62,7 @@ type InstallPlan struct {
 	BOMVersion string
 	Profile    string
 	Mirror     string
+	ChartRepo  string
 	Registry   string
 	OfflineDir string
 	Namespace  string
@@ -123,6 +126,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	}
 
 	offlineDir := firstNonEmpty(opts.OfflineDir, site.OfflineDir)
+	chartRepo := firstNonEmpty(opts.ChartRepo, site.ChartRepo)
 	registry := firstNonEmpty(opts.Registry, site.Registry, mirror.Registry)
 	namespace := firstNonEmpty(opts.Namespace, site.Namespace, bom.DefaultNamespace, DefaultNamespace)
 
@@ -179,7 +183,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		ov := site.Extensions[name]
 		ver := firstNonEmpty(ov.Version, comp.Version)
 		ns := firstNonEmpty(ov.Namespace, comp.Namespace, namespace)
-		repo, chartRef, err := resolveChartLocation(comp, ver, mirror, offlineDir)
+		repo, chartRef, err := resolveChartLocation(comp, ver, mirror, chartRepo, offlineDir)
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +220,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		BOMVersion: bom.BOMVersion,
 		Profile:    profile,
 		Mirror:     mirrorName,
+		ChartRepo:  chartRepo,
 		Registry:   registry,
 		OfflineDir: offlineDir,
 		Namespace:  namespace,
@@ -223,13 +228,20 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	}, nil
 }
 
-func resolveChartLocation(comp Component, version string, mirror MirrorConfig, offlineDir string) (string, string, error) {
+func resolveChartLocation(comp Component, version string, mirror MirrorConfig, chartRepo, offlineDir string) (string, string, error) {
 	if offlineDir != "" {
 		tgz := filepath.Join(offlineDir, "charts", fmt.Sprintf("%s-%s.tgz", comp.Chart, version))
 		if _, err := os.Stat(tgz); err != nil {
 			return "", "", fmt.Errorf("offline chart archive missing for %s: %s (%w)", comp.Name, tgz, err)
 		}
 		return "", tgz, nil
+	}
+	// Unified ChartMuseum / HTTP or OCI chart repository overrides per-component upstream sources.
+	if chartRepo != "" {
+		if strings.HasPrefix(chartRepo, "oci://") {
+			return chartRepo, strings.TrimRight(chartRepo, "/") + "/" + comp.Chart, nil
+		}
+		return strings.TrimRight(chartRepo, "/"), comp.Chart, nil
 	}
 	repo := comp.Repository
 	if strings.HasPrefix(repo, "oci://") {

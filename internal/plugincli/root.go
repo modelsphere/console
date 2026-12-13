@@ -65,8 +65,8 @@ func New() *cobra.Command {
 }
 
 func pluginCommand(options *Options) *cobra.Command {
-	command := &cobra.Command{Use: "plugin", Short: "Validate, package, install and uninstall plugins"}
-	command.AddCommand(validateCommand(), packageCommand(options), listCommand(options), installCommand(options), uninstallCommand(options), registrationCommand(options))
+	command := &cobra.Command{Use: "plugin", Short: "Validate, package, upload, install and uninstall plugins"}
+	command.AddCommand(validateCommand(), packageCommand(options), uploadCommand(options), listCommand(options), installCommand(options), uninstallCommand(options), registrationCommand(options))
 	return command
 }
 
@@ -92,6 +92,9 @@ func validateCommand() *cobra.Command {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Valid: %s %s (Chart %s %s)\n", artifact.Manifest.Name, artifact.Manifest.Version, artifact.Chart.Name, artifact.Chart.Version)
+			if err == nil && artifact.FrontendBytes > pluginpackage.FrontendSizeWarningBytes {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: frontend/ assets total %d KiB (>512 KiB); externalize shared libraries via Console SDK or serve heavy static assets from the plugin image via ReverseProxy to avoid Helm Secret size limits.\n", artifact.FrontendBytes/1024)
+			}
 			return err
 		},
 	}

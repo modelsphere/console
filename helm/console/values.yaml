@@ -210,6 +210,34 @@ backendSecrets: {}
 rbac:
   create: true
 
+# Built-in ChartMuseum for hosting open-source ModelSphere charts and uploaded
+# enterprise plugins (e.g. NorthStar / Canary) inside the cluster.
+chartmuseum:
+  enabled: true
+  image:
+    repository: ghcr.io/helm/chartmuseum
+    tag: v0.16.2
+    pullPolicy: IfNotPresent
+  # Optional image containing pre-packaged /charts/*.tgz (built from deploy/chartmuseum/Dockerfile).
+  # When set with persistence.enabled, an initContainer incrementally seeds missing charts
+  # without overwriting runtime-uploaded commercial plugins.
+  seedImage: ""
+  service:
+    type: ClusterIP
+    port: 8080
+  persistence:
+    enabled: false
+    storageClass: ""
+    size: 5Gi
+    accessMode: ReadWriteOnce
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
 resources: {}
 nodeSelector: {}
 tolerations: []

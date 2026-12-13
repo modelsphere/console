@@ -10,6 +10,7 @@ set -euo pipefail
 
 PROFILE="${MODELSPHERE_PROFILE:-standard}"
 MIRROR="${MODELSPHERE_MIRROR:-}"
+CHART_REPO="${MODELSPHERE_CHART_REPO:-}"
 NAMESPACE="${MODELSPHERE_NAMESPACE:-modelsphere-system}"
 REGISTRY="${MODELSPHERE_REGISTRY:-}"
 OFFLINE_DIR="${MODELSPHERE_OFFLINE_DIR:-}"
@@ -31,6 +32,7 @@ Usage:
 Options:
       --profile NAME       Stack profile: minimal | standard (default) | full
       --mirror NAME        Mirror preset: global | cn
+      --chart-repo URL     Unified ChartMuseum / Helm chart repository URL
   -n, --namespace NAME     Target namespace (default: modelsphere-system)
       --registry PREFIX    Override image registry prefix
       --offline DIR        Install from a local air-gapped bundle directory
@@ -60,6 +62,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --profile)        PROFILE="$2"; shift ;;
     --mirror)         MIRROR="$2"; shift ;;
+    --chart-repo)     CHART_REPO="$2"; shift ;;
     -n|--namespace)   NAMESPACE="$2"; shift ;;
     --registry)       REGISTRY="$2"; shift ;;
     --offline)        OFFLINE_DIR="$2"; shift ;;
@@ -150,6 +153,7 @@ if [ -n "$CLI_BIN" ]; then
 
   ARGS=(install --profile "$PROFILE" --namespace "$NAMESPACE")
   [ -n "$MIRROR" ]      && ARGS+=(--mirror "$MIRROR")
+  [ -n "$CHART_REPO" ]  && ARGS+=(--chart-repo "$CHART_REPO")
   [ -n "$REGISTRY" ]    && ARGS+=(--registry "$REGISTRY")
   [ -n "$OFFLINE_DIR" ] && ARGS+=(--offline "$OFFLINE_DIR")
   [ -n "$SITE_FILE" ]   && ARGS+=(-f "$SITE_FILE")

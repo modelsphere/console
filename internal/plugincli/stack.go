@@ -55,6 +55,7 @@ func preflightCommand(options *Options) *cobra.Command {
 type stackInstallFlags struct {
 	profile    string
 	mirror     string
+	chartRepo  string
 	registry   string
 	offlineDir string
 	namespace  string
@@ -67,6 +68,7 @@ type stackInstallFlags struct {
 func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
 	cmd.Flags().StringVar(&f.profile, "profile", "", "Stack profile: minimal, standard, or full (default: standard)")
 	cmd.Flags().StringVar(&f.mirror, "mirror", "", "Mirror preset from BOM: global or cn")
+	cmd.Flags().StringVar(&f.chartRepo, "chart-repo", "", "Unified ChartMuseum / Helm chart repository URL for all BOM charts")
 	cmd.Flags().StringVar(&f.registry, "registry", "", "Override image registry prefix")
 	cmd.Flags().StringVar(&f.offlineDir, "offline", "", "Local air-gapped bundle directory containing charts/*.tgz")
 	cmd.Flags().StringVarP(&f.namespace, "namespace", "n", "", "Target namespace (default: modelsphere-system)")
@@ -101,6 +103,7 @@ func resolveStackPlan(f *stackInstallFlags) (*stack.InstallPlan, error) {
 	return stack.ResolvePlan(bom, stack.PlanOptions{
 		Profile:    f.profile,
 		Mirror:     f.mirror,
+		ChartRepo:  f.chartRepo,
 		Registry:   f.registry,
 		OfflineDir: f.offlineDir,
 		Namespace:  f.namespace,
@@ -209,6 +212,11 @@ func writeInstallPlan(w io.Writer, plan *stack.InstallPlan) error {
 	}
 	if plan.Mirror != "" {
 		if _, err := fmt.Fprintf(w, "  Mirror: %s", plan.Mirror); err != nil {
+			return err
+		}
+	}
+	if plan.ChartRepo != "" {
+		if _, err := fmt.Fprintf(w, "  ChartRepo: %s", plan.ChartRepo); err != nil {
 			return err
 		}
 	}
