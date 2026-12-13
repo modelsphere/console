@@ -35,12 +35,14 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      {{- include "console.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
+      app.kubernetes.io/instance: {{ .Release.Name }}
       app.kubernetes.io/component: chartmuseum
   template:
     metadata:
       labels:
-        {{- include "console.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
+        app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: chartmuseum
     spec:
       {{- with .Values.imagePullSecrets }}
@@ -125,7 +127,8 @@ metadata:
 spec:
   type: {{ .Values.chartmuseum.service.type | default "ClusterIP" }}
   selector:
-    {{- include "console.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
+    app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/component: chartmuseum
   ports:
     - name: http
