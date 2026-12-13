@@ -1,0 +1,133 @@
+apiVersion: modelsphere.dev/v1alpha1
+bomVersion: v1.0.0
+defaultNamespace: modelsphere-system
+
+mirrors:
+  global:
+    chartRepo: https://modelsphere.github.io/helm-charts
+    ociRepo: oci://ghcr.io/modelsphere/charts
+    registry: ghcr.io/modelsphere
+  cn:
+    chartRepo: https://modelsphere.github.io/helm-charts
+    ociRepo: oci://swr.cn-east-3.myhuaweicloud.com/risecloud
+    registry: swr.cn-east-3.myhuaweicloud.com/risecloud
+
+profiles:
+  minimal:
+    - console
+    - swiss
+  standard:
+    - console
+    - swiss
+    - llm-gateway
+    - llm-autoscaler
+    - model-store
+    - inference-fleets
+  full:
+    - console
+    - swiss
+    - llm-gateway
+    - llm-autoscaler
+    - model-store
+    - inference-fleets
+    - canary
+    - llm-autotune
+    - llm-bench
+    - bodylog
+
+components:
+  - group: modelsphere.dev
+    name: console
+    chart: console
+    version: 0.3.0
+    repository: oci://ghcr.io/modelsphere/charts
+    core: true
+    provides:
+      - platform.modelsphere.dev/image-pull-secrets
+      - platform.modelsphere.dev/inference-namespaces
+
+  - group: modelsphere.dev
+    name: swiss
+    chart: swiss
+    version: 0.7.5
+    repository: oci://ghcr.io/modelsphere/charts
+    dependsOn:
+      - console
+    provides:
+      - swiss.modelsphere.dev/gateway
+
+  - group: modelsphere.dev
+    name: llm-gateway
+    chart: openresty
+    version: 0.1.28
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+    provides:
+      - gateway.modelsphere.dev/router
+
+  - group: modelsphere.dev
+    name: llm-autoscaler
+    chart: llm-slo-decision-gen
+    version: 0.4.0
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - llm-gateway
+
+  - group: modelsphere.dev
+    name: model-store
+    chart: model-store
+    version: 0.1.0
+    repository: oci://ghcr.io/modelsphere/charts
+    dependsOn:
+      - console
+    provides:
+      - model-store.modelsphere.dev/weights
+
+  - group: modelsphere.dev
+    name: inference-fleets
+    chart: console-inference-fleets
+    version: 0.2.0
+    repository: oci://ghcr.io/modelsphere/charts
+    dependsOn:
+      - console
+      - swiss
+    consumes:
+      - swiss.modelsphere.dev/gateway
+
+  - group: modelsphere.dev
+    name: canary
+    chart: canaryd
+    version: 0.4.2
+    repository: oci://ghcr.io/modelsphere/charts
+    dependsOn:
+      - console
+      - swiss
+    consumes:
+      - swiss.modelsphere.dev/gateway
+      - platform.modelsphere.dev/image-pull-secrets
+      - platform.modelsphere.dev/inference-namespaces
+
+  - group: modelsphere.dev
+    name: llm-autotune
+    chart: llm-autotune
+    version: 0.3.1
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+
+  - group: modelsphere.dev
+    name: llm-bench
+    chart: llm-bench
+    version: 0.3.0
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+
+  - group: modelsphere.dev
+    name: bodylog
+    chart: bodylog
+    version: 0.1.19
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - llm-gateway

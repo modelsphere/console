@@ -218,6 +218,41 @@ func (r Runner) UpgradePlugin(ctx context.Context, release, chart, namespace str
 	return r.runHelmWait(ctx, args, wait, timeout)
 }
 
+func (r Runner) UpgradeStackChart(ctx context.Context, release, chartRef, repo, version, namespace string, values []string, wait bool, timeout time.Duration) error {
+	args := []string{"upgrade", "--install", release, chartRef, "--namespace", namespace, "--create-namespace"}
+	if repo != "" && !strings.HasPrefix(repo, "oci://") {
+		args = append(args, "--repo", repo)
+	}
+	if version != "" && !strings.HasSuffix(chartRef, ".tgz") {
+		args = append(args, "--version", version)
+	}
+	args = appendValues(args, values)
+	return r.runHelmWait(ctx, args, wait, timeout)
+}
+
+func (r Runner) ApplyManifest(ctx context.Context, manifest []byte) error {
+	if r.KubectlPath == "" {
+		return fmt.Errorf("kubectl path is empty")
+	}
+	if r.CommandTimeout <= 0 {
+		return fmt.Errorf("command timeout must be positive")
+	}
+	commandContext, cancel := context.WithTimeout(ctx, r.CommandTimeout)
+	defer cancel()
+	args := append(r.kubectlFlags(), "apply", "-f", "-")
+	command := exec.CommandContext(commandContext, r.KubectlPath, args...)
+	command.Stdin = bytes.NewReader(manifest)
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = r.stderrWriter(&stderr)
+	started := time.Now()
+	if err := r.waitCommand(commandContext, command, r.KubectlPath, started); err != nil {
+		detail := strings.TrimSpace(stderr.String() + " " + stdout.String())
+		return fmt.Errorf("kubectl apply failed: %w: %s", err, detail)
+	}
+	return nil
+}
+
 func (r Runner) Uninstall(ctx context.Context, release, namespace string, wait bool, timeout time.Duration) error {
 	args := []string{"uninstall", release, "--namespace", namespace}
 	if wait {
