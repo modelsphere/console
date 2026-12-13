@@ -8,8 +8,7 @@ metadata:
   name: {{ $name }}-data
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "console.labels" . | nindent 4 }}
-    app.kubernetes.io/component: chartmuseum
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -29,21 +28,16 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "console.labels" . | nindent 4 }}
-    app.kubernetes.io/component: chartmuseum
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
-      app.kubernetes.io/instance: {{ .Release.Name }}
-      app.kubernetes.io/component: chartmuseum
+      {{- include "console.chartmuseum.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
-        app.kubernetes.io/instance: {{ .Release.Name }}
-        app.kubernetes.io/component: chartmuseum
+        {{- include "console.chartmuseum.selectorLabels" . | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -122,14 +116,11 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "console.labels" . | nindent 4 }}
-    app.kubernetes.io/component: chartmuseum
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.chartmuseum.service.type | default "ClusterIP" }}
   selector:
-    app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: chartmuseum
+    {{- include "console.chartmuseum.selectorLabels" . | nindent 4 }}
   ports:
     - name: http
       port: {{ .Values.chartmuseum.service.port | default 8080 }}

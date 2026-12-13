@@ -39,14 +39,22 @@ type HelmRelease struct {
 }
 
 func (r Runner) helm(ctx context.Context, args ...string) ([]byte, error) {
-	return r.run(ctx, r.HelmPath, r.helmFlags(), args...)
+	return r.runInDir(ctx, "", r.HelmPath, r.helmFlags(), args...)
+}
+
+func (r Runner) helmInDir(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return r.runInDir(ctx, dir, r.HelmPath, r.helmFlags(), args...)
 }
 
 func (r Runner) kubectl(ctx context.Context, args ...string) ([]byte, error) {
-	return r.run(ctx, r.KubectlPath, r.kubectlFlags(), args...)
+	return r.runInDir(ctx, "", r.KubectlPath, r.kubectlFlags(), args...)
 }
 
 func (r Runner) run(ctx context.Context, binary string, globalArgs []string, args ...string) ([]byte, error) {
+	return r.runInDir(ctx, "", binary, globalArgs, args...)
+}
+
+func (r Runner) runInDir(ctx context.Context, dir, binary string, globalArgs []string, args ...string) ([]byte, error) {
 	if binary == "" {
 		return nil, fmt.Errorf("command path is empty")
 	}
@@ -57,6 +65,9 @@ func (r Runner) run(ctx context.Context, binary string, globalArgs []string, arg
 	defer cancel()
 	commandArgs := append(append([]string(nil), globalArgs...), args...)
 	command := exec.CommandContext(commandContext, binary, commandArgs...)
+	if dir != "" {
+		command.Dir = dir
+	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = r.stderrWriter(&stderr)
@@ -243,14 +254,38 @@ func (r Runner) UpgradePlugin(ctx context.Context, release, chart, namespace str
 
 func (r Runner) UpgradeStackChart(ctx context.Context, release, chartRef, repo, version, namespace string, values []string, wait bool, timeout time.Duration) error {
 	args := []string{"upgrade", "--install", release, chartRef, "--namespace", namespace, "--create-namespace"}
+	isolatedDir := ""
+	runner := r
 	if repo != "" && !strings.HasPrefix(repo, "oci://") {
 		args = append(args, "--repo", repo)
+		// Run Helm from an empty directory so a same-named directory in cwd
+		// (e.g. ./swiss or ./autoconfig) cannot shadow the remote chart name.
+		tmpDir, err := os.MkdirTemp("", "modelsphere-helm-repo-*")
+		if err != nil {
+			return fmt.Errorf("create isolated helm workdir: %w", err)
+		}
+		defer os.RemoveAll(tmpDir)
+		isolatedDir = tmpDir
+		if runner.Kubeconfig != "" && !filepath.IsAbs(runner.Kubeconfig) {
+			if abs, err := filepath.Abs(runner.Kubeconfig); err == nil {
+				runner.Kubeconfig = abs
+			}
+		}
+		absValues := make([]string, len(values))
+		for i, v := range values {
+			if abs, err := filepath.Abs(v); err == nil {
+				absValues[i] = abs
+			} else {
+				absValues[i] = v
+			}
+		}
+		values = absValues
 	}
 	if version != "" && !strings.HasSuffix(chartRef, ".tgz") {
 		args = append(args, "--version", version)
 	}
 	args = appendValues(args, values)
-	return r.runHelmWait(ctx, args, wait, timeout)
+	return runner.runHelmWaitInDir(ctx, isolatedDir, args, wait, timeout)
 }
 
 func (r Runner) ApplyManifest(ctx context.Context, manifest []byte) error {
@@ -288,10 +323,14 @@ func (r Runner) Uninstall(ctx context.Context, release, namespace string, wait b
 // runHelmWait waits for the release and, on failure, rolls the release back so a
 // timed-out install does not leave it pending and block the next attempt.
 func (r Runner) runHelmWait(ctx context.Context, args []string, wait bool, timeout time.Duration) error {
+	return r.runHelmWaitInDir(ctx, "", args, wait, timeout)
+}
+
+func (r Runner) runHelmWaitInDir(ctx context.Context, dir string, args []string, wait bool, timeout time.Duration) error {
 	if wait {
 		args = append(args, "--wait", "--atomic", "--timeout", timeout.String())
 	}
-	_, err := r.helm(ctx, args...)
+	_, err := r.helmInDir(ctx, dir, args...)
 	return err
 }
 
