@@ -4,12 +4,16 @@
 #
 # Quick start:
 #   curl -fsSL https://raw.githubusercontent.com/modelsphere/console/main/install.sh | bash
-#   ./install.sh --profile standard --mirror cn
+#   CNZONE=cn ./install.sh
 #   ./install.sh --dry-run
 set -euo pipefail
 
-PROFILE="${MODELSPHERE_PROFILE:-standard}"
 MIRROR="${MODELSPHERE_MIRROR:-}"
+if [ -z "$MIRROR" ]; then
+  case "$(printf '%s' "${CNZONE:-${cnzone:-}}" | tr '[:upper:]' '[:lower:]')" in
+    cn|1|true|yes) MIRROR="cn" ;;
+  esac
+fi
 CHART_REPO="${MODELSPHERE_CHART_REPO:-}"
 NAMESPACE="${MODELSPHERE_NAMESPACE:-modelsphere-system}"
 REGISTRY="${MODELSPHERE_REGISTRY:-}"
@@ -30,13 +34,12 @@ Usage:
   install.sh [options]
 
 Options:
-      --profile NAME       Stack profile: standard (default, full open-source stack) | full
       --mirror NAME        Mirror preset: global | cn
       --chart-repo URL     Unified ChartMuseum / Helm chart repository URL
   -n, --namespace NAME     Target namespace (default: modelsphere-system)
       --registry PREFIX    Override image registry prefix
       --offline DIR        Install from a local air-gapped bundle directory
-  -f, --site FILE          External site configuration YAML (StackProfile)
+  -f, --site FILE          External site configuration YAML
       --bom FILE           Custom Release BOM YAML
       --version VER        Pin Console chart version (fallback helm mode)
       --dry-run            Print the resolved plan without mutating the cluster
@@ -46,11 +49,12 @@ Options:
   -h, --help               Show this help message
 
 Examples:
-  # 1. Open-source quick install (standard stack, CN mirror)
-  ./install.sh --profile standard --mirror cn
+  # 1. Open-source quick install in China (KubeKey-style CNZONE=cn)
+  export CNZONE=cn
+  ./install.sh
 
   # 2. Preview install plan without modifying the cluster
-  ./install.sh --profile standard --dry-run
+  ./install.sh --dry-run
 
   # 3. After installation, add commercial / enterprise plugins (e.g. Canary)
   modelsphere plugin install oci://registry.example.com/modelsphere/canaryd --version 0.4.2 --register
@@ -60,7 +64,6 @@ EOF
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --profile)        PROFILE="$2"; shift ;;
     --mirror)         MIRROR="$2"; shift ;;
     --chart-repo)     CHART_REPO="$2"; shift ;;
     -n|--namespace)   NAMESPACE="$2"; shift ;;
@@ -151,7 +154,7 @@ if [ -n "$CLI_BIN" ]; then
     "$CLI_BIN" preflight
   fi
 
-  ARGS=(install --profile "$PROFILE" --namespace "$NAMESPACE")
+  ARGS=(install --namespace "$NAMESPACE")
   [ -n "$MIRROR" ]      && ARGS+=(--mirror "$MIRROR")
   [ -n "$CHART_REPO" ]  && ARGS+=(--chart-repo "$CHART_REPO")
   [ -n "$REGISTRY" ]    && ARGS+=(--registry "$REGISTRY")

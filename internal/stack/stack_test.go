@@ -17,7 +17,7 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
-func TestLoadDefaultBOMAndProfiles(t *testing.T) {
+func TestLoadDefaultBOMAndDefaultStack(t *testing.T) {
 	bom, err := LoadDefaultBOM()
 	if err != nil {
 		t.Fatalf("LoadDefaultBOM() error = %v", err)
@@ -25,31 +25,29 @@ func TestLoadDefaultBOMAndProfiles(t *testing.T) {
 	if bom.DefaultNamespace != DefaultNamespace {
 		t.Fatalf("DefaultNamespace = %q, want %q", bom.DefaultNamespace, DefaultNamespace)
 	}
-	for _, profile := range []string{"standard", "full"} {
-		plan, err := ResolvePlan(bom, PlanOptions{Profile: profile})
-		if err != nil {
-			t.Fatalf("ResolvePlan(%s) error = %v", profile, err)
-		}
-		if len(plan.Steps) == 0 {
-			t.Fatalf("profile %s produced 0 steps", profile)
-		}
-		// console must always precede swiss and downstream plugins
-		pos := map[string]int{}
-		for i, s := range plan.Steps {
-			pos[s.Component.Name] = i
-		}
-		if pos["console"] > pos["swiss"] {
-			t.Fatalf("console (%d) must come before swiss (%d)", pos["console"], pos["swiss"])
-		}
-		if pos["swiss"] > pos["inference-fleets"] {
-			t.Fatalf("swiss (%d) must come before inference-fleets (%d)", pos["swiss"], pos["inference-fleets"])
-		}
-		if pos["openresty"] > pos["autoconfig"] {
-			t.Fatalf("openresty (%d) must come before autoconfig (%d)", pos["openresty"], pos["autoconfig"])
-		}
-		if pos["llmscaleoperator"] > pos["llm-slo"] {
-			t.Fatalf("llmscaleoperator (%d) must come before llm-slo (%d)", pos["llmscaleoperator"], pos["llm-slo"])
-		}
+	plan, err := ResolvePlan(bom, PlanOptions{})
+	if err != nil {
+		t.Fatalf("ResolvePlan() error = %v", err)
+	}
+	if len(plan.Steps) == 0 {
+		t.Fatal("default stack produced 0 steps")
+	}
+	// console must always precede swiss and downstream plugins
+	pos := map[string]int{}
+	for i, s := range plan.Steps {
+		pos[s.Component.Name] = i
+	}
+	if pos["console"] > pos["swiss"] {
+		t.Fatalf("console (%d) must come before swiss (%d)", pos["console"], pos["swiss"])
+	}
+	if pos["swiss"] > pos["inference-fleets"] {
+		t.Fatalf("swiss (%d) must come before inference-fleets (%d)", pos["swiss"], pos["inference-fleets"])
+	}
+	if pos["openresty"] > pos["autoconfig"] {
+		t.Fatalf("openresty (%d) must come before autoconfig (%d)", pos["openresty"], pos["autoconfig"])
+	}
+	if pos["llmscaleoperator"] > pos["llm-slo"] {
+		t.Fatalf("llmscaleoperator (%d) must come before llm-slo (%d)", pos["llmscaleoperator"], pos["llm-slo"])
 	}
 }
 
@@ -60,9 +58,8 @@ func TestResolvePlanTransitiveDepsAndDisablingRequiredDepFails(t *testing.T) {
 	}
 	enableTrue := true
 	enableFalse := false
-	// Enable canary on standard profile: swiss is already in standard, succeeds.
+	// Enable canary on default stack: swiss is already included, succeeds.
 	plan, err := ResolvePlan(bom, PlanOptions{
-		Profile: "standard",
 		Site: &SiteConfig{Spec: SiteSpec{
 			Extensions: map[string]ExtensionOverride{
 				"canary": {Enabled: &enableTrue},
@@ -82,7 +79,6 @@ func TestResolvePlanTransitiveDepsAndDisablingRequiredDepFails(t *testing.T) {
 
 	// Disabling swiss while inference-fleets is enabled must fail cleanly.
 	_, err = ResolvePlan(bom, PlanOptions{
-		Profile: "standard",
 		Site: &SiteConfig{Spec: SiteSpec{
 			Extensions: map[string]ExtensionOverride{
 				"swiss": {Enabled: &enableFalse},
@@ -140,7 +136,7 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	}
 
 	// Unified ChartMuseum HTTP repository overrides all upstream sources.
-	cmPlan, err := ResolvePlan(bom, PlanOptions{Profile: "standard", ChartRepo: "http://console-chartmuseum.modelsphere-system.svc:8080/"})
+	cmPlan, err := ResolvePlan(bom, PlanOptions{ChartRepo: "http://console-chartmuseum.modelsphere-system.svc:8080/"})
 	if err != nil {
 		t.Fatalf("chartmuseum plan error = %v", err)
 	}
@@ -156,7 +152,7 @@ func TestExportGitOpsWritesPluginCRsWithoutFrontendSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := ResolvePlan(bom, PlanOptions{Profile: "standard"})
+	plan, err := ResolvePlan(bom, PlanOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

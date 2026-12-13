@@ -14,31 +14,16 @@ mirrors:
     registry: swr.cn-east-3.myhuaweicloud.com/risecloud
     seedImage: swr.cn-east-3.myhuaweicloud.com/risecloud/modelsphere-charts:v0.3.0
 
-profiles:
-  standard:
-    - console
-    - swiss
-    - openresty
-    - autoconfig
-    - llmscaleoperator
-    - llm-slo
-    - model-store
-    - model-files
-    - inference-fleets
-  full:
-    - console
-    - swiss
-    - openresty
-    - autoconfig
-    - llmscaleoperator
-    - llm-slo
-    - model-store
-    - model-files
-    - inference-fleets
-    - canary
-    - llm-autotune
-    - llm-bench
-    - bodylog
+defaultStack:
+  - console
+  - swiss
+  - openresty
+  - autoconfig
+  - llmscaleoperator
+  - llm-slo
+  - model-store
+  - model-files
+  - inference-fleets
 
 components:
   - group: modelsphere.dev

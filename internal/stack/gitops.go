@@ -32,14 +32,12 @@ func ExportGitOps(plan *InstallPlan, outDir string) ([]string, error) {
 	}
 	summary := struct {
 		BOMVersion string        `json:"bomVersion"`
-		Profile    string        `json:"profile"`
 		Namespace  string        `json:"namespace"`
 		Mirror     string        `json:"mirror,omitempty"`
 		Registry   string        `json:"registry,omitempty"`
 		Steps      []summaryStep `json:"steps"`
 	}{
 		BOMVersion: plan.BOMVersion,
-		Profile:    plan.Profile,
 		Namespace:  plan.Namespace,
 		Mirror:     plan.Mirror,
 		Registry:   plan.Registry,

@@ -64,7 +64,6 @@ func preflightCommand(options *Options) *cobra.Command {
 }
 
 type stackInstallFlags struct {
-	profile           string
 	mirror            string
 	chartRepo         string
 	registry          string
@@ -80,14 +79,13 @@ type stackInstallFlags struct {
 }
 
 func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
-	cmd.Flags().StringVar(&f.profile, "profile", "", "Stack profile: standard (default, full open-source stack) or full (with optional extensions)")
 	cmd.Flags().StringVar(&f.mirror, "mirror", "", "Mirror preset from BOM: global or cn")
 	cmd.Flags().StringVar(&f.chartRepo, "chart-repo", "", "Unified ChartMuseum / Helm chart repository URL for all BOM charts")
 	cmd.Flags().StringVar(&f.registry, "registry", "", "Override image registry prefix")
 	cmd.Flags().StringVar(&f.seedImage, "seed-image", "", "Pre-packaged ChartMuseum seed image carrying ModelSphere charts")
 	cmd.Flags().StringVar(&f.offlineDir, "offline", "", "Local air-gapped bundle directory containing charts/*.tgz")
 	cmd.Flags().StringVarP(&f.namespace, "namespace", "n", "", "Target namespace (default: modelsphere-system)")
-	cmd.Flags().StringVarP(&f.siteFile, "site", "f", "", "External site configuration YAML (StackProfile)")
+	cmd.Flags().StringVarP(&f.siteFile, "site", "f", "", "External site configuration YAML")
 	cmd.Flags().StringVar(&f.bomFile, "bom", "", "Override Release BOM YAML file")
 	if withApplyFlags {
 		cmd.Flags().IntVar(&f.nodePort, "node-port", 30370, "Console NodePort (0 lets Kubernetes pick a port)")
@@ -119,9 +117,12 @@ func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.Instal
 	}
 	env.NodePort = f.nodePort
 	env.SkipPasswordReset = f.skipPasswordReset
+	mirror := f.mirror
+	if mirror == "" && isCNZoneEnv() {
+		mirror = "cn"
+	}
 	return stack.ResolvePlan(bom, stack.PlanOptions{
-		Profile:    f.profile,
-		Mirror:     f.mirror,
+		Mirror:     mirror,
 		ChartRepo:  f.chartRepo,
 		Registry:   f.registry,
 		SeedImage:  f.seedImage,
@@ -132,11 +133,24 @@ func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.Instal
 	})
 }
 
+func isCNZoneEnv() bool {
+	v := strings.TrimSpace(os.Getenv("CNZONE"))
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv("cnzone"))
+	}
+	switch strings.ToLower(v) {
+	case "cn", "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
 func stackInstallCommand(options *Options) *cobra.Command {
 	flags := &stackInstallFlags{}
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Install or upgrade the ModelSphere stack by profile and BOM",
+		Short: "Install or upgrade the full open-source ModelSphere stack",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if flags.dryRun {
@@ -241,7 +255,7 @@ func stackStatusCommand(options *Options) *cobra.Command {
 }
 
 func writeInstallPlan(w io.Writer, plan *stack.InstallPlan) error {
-	if _, err := fmt.Fprintf(w, "BOM: %s  Profile: %s  Namespace: %s", plan.BOMVersion, plan.Profile, plan.Namespace); err != nil {
+	if _, err := fmt.Fprintf(w, "BOM: %s  Namespace: %s", plan.BOMVersion, plan.Namespace); err != nil {
 		return err
 	}
 	if plan.Mirror != "" {
@@ -409,7 +423,7 @@ func executeStackPlan(ctx context.Context, out io.Writer, runner Runner, client 
 	waitForPluginsInstalled(ctx, runner, 45*time.Second)
 
 	consolePort := resolveConsoleNodePort(ctx, client, plan.Namespace)
-	if _, err := fmt.Fprintf(out, "\nModelSphere (%s / %s) installed in %s.\n", plan.Profile, plan.BOMVersion, plan.Namespace); err != nil {
+	if _, err := fmt.Fprintf(out, "\nModelSphere (%s) installed in %s.\n", plan.BOMVersion, plan.Namespace); err != nil {
 		return err
 	}
 	if nodeIP != "" && consolePort > 0 {

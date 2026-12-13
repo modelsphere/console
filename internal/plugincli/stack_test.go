@@ -9,12 +9,12 @@ import (
 )
 
 func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
-	t.Run("install --dry-run prints standard profile plan", func(t *testing.T) {
+	t.Run("install --dry-run prints full open-source stack plan", func(t *testing.T) {
 		var out bytes.Buffer
 		cmd := New()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"install", "--profile", "standard", "--mirror", "cn", "--dry-run"})
+		cmd.SetArgs([]string{"install", "--mirror", "cn", "--dry-run"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
@@ -23,6 +23,22 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Fatalf("dry-run output missing %q:\n%s", want, text)
 			}
+		}
+	})
+
+	t.Run("CNZONE=cn enables CN mirror without flags", func(t *testing.T) {
+		t.Setenv("CNZONE", "cn")
+		var out bytes.Buffer
+		cmd := New()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{"install", "--dry-run"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
+		}
+		text := out.String()
+		if !strings.Contains(text, "swr.cn-east-3.myhuaweicloud.com/risecloud") {
+			t.Fatalf("expected CNZONE=cn to select CN registry:\n%s", text)
 		}
 	})
 

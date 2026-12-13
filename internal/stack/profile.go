@@ -26,7 +26,6 @@ type SiteSpec struct {
 	BOMVersion         string                       `yaml:"bomVersion,omitempty"`
 	Namespace          string                       `yaml:"namespace,omitempty"`
 	InferenceNamespace string                       `yaml:"inferenceNamespace,omitempty"`
-	Preset             string                       `yaml:"preset,omitempty"`
 	Mirror             string                       `yaml:"mirror,omitempty"`
 	ChartRepo          string                       `yaml:"chartRepo,omitempty"`
 	Registry           string                       `yaml:"registry,omitempty"`
@@ -59,9 +58,8 @@ type ClusterEnv struct {
 	SkipPasswordReset bool
 }
 
-// PlanOptions controls how a StackProfile / CLI flags resolve against a BOM.
+// PlanOptions controls how site configuration and CLI flags resolve against a BOM.
 type PlanOptions struct {
-	Profile            string
 	Mirror             string
 	ChartRepo          string
 	Registry           string
@@ -76,7 +74,6 @@ type PlanOptions struct {
 // InstallPlan is the deterministic, topologically ordered deployment plan.
 type InstallPlan struct {
 	BOMVersion         string
-	Profile            string
 	Mirror             string
 	ChartRepo          string
 	Registry           string
@@ -113,7 +110,7 @@ func LoadSiteConfig(path string) (*SiteConfig, error) {
 	return &cfg, nil
 }
 
-// ResolvePlan merges BOM defaults, profile selection, site.yaml overrides, and CLI flags.
+// ResolvePlan merges BOM defaults, site.yaml overrides, and CLI flags into the full open-source stack plan.
 func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	if bom == nil {
 		return nil, fmt.Errorf("BOM is required")
@@ -123,15 +120,9 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		site = opts.Site.Spec
 	}
 
-	profile := firstNonEmpty(opts.Profile, site.Preset, "standard")
-	baseNames, ok := bom.Profiles[profile]
-	if !ok {
-		valid := make([]string, 0, len(bom.Profiles))
-		for k := range bom.Profiles {
-			valid = append(valid, k)
-		}
-		sort.Strings(valid)
-		return nil, fmt.Errorf("unknown profile %q (available: %s)", profile, strings.Join(valid, ", "))
+	baseNames := bom.DefaultStack
+	if len(baseNames) == 0 {
+		return nil, fmt.Errorf("BOM defaultStack is empty")
 	}
 
 	mirrorName := firstNonEmpty(opts.Mirror, site.Mirror)
@@ -247,7 +238,6 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 
 	return &InstallPlan{
 		BOMVersion:         bom.BOMVersion,
-		Profile:            profile,
 		Mirror:             mirrorName,
 		ChartRepo:          chartRepo,
 		Registry:           registry,

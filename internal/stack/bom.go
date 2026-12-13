@@ -25,7 +25,7 @@ type BOM struct {
 	BOMVersion       string                  `yaml:"bomVersion"`
 	DefaultNamespace string                  `yaml:"defaultNamespace"`
 	Mirrors          map[string]MirrorConfig `yaml:"mirrors,omitempty"`
-	Profiles         map[string][]string     `yaml:"profiles"`
+	DefaultStack     []string                `yaml:"defaultStack"`
 	Components       []Component             `yaml:"components"`
 }
 
@@ -124,11 +124,12 @@ func (b *BOM) Validate() error {
 			}
 		}
 	}
-	for profile, names := range b.Profiles {
-		for _, name := range names {
-			if _, ok := byName[name]; !ok {
-				return fmt.Errorf("profile %q references unknown component %q", profile, name)
-			}
+	if len(b.DefaultStack) == 0 {
+		return fmt.Errorf("BOM defaultStack must list at least one component")
+	}
+	for _, name := range b.DefaultStack {
+		if _, ok := byName[name]; !ok {
+			return fmt.Errorf("defaultStack references unknown component %q", name)
 		}
 	}
 	all := make([]string, 0, len(b.Components))
