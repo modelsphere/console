@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,6 +61,67 @@ func updateStore(t *testing.T, store cache.Store, plugin *pluginapi.Plugin) {
 	if err := store.Update(&unstructured.Unstructured{Object: raw}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestBackendOnlyAndConventionFrontendRegistration(t *testing.T) {
+	t.Run("backend-only plugin installs with nil frontendStatus", func(t *testing.T) {
+		registry, store, plugin := registryFixture(t)
+		registry.read = func(context.Context, string, string) (*release.Release, error) {
+			return &release.Release{
+				Name:    "example",
+				Version: 2,
+				Info:    &release.Info{Status: release.StatusDeployed},
+				Chart: &chart.Chart{
+					Metadata: &chart.Metadata{Name: "example", Version: "1.0.0"},
+					Files: []*chart.File{
+						{Name: "plugin.yaml", Data: []byte("name: example\ngroup: modelsphere.dev\napiVersion: v1\nversion: 1.2.0\n")},
+					},
+				},
+			}, nil
+		}
+		if err := registry.reconcile(context.Background(), plugin.Name, store); err != nil {
+			t.Fatalf("reconcile() error = %v", err)
+		}
+		entries := registry.Entries()
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		if entries[0].Plugin.Status.Phase != pluginapi.PluginPhaseInstalled {
+			t.Fatalf("phase = %q, want Installed", entries[0].Plugin.Status.Phase)
+		}
+		if entries[0].Plugin.Status.FrontendStatus != nil {
+			t.Fatalf("expected nil FrontendStatus, got %+v", entries[0].Plugin.Status.FrontendStatus)
+		}
+	})
+
+	t.Run("convention frontend/index.umd.js auto-discovers without plugin.yaml frontend block", func(t *testing.T) {
+		registry, store, plugin := registryFixture(t)
+		registry.read = func(context.Context, string, string) (*release.Release, error) {
+			return &release.Release{
+				Name:    "example",
+				Version: 3,
+				Info:    &release.Info{Status: release.StatusDeployed},
+				Chart: &chart.Chart{
+					Metadata: &chart.Metadata{Name: "example", Version: "1.0.0"},
+					Files: []*chart.File{
+						{Name: "plugin.yaml", Data: []byte("name: example\ngroup: modelsphere.dev\napiVersion: v1\nversion: 1.2.0\n")},
+						{Name: "frontend/index.umd.js", Data: []byte("console.log('hi')")},
+					},
+				},
+			}, nil
+		}
+		if err := registry.reconcile(context.Background(), plugin.Name, store); err != nil {
+			t.Fatalf("reconcile() error = %v", err)
+		}
+		entries := registry.Entries()
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		fs := entries[0].Plugin.Status.FrontendStatus
+		if fs == nil || !fs.Distributed || !strings.HasSuffix(fs.EntryURL, "/index.umd.js") {
+			t.Fatalf("unexpected FrontendStatus: %+v", fs)
+		}
+	})
 }
 
 func TestRegistrationDisableDeleteAndRestart(t *testing.T) {

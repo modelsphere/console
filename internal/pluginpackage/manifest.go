@@ -31,7 +31,8 @@ type Manifest struct {
 	ImageContract string              `yaml:"imageContract,omitempty"`
 	Provides      []Capability        `yaml:"provides,omitempty"`
 	Consumes      []CapabilityBinding `yaml:"consumes,omitempty"`
-	Frontend      Frontend            `yaml:"frontend"`
+	Compatibility *Compatibility      `yaml:"compatibility,omitempty"`
+	Frontend      *Frontend           `yaml:"frontend,omitempty"`
 }
 
 // Capability declarations are shared with the Plugin CR metadata, so the
@@ -40,6 +41,13 @@ type Capability = pluginapi.PluginCapability
 
 // CapabilityBinding is a consumer's declaration, shared with the Plugin CR.
 type CapabilityBinding = pluginapi.PluginCapabilityBinding
+
+// Compatibility declares optional platform SemVer constraints.
+type Compatibility = pluginapi.PluginCompatibility
+
+// DefaultFrontendEntry is the convention entry file discovered under frontend/
+// when plugin.yaml omits an explicit frontend block.
+const DefaultFrontendEntry = "index.umd.js"
 
 // Frontend describes how Console loads the bundle from the release.
 type Frontend struct {
@@ -62,13 +70,40 @@ func (m Manifest) Validate() error {
 	if !semverPattern.MatchString(m.Version) {
 		return fmt.Errorf("version must be strict SemVer")
 	}
-	if m.Frontend.Type != "component" || m.Frontend.Runtime != "remote" || !config.ValidPluginAsset(m.Frontend.Entry) {
-		return fmt.Errorf("frontend must describe a remote component entry")
+	if m.Frontend != nil {
+		if m.Frontend.Type != "component" || m.Frontend.Runtime != "remote" || !config.ValidPluginAsset(m.Frontend.Entry) {
+			return fmt.Errorf("frontend must describe a remote component entry")
+		}
+	}
+	if err := validateCompatibility(m.Compatibility); err != nil {
+		return err
 	}
 	if err := validateProvides(m.Provides); err != nil {
 		return err
 	}
 	return validateConsumes(m.Consumes)
+}
+
+func validateCompatibility(compat *Compatibility) error {
+	if compat == nil {
+		return nil
+	}
+	for _, item := range []struct {
+		field string
+		value string
+	}{
+		{"compatibility.kubeVersion", compat.KubeVersion},
+		{"compatibility.consoleVersion", compat.ConsoleVersion},
+		{"compatibility.sdkVersion", compat.SDKVersion},
+	} {
+		if item.value == "" {
+			continue
+		}
+		if _, err := semver.NewConstraint(item.value); err != nil {
+			return fmt.Errorf("%s: %w", item.field, err)
+		}
+	}
+	return nil
 }
 
 // validateProvides keeps capability identities and their published value

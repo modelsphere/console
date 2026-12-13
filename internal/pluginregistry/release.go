@@ -88,22 +88,39 @@ func (r *Registry) load(ctx context.Context, plugin *pluginapi.Plugin) (*Entry, 
 	if meta.Group != identity.Group || meta.Name != identity.Name {
 		return nil, fmt.Errorf("Chart plugin metadata does not match registration identity")
 	}
-	if meta.Frontend.Type != "component" || meta.Frontend.Runtime != "remote" || !config.ValidPluginAsset(meta.Frontend.Entry) {
-		return nil, fmt.Errorf("plugin requires a remote component frontend")
-	}
-	if len(entry.Files[meta.Frontend.Entry]) == 0 {
-		return nil, fmt.Errorf("frontend entry missing from installed Chart")
+	const defaultFrontendEntry = "index.umd.js"
+	var frontendStatus *pluginapi.FrontendStatus
+	if meta.Frontend != nil {
+		if meta.Frontend.Type != "component" || meta.Frontend.Runtime != "remote" || !config.ValidPluginAsset(meta.Frontend.Entry) {
+			return nil, fmt.Errorf("plugin requires a remote component frontend")
+		}
+		if len(entry.Files[meta.Frontend.Entry]) == 0 {
+			return nil, fmt.Errorf("frontend entry missing from installed Chart")
+		}
+		entry.ContentHash = computeFrontendHash(entry.Files)
+		entryURL := fmt.Sprintf("/plugins/%s/%s/%s/%s/%s", meta.Group, meta.APIVersion, meta.Name, entry.ContentHash, meta.Frontend.Entry)
+		frontendStatus = &pluginapi.FrontendStatus{Distributed: true, EntryURL: entryURL}
+	} else if len(entry.Files) > 0 {
+		if len(entry.Files[defaultFrontendEntry]) == 0 {
+			return nil, fmt.Errorf("frontend entry missing from installed Chart")
+		}
+		meta.Frontend = &pluginapi.FrontendConfig{
+			Type:    "component",
+			Runtime: "remote",
+			Entry:   defaultFrontendEntry,
+		}
+		entry.ContentHash = computeFrontendHash(entry.Files)
+		entryURL := fmt.Sprintf("/plugins/%s/%s/%s/%s/%s", meta.Group, meta.APIVersion, meta.Name, entry.ContentHash, defaultFrontendEntry)
+		frontendStatus = &pluginapi.FrontendStatus{Distributed: true, EntryURL: entryURL}
 	}
 
-	entry.ContentHash = computeFrontendHash(entry.Files)
-	entryURL := fmt.Sprintf("/plugins/%s/%s/%s/%s/%s", meta.Group, meta.APIVersion, meta.Name, entry.ContentHash, meta.Frontend.Entry)
 	entry.Plugin.Status = pluginapi.PluginStatus{
 		Phase:              pluginapi.PluginPhaseInstalled,
 		ObservedGeneration: plugin.Generation,
 		ReleaseName:        installed.Name,
 		ReleaseVersion:     installed.Version,
 		PluginMeta:         meta,
-		FrontendStatus:     &pluginapi.FrontendStatus{Distributed: true, EntryURL: entryURL},
+		FrontendStatus:     frontendStatus,
 	}
 	return entry, nil
 }

@@ -120,6 +120,23 @@ func TestManifestRejectsInvalidCapabilityDeclarations(t *testing.T) {
 	}
 }
 
+func TestManifestAcceptsBackendOnlyAndCompatibility(t *testing.T) {
+	manifest := validManifest()
+	manifest.Frontend = nil
+	manifest.Compatibility = &Compatibility{
+		KubeVersion:    ">=1.25.0",
+		ConsoleVersion: ">=0.3.0 <1.0.0",
+		SDKVersion:     ">=1.0.0 <2.0.0",
+	}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	manifest.Compatibility.KubeVersion = "not-a-constraint"
+	if err := manifest.Validate(); err == nil || !strings.Contains(err.Error(), "compatibility.kubeVersion") {
+		t.Fatalf("expected invalid compatibility constraint error, got %v", err)
+	}
+}
+
 func validManifest() Manifest {
 	return Manifest{
 		APIVersion:  "v1",
@@ -127,6 +144,6 @@ func validManifest() Manifest {
 		Name:        "canary",
 		Version:     "0.4.0",
 		DisplayName: "Canary",
-		Frontend:    Frontend{Type: "component", Runtime: "remote", Entry: "index.umd.js"},
+		Frontend:    &Frontend{Type: "component", Runtime: "remote", Entry: "index.umd.js"},
 	}
 }

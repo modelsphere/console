@@ -47,10 +47,35 @@ func validatePluginMeta(meta *pluginapi.PluginMeta) error {
 	if meta.ImageContract != "" && meta.ImageContract != "v1" {
 		return fmt.Errorf("unsupported plugin imageContract %q", meta.ImageContract)
 	}
+	if err := validateCompatibility(meta.Compatibility); err != nil {
+		return err
+	}
 	if err := validateUninstallPrecheck(meta.UninstallPrecheck); err != nil {
 		return err
 	}
 	return validateRoleTemplateUIPermissions(meta)
+}
+
+func validateCompatibility(compat *pluginapi.PluginCompatibility) error {
+	if compat == nil {
+		return nil
+	}
+	for _, item := range []struct {
+		field string
+		value string
+	}{
+		{"compatibility.kubeVersion", compat.KubeVersion},
+		{"compatibility.consoleVersion", compat.ConsoleVersion},
+		{"compatibility.sdkVersion", compat.SDKVersion},
+	} {
+		if item.value == "" {
+			continue
+		}
+		if _, err := semver.NewConstraint(item.value); err != nil {
+			return fmt.Errorf("%s %q is not a valid SemVer constraint: %w", item.field, item.value, err)
+		}
+	}
+	return nil
 }
 
 func validateUninstallPrecheck(precheck *pluginapi.UninstallPrecheck) error {

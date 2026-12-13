@@ -125,6 +125,51 @@ func TestInspectRejectsArchiveWithoutFrontendEntry(t *testing.T) {
 	}
 }
 
+func TestInspectAcceptsBackendOnlyPluginWithoutFrontend(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "llm-gateway-0.2.0.tgz")
+	createArchive(t, archivePath, map[string]string{
+		"llm-gateway/Chart.yaml":  "apiVersion: v2\nname: llm-gateway\nversion: 0.2.0\ntype: application\n",
+		"llm-gateway/plugin.yaml": "apiVersion: v1\ngroup: modelsphere.dev\nname: llm-gateway\nversion: 0.2.0\ndisplayName: LLM Gateway\nprovides:\n  - capability: gateway.modelsphere.dev/router\n    version: v1\n",
+	})
+	artifact, err := Inspect(archivePath)
+	if err != nil {
+		t.Fatalf("Inspect() error = %v", err)
+	}
+	if artifact.Manifest.Frontend != nil {
+		t.Fatalf("expected nil Frontend for backend-only plugin, got %+v", artifact.Manifest.Frontend)
+	}
+}
+
+func TestInspectDiscoversConventionFrontendEntry(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "fleet-0.2.0.tgz")
+	createArchive(t, archivePath, map[string]string{
+		"fleet/Chart.yaml":            "apiVersion: v2\nname: fleet\nversion: 0.2.0\ntype: application\n",
+		"fleet/plugin.yaml":           "apiVersion: v1\ngroup: modelsphere.dev\nname: fleet\nversion: 0.2.0\ndisplayName: Fleet\n",
+		"fleet/frontend/index.umd.js": "bundle",
+		"fleet/frontend/index.css":    "body{}",
+	})
+	artifact, err := Inspect(archivePath)
+	if err != nil {
+		t.Fatalf("Inspect() error = %v", err)
+	}
+	if artifact.Manifest.Frontend == nil || artifact.Manifest.Frontend.Entry != DefaultFrontendEntry || artifact.Manifest.Frontend.Type != "component" || artifact.Manifest.Frontend.Runtime != "remote" {
+		t.Fatalf("unexpected auto-discovered frontend: %+v", artifact.Manifest.Frontend)
+	}
+}
+
+func TestInspectRejectsConventionFrontendMissingDefaultEntry(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "broken-0.1.0.tgz")
+	createArchive(t, archivePath, map[string]string{
+		"broken/Chart.yaml":         "apiVersion: v2\nname: broken\nversion: 0.1.0\ntype: application\n",
+		"broken/plugin.yaml":        "apiVersion: v1\ngroup: modelsphere.dev\nname: broken\nversion: 0.1.0\ndisplayName: Broken\n",
+		"broken/frontend/index.css": "body{}",
+	})
+	_, err := Inspect(archivePath)
+	if err == nil || !strings.Contains(err.Error(), "default entry") {
+		t.Fatalf("Inspect() error = %v, want missing default entry error", err)
+	}
+}
+
 func writeChartDirectory(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()

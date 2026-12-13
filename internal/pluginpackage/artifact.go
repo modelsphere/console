@@ -232,11 +232,32 @@ func parseMetadata(input string, directory bool, chartData, manifestData []byte,
 	if err := manifest.Validate(); err != nil {
 		return Artifact{}, fmt.Errorf("validate plugin.yaml: %w", err)
 	}
-	entry := path.Join("frontend", manifest.Frontend.Entry)
-	if _, ok := names[entry]; !ok {
-		return Artifact{}, fmt.Errorf("frontend entry %q is missing from the package; build the bundle into the Chart's frontend directory before packaging", entry)
+	if manifest.Frontend != nil {
+		entry := path.Join("frontend", manifest.Frontend.Entry)
+		if _, ok := names[entry]; !ok {
+			return Artifact{}, fmt.Errorf("frontend entry %q is missing from the package; build the bundle into the Chart's frontend directory before packaging", entry)
+		}
+	} else if hasFrontendFiles(names) {
+		defaultEntry := path.Join("frontend", DefaultFrontendEntry)
+		if _, ok := names[defaultEntry]; !ok {
+			return Artifact{}, fmt.Errorf("frontend directory contains assets without default entry %q; build %s or declare frontend.entry in plugin.yaml", defaultEntry, DefaultFrontendEntry)
+		}
+		manifest.Frontend = &Frontend{
+			Type:    "component",
+			Runtime: "remote",
+			Entry:   DefaultFrontendEntry,
+		}
 	}
 	return Artifact{Input: input, Directory: directory, Chart: chart, Manifest: manifest}, nil
+}
+
+func hasFrontendFiles(names map[string]struct{}) bool {
+	for name := range names {
+		if strings.HasPrefix(name, "frontend/") && name != "frontend/" {
+			return true
+		}
+	}
+	return false
 }
 
 func readArchiveEntry(reader *tar.Reader, size int64, name string) ([]byte, error) {
