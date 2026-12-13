@@ -19,7 +19,7 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
 		text := out.String()
-		for _, want := range []string{"modelsphere-system", "console", "swiss", "llm-gateway", "model-store", "inference-fleets", "modelsphere.dev--swiss"} {
+		for _, want := range []string{"modelsphere-system", "console", "swiss", "openresty", "autoconfig", "llmscaleoperator", "model-store", "model-files", "inference-fleets", "modelsphere.dev--swiss"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("dry-run output missing %q:\n%s", want, text)
 			}

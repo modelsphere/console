@@ -45,8 +45,11 @@ func TestLoadDefaultBOMAndProfiles(t *testing.T) {
 			if pos["swiss"] > pos["inference-fleets"] {
 				t.Fatalf("swiss (%d) must come before inference-fleets (%d)", pos["swiss"], pos["inference-fleets"])
 			}
-			if pos["llm-gateway"] > pos["llm-autoscaler"] {
-				t.Fatalf("llm-gateway (%d) must come before llm-autoscaler (%d)", pos["llm-gateway"], pos["llm-autoscaler"])
+			if pos["openresty"] > pos["autoconfig"] {
+				t.Fatalf("openresty (%d) must come before autoconfig (%d)", pos["openresty"], pos["autoconfig"])
+			}
+			if pos["llmscaleoperator"] > pos["llm-slo"] {
+				t.Fatalf("llmscaleoperator (%d) must come before llm-slo (%d)", pos["llmscaleoperator"], pos["llm-slo"])
 			}
 		}
 	}
@@ -154,9 +157,9 @@ func TestExportGitOpsWritesPluginCRsWithoutFrontendSpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportGitOps() error = %v", err)
 	}
-	// 1 summary + 5 non-core L2 Plugin CRs (swiss, llm-gateway, llm-autoscaler, model-store, inference-fleets)
-	if len(files) != 6 {
-		t.Fatalf("written files = %d (%v), want 6", len(files), files)
+	// 1 summary + 3 Console Plugin CRs in standard profile (swiss, model-files, inference-fleets)
+	if len(files) != 4 {
+		t.Fatalf("written files = %d (%v), want 4", len(files), files)
 	}
 	swissYAML, err := os.ReadFile(filepath.Join(outDir, "plugins", "modelsphere.dev--swiss.yaml"))
 	if err != nil {

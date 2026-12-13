@@ -13,6 +13,9 @@ import (
 // DefaultNamespace is the unified default namespace for ModelSphere L1/L2 components.
 const DefaultNamespace = "modelsphere-system"
 
+// DefaultInferenceNamespace is the default namespace where model workloads are deployed.
+const DefaultInferenceNamespace = "llm-route"
+
 //go:embed default-bom.yaml
 var defaultBOMData []byte
 
@@ -31,6 +34,16 @@ type MirrorConfig struct {
 	ChartRepo string `yaml:"chartRepo,omitempty"`
 	OCIRepo   string `yaml:"ociRepo,omitempty"`
 	Registry  string `yaml:"registry,omitempty"`
+	SeedImage string `yaml:"seedImage,omitempty"`
+}
+
+// ImageMapping maps a mirror/custom registry prefix onto a component chart's actual values keys.
+type ImageMapping struct {
+	RepoPath     string `yaml:"repoPath,omitempty"`
+	TagPath      string `yaml:"tagPath,omitempty"`
+	CombinedPath string `yaml:"combinedPath,omitempty"`
+	Image        string `yaml:"image"`
+	Tag          string `yaml:"tag,omitempty"`
 }
 
 // Component describes one installable first-party chart in the Release BOM.
@@ -42,9 +55,12 @@ type Component struct {
 	Repository    string         `yaml:"repository"`
 	Namespace     string         `yaml:"namespace,omitempty"`
 	Core          bool           `yaml:"core,omitempty"`
+	Plugin        bool           `yaml:"plugin,omitempty"`
+	SelfRegisters bool           `yaml:"selfRegisters,omitempty"`
 	DependsOn     []string       `yaml:"dependsOn,omitempty"`
 	Provides      []string       `yaml:"provides,omitempty"`
 	Consumes      []string       `yaml:"consumes,omitempty"`
+	ImageMappings []ImageMapping `yaml:"imageMappings,omitempty"`
 	DefaultValues map[string]any `yaml:"defaultValues,omitempty"`
 }
 

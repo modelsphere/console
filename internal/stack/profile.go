@@ -23,15 +23,18 @@ type SiteConfig struct {
 }
 
 type SiteSpec struct {
-	BOMVersion string                       `yaml:"bomVersion,omitempty"`
-	Namespace  string                       `yaml:"namespace,omitempty"`
-	Preset     string                       `yaml:"preset,omitempty"`
-	Mirror     string                       `yaml:"mirror,omitempty"`
-	ChartRepo  string                       `yaml:"chartRepo,omitempty"`
-	Registry   string                       `yaml:"registry,omitempty"`
-	OfflineDir string                       `yaml:"offlineDir,omitempty"`
-	Storage    StorageSpec                  `yaml:"storage,omitempty"`
-	Extensions map[string]ExtensionOverride `yaml:"extensions,omitempty"`
+	BOMVersion         string                       `yaml:"bomVersion,omitempty"`
+	Namespace          string                       `yaml:"namespace,omitempty"`
+	InferenceNamespace string                       `yaml:"inferenceNamespace,omitempty"`
+	Preset             string                       `yaml:"preset,omitempty"`
+	Mirror             string                       `yaml:"mirror,omitempty"`
+	ChartRepo          string                       `yaml:"chartRepo,omitempty"`
+	Registry           string                       `yaml:"registry,omitempty"`
+	SeedImage          string                       `yaml:"seedImage,omitempty"`
+	OfflineDir         string                       `yaml:"offlineDir,omitempty"`
+	NodePort           int                          `yaml:"nodePort,omitempty"`
+	Storage            StorageSpec                  `yaml:"storage,omitempty"`
+	Extensions         map[string]ExtensionOverride `yaml:"extensions,omitempty"`
 }
 
 type StorageSpec struct {
@@ -46,39 +49,55 @@ type ExtensionOverride struct {
 	Values    map[string]any `yaml:"values,omitempty"`
 }
 
+// ClusterEnv carries auto-detected cluster characteristics so fresh installs
+// adapt cleanly to single-node / storage-less environments without manual flags.
+type ClusterEnv struct {
+	Detected          bool
+	SingleNode        bool
+	HasStorageClass   bool
+	NodePort          int
+	SkipPasswordReset bool
+}
+
 // PlanOptions controls how a StackProfile / CLI flags resolve against a BOM.
 type PlanOptions struct {
-	Profile    string
-	Mirror     string
-	ChartRepo  string
-	Registry   string
-	OfflineDir string
-	Namespace  string
-	Site       *SiteConfig
+	Profile            string
+	Mirror             string
+	ChartRepo          string
+	Registry           string
+	SeedImage          string
+	OfflineDir         string
+	Namespace          string
+	InferenceNamespace string
+	Cluster            ClusterEnv
+	Site               *SiteConfig
 }
 
 // InstallPlan is the deterministic, topologically ordered deployment plan.
 type InstallPlan struct {
-	BOMVersion string
-	Profile    string
-	Mirror     string
-	ChartRepo  string
-	Registry   string
-	OfflineDir string
-	Namespace  string
-	Steps      []InstallStep
+	BOMVersion         string
+	Profile            string
+	Mirror             string
+	ChartRepo          string
+	Registry           string
+	SeedImage          string
+	OfflineDir         string
+	Namespace          string
+	InferenceNamespace string
+	Steps              []InstallStep
 }
 
 // InstallStep is one resolved Helm release (and optional Plugin CR for L2 extensions).
 type InstallStep struct {
-	Component   Component
-	ReleaseName string
-	Namespace   string
-	ChartRef    string
-	Repository  string
-	Version     string
-	Values      map[string]any
-	PluginCR    *pluginapi.Plugin
+	Component     Component
+	ReleaseName   string
+	Namespace     string
+	ChartRef      string
+	Repository    string
+	Version       string
+	Values        map[string]any
+	PluginCR      *pluginapi.Plugin
+	SelfRegisters bool
 }
 
 // LoadSiteConfig reads a StackProfile / site.yaml file.
@@ -128,7 +147,12 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	offlineDir := firstNonEmpty(opts.OfflineDir, site.OfflineDir)
 	chartRepo := firstNonEmpty(opts.ChartRepo, site.ChartRepo)
 	registry := firstNonEmpty(opts.Registry, site.Registry, mirror.Registry)
+	seedImage := firstNonEmpty(opts.SeedImage, site.SeedImage, mirror.SeedImage)
+	if seedImage == "" && registry != "" {
+		seedImage = strings.TrimRight(registry, "/") + "/modelsphere-charts:" + bom.BOMVersion
+	}
 	namespace := firstNonEmpty(opts.Namespace, site.Namespace, bom.DefaultNamespace, DefaultNamespace)
+	inferenceNS := firstNonEmpty(opts.InferenceNamespace, site.InferenceNamespace, DefaultInferenceNamespace)
 
 	byName := bom.ComponentMap()
 	selected := make(map[string]bool, len(baseNames))
@@ -177,6 +201,12 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		return nil, err
 	}
 
+	nodePort := opts.Cluster.NodePort
+	if nodePort == 0 && site.NodePort > 0 {
+		nodePort = site.NodePort
+	}
+
+	hasSwiss := selected["swiss"]
 	steps := make([]InstallStep, 0, len(ordered))
 	for _, name := range ordered {
 		comp := byName[name]
@@ -187,26 +217,25 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		mergedVals := mergeValues(comp.DefaultValues, ov.Values)
-		if registry != "" {
-			if mergedVals == nil {
-				mergedVals = map[string]any{}
-			}
-			if _, hasGlobal := mergedVals["global"]; !hasGlobal {
-				mergedVals["global"] = map[string]any{"imageRegistry": registry}
-			}
-		}
+
+		// Layer values: BOM defaults -> adaptive runtime defaults -> registry mappings -> explicit site overrides.
+		adaptive := adaptiveComponentValues(comp, ns, inferenceNS, seedImage, hasSwiss, nodePort, opts.Cluster)
+		regVals := registryValues(comp, registry)
+		mergedVals := mergeValues(comp.DefaultValues, adaptive)
+		mergedVals = mergeValues(mergedVals, regVals)
+		mergedVals = mergeValues(mergedVals, ov.Values)
 
 		step := InstallStep{
-			Component:   comp,
-			ReleaseName: comp.Name,
-			Namespace:   ns,
-			ChartRef:    chartRef,
-			Repository:  repo,
-			Version:     ver,
-			Values:      mergedVals,
+			Component:     comp,
+			ReleaseName:   comp.Name,
+			Namespace:     ns,
+			ChartRef:      chartRef,
+			Repository:    repo,
+			Version:       ver,
+			Values:        mergedVals,
+			SelfRegisters: comp.SelfRegisters,
 		}
-		if !comp.Core {
+		if comp.Plugin {
 			cr, err := buildPluginCR(step)
 			if err != nil {
 				return nil, err
@@ -217,15 +246,126 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	}
 
 	return &InstallPlan{
-		BOMVersion: bom.BOMVersion,
-		Profile:    profile,
-		Mirror:     mirrorName,
-		ChartRepo:  chartRepo,
-		Registry:   registry,
-		OfflineDir: offlineDir,
-		Namespace:  namespace,
-		Steps:      steps,
+		BOMVersion:         bom.BOMVersion,
+		Profile:            profile,
+		Mirror:             mirrorName,
+		ChartRepo:          chartRepo,
+		Registry:           registry,
+		SeedImage:          seedImage,
+		OfflineDir:         offlineDir,
+		Namespace:          namespace,
+		InferenceNamespace: inferenceNS,
+		Steps:              steps,
 	}, nil
+}
+
+func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, hasSwiss bool, nodePort int, env ClusterEnv) map[string]any {
+	vals := map[string]any{}
+	switch comp.Name {
+	case "console":
+		cm := map[string]any{"enabled": true}
+		if seedImage != "" {
+			cm["seedImage"] = seedImage
+		}
+		if env.Detected && !env.HasStorageClass {
+			cm["persistence"] = map[string]any{"enabled": false}
+		}
+		vals["chartmuseum"] = cm
+		vals["platform"] = map[string]any{"inferenceNamespaces": []string{inferenceNS}}
+		if nodePort > 0 {
+			vals["service"] = map[string]any{"type": "NodePort", "nodePort": nodePort}
+		}
+		if env.Detected && env.SingleNode {
+			vals["replicaCount"] = 1
+		}
+		if env.SkipPasswordReset {
+			vals["admin"] = map[string]any{"requirePasswordReset": false}
+		}
+		if hasSwiss {
+			vals["externalSwiss"] = map[string]any{
+				"url":          fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"profile":      fmt.Sprintf("%s/swissd-profile", ns),
+				"reverseProxy": map[string]any{"enabled": true},
+				"proxyKey": map[string]any{
+					"secretName": "swissd-auth",
+					"key":        "proxyKey",
+				},
+			}
+		}
+	case "swiss":
+		vals["rbac"] = map[string]any{
+			"scope":      "namespaced",
+			"namespaces": []string{inferenceNS},
+		}
+		if env.Detected && !env.HasStorageClass {
+			vals["persistence"] = map[string]any{"enabled": false}
+		}
+	case "openresty":
+		if env.Detected && env.SingleNode {
+			vals["replicas"] = 1
+			vals["podDisruptionBudget"] = map[string]any{"enabled": false}
+		}
+	case "autoconfig":
+		if env.Detected && env.SingleNode {
+			vals["replicas"] = 1
+		}
+	case "inference-fleets":
+		vals["inferenceFleets"] = map[string]any{"namespace": inferenceNS}
+		if hasSwiss {
+			vals["swiss"] = map[string]any{
+				"endpoint":  fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"apiKeyRef": "swissd-auth",
+				"apiKeyKey": "proxyKey",
+			}
+		}
+	}
+	if len(vals) == 0 {
+		return nil
+	}
+	return vals
+}
+
+func registryValues(comp Component, registry string) map[string]any {
+	if registry == "" {
+		return nil
+	}
+	prefix := strings.TrimRight(registry, "/")
+	vals := map[string]any{}
+	for _, m := range comp.ImageMappings {
+		if m.CombinedPath != "" && m.Image != "" {
+			ref := prefix + "/" + m.Image
+			if m.Tag != "" {
+				ref += ":" + m.Tag
+			}
+			setNestedValue(vals, m.CombinedPath, ref)
+			continue
+		}
+		if m.RepoPath != "" && m.Image != "" {
+			setNestedValue(vals, m.RepoPath, prefix+"/"+m.Image)
+		}
+		if m.TagPath != "" && m.Tag != "" {
+			setNestedValue(vals, m.TagPath, m.Tag)
+		}
+	}
+	if len(vals) == 0 {
+		return map[string]any{"global": map[string]any{"imageRegistry": prefix}}
+	}
+	return vals
+}
+
+func setNestedValue(root map[string]any, dottedPath string, value any) {
+	parts := strings.Split(dottedPath, ".")
+	cur := root
+	for i := 0; i < len(parts)-1; i++ {
+		k := parts[i]
+		next, ok := cur[k].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			cur[k] = next
+		}
+		cur = next
+	}
+	cur[parts[len(parts)-1]] = value
 }
 
 func resolveChartLocation(comp Component, version string, mirror MirrorConfig, chartRepo, offlineDir string) (string, string, error) {
@@ -348,18 +488,32 @@ func mergeValues(base, override map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(base)+len(override))
 	for k, v := range base {
-		out[k] = v
+		out[k] = cloneValue(v)
 	}
 	for k, v := range override {
-		if existingMap, ok1 := out[k].(map[string]any); ok1 {
+		if existingMap, ok := out[k].(map[string]any); ok {
 			if overrideMap, ok2 := v.(map[string]any); ok2 {
 				out[k] = mergeValues(existingMap, overrideMap)
 				continue
 			}
 		}
-		out[k] = v
+		out[k] = cloneValue(v)
 	}
 	return out
+}
+
+func cloneValue(v any) any {
+	if m, ok := v.(map[string]any); ok {
+		return mergeValues(m, nil)
+	}
+	if s, ok := v.([]any); ok {
+		cp := make([]any, len(s))
+		for i, item := range s {
+			cp[i] = cloneValue(item)
+		}
+		return cp
+	}
+	return v
 }
 
 func firstNonEmpty(values ...string) string {
