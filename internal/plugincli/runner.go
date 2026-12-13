@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -210,6 +212,27 @@ func (r Runner) Lint(ctx context.Context, chart string) error {
 func (r Runner) Package(ctx context.Context, chart, destination string) error {
 	_, err := r.helm(ctx, "package", chart, "--destination", destination)
 	return err
+}
+
+// PullOCI fetches an OCI chart archive into destination and returns the local .tgz path.
+func (r Runner) PullOCI(ctx context.Context, ref, version, destination string) (string, error) {
+	args := []string{"pull", ref, "--destination", destination}
+	if version != "" {
+		args = append(args, "--version", version)
+	}
+	if _, err := r.helm(ctx, args...); err != nil {
+		return "", fmt.Errorf("pull OCI plugin %s: %w", ref, err)
+	}
+	entries, err := os.ReadDir(destination)
+	if err != nil {
+		return "", fmt.Errorf("read pulled OCI archive directory: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".tgz") {
+			return filepath.Join(destination, entry.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("helm pull %s produced no .tgz archive", ref)
 }
 
 func (r Runner) UpgradePlugin(ctx context.Context, release, chart, namespace string, values []string, wait bool, timeout time.Duration) error {
