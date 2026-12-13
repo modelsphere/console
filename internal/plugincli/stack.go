@@ -26,10 +26,10 @@ import (
 	sigyaml "sigs.k8s.io/yaml"
 )
 
-func preflightCommand(options *Options) *cobra.Command {
+func checkCommand(options *Options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "preflight",
-		Short: "Check cluster readiness before installing ModelSphere",
+		Use:   "check",
+		Short: "Check cluster environment before installing ModelSphere",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			runner, err := options.runner()
@@ -44,23 +44,27 @@ func preflightCommand(options *Options) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("create Kubernetes client: %w", err)
 			}
-			helmVer := ""
-			if out, err := runner.helm(cmd.Context(), "version", "--short"); err == nil {
-				helmVer = strings.TrimSpace(string(out))
-			}
-			report, err := stack.RunPreflight(cmd.Context(), client, helmVer)
-			if err != nil {
-				return err
-			}
-			if err := report.WriteTable(cmd.OutOrStdout()); err != nil {
-				return err
-			}
-			if report.HasFailures() {
-				return fmt.Errorf("preflight checks failed")
-			}
-			return nil
+			return runEnvironmentCheck(cmd.Context(), client, runner, cmd.OutOrStdout())
 		},
 	}
+}
+
+func runEnvironmentCheck(ctx context.Context, client kubernetes.Interface, runner Runner, out io.Writer) error {
+	helmVer := ""
+	if outBytes, err := runner.helm(ctx, "version", "--short"); err == nil {
+		helmVer = strings.TrimSpace(string(outBytes))
+	}
+	report, err := stack.RunPreflight(ctx, client, helmVer)
+	if err != nil {
+		return err
+	}
+	if err := report.WriteTable(out); err != nil {
+		return err
+	}
+	if report.HasFailures() {
+		return fmt.Errorf("environment check failed")
+	}
+	return nil
 }
 
 type stackInstallFlags struct {
@@ -73,6 +77,7 @@ type stackInstallFlags struct {
 	siteFile          string
 	bomFile           string
 	nodePort          int
+	skipCheck         bool
 	skipPasswordReset bool
 	dryRun            bool
 	wait              bool
@@ -89,6 +94,7 @@ func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
 	cmd.Flags().StringVar(&f.bomFile, "bom", "", "Override Release BOM YAML file")
 	if withApplyFlags {
 		cmd.Flags().IntVar(&f.nodePort, "node-port", 30370, "Console NodePort (0 lets Kubernetes pick a port)")
+		cmd.Flags().BoolVar(&f.skipCheck, "skip-check", false, "Skip automatic cluster environment check before installing")
 		cmd.Flags().BoolVar(&f.skipPasswordReset, "skip-password-reset", false, "Skip forced admin password reset on first login (for dev/test clusters)")
 		cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "Resolve and print the install plan without mutating the cluster")
 		cmd.Flags().BoolVar(&f.wait, "wait", true, "Wait for each Helm release to become ready")
@@ -171,6 +177,12 @@ func stackInstallCommand(options *Options) *cobra.Command {
 			client, err := kubernetes.NewForConfig(cfg)
 			if err != nil {
 				return fmt.Errorf("create Kubernetes client: %w", err)
+			}
+			if !flags.skipCheck {
+				if err := runEnvironmentCheck(cmd.Context(), client, runner, cmd.OutOrStdout()); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintln(cmd.OutOrStdout())
 			}
 			env, nodeIP := detectClusterEnv(cmd.Context(), client)
 			plan, err := resolveStackPlan(flags, env)

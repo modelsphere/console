@@ -55,7 +55,7 @@ func New() *cobra.Command {
 	root.PersistentFlags().IntVarP(&options.Verbosity, "verbosity", "v", 0, "log verbosity (0-10)")
 	root.PersistentFlags().DurationVar(&options.Timeout, "timeout", options.Timeout, "External command timeout")
 	root.AddCommand(
-		preflightCommand(options),
+		checkCommand(options),
 		stackInstallCommand(options),
 		stackStatusCommand(options),
 		exportGitOpsCommand(),

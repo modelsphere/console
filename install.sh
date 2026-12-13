@@ -24,7 +24,7 @@ CONSOLE_VERSION="${MODELSPHERE_VERSION:-}"
 DRY_RUN=0
 CLI_ONLY=0
 WAIT=1
-SKIP_PREFLIGHT=0
+SKIP_CHECK=0
 
 usage() {
   cat <<'EOF'
@@ -45,7 +45,7 @@ Options:
       --dry-run            Print the resolved plan without mutating the cluster
       --cli-only           Only ensure the modelsphere CLI binary is available
       --no-wait            Do not wait for Helm releases to finish
-      --skip-preflight     Skip cluster preflight checks
+      --skip-check         Skip cluster environment check before installing
   -h, --help               Show this help message
 
 Examples:
@@ -75,7 +75,7 @@ while [ $# -gt 0 ]; do
     --dry-run)        DRY_RUN=1 ;;
     --cli-only)       CLI_ONLY=1 ;;
     --no-wait)        WAIT=0 ;;
-    --skip-preflight) SKIP_PREFLIGHT=1 ;;
+    --skip-check)     SKIP_CHECK=1 ;;
     -h|--help)        usage; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
@@ -149,11 +149,6 @@ require_cmd kubectl
 require_cmd helm
 
 if [ -n "$CLI_BIN" ]; then
-  if [ "$SKIP_PREFLIGHT" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
-    info "Running cluster preflight checks"
-    "$CLI_BIN" preflight
-  fi
-
   ARGS=(install --namespace "$NAMESPACE")
   [ -n "$MIRROR" ]      && ARGS+=(--mirror "$MIRROR")
   [ -n "$CHART_REPO" ]  && ARGS+=(--chart-repo "$CHART_REPO")
@@ -163,6 +158,7 @@ if [ -n "$CLI_BIN" ]; then
   [ -n "$BOM_FILE" ]    && ARGS+=(--bom "$BOM_FILE")
   [ "$DRY_RUN" -eq 1 ]  && ARGS+=(--dry-run)
   [ "$WAIT" -eq 0 ]     && ARGS+=(--wait=false)
+  [ "$SKIP_CHECK" -eq 1 ] && ARGS+=(--skip-check)
 
   info "Running: $CLI_BIN ${ARGS[*]}"
   "$CLI_BIN" "${ARGS[@]}"
