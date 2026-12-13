@@ -80,7 +80,7 @@ type stackInstallFlags struct {
 }
 
 func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
-	cmd.Flags().StringVar(&f.profile, "profile", "", "Stack profile: minimal, standard, or full (default: standard)")
+	cmd.Flags().StringVar(&f.profile, "profile", "", "Stack profile: standard (default, full open-source stack) or full (with optional extensions)")
 	cmd.Flags().StringVar(&f.mirror, "mirror", "", "Mirror preset from BOM: global or cn")
 	cmd.Flags().StringVar(&f.chartRepo, "chart-repo", "", "Unified ChartMuseum / Helm chart repository URL for all BOM charts")
 	cmd.Flags().StringVar(&f.registry, "registry", "", "Override image registry prefix")

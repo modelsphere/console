@@ -25,7 +25,7 @@ func TestLoadDefaultBOMAndProfiles(t *testing.T) {
 	if bom.DefaultNamespace != DefaultNamespace {
 		t.Fatalf("DefaultNamespace = %q, want %q", bom.DefaultNamespace, DefaultNamespace)
 	}
-	for _, profile := range []string{"minimal", "standard", "full"} {
+	for _, profile := range []string{"standard", "full"} {
 		plan, err := ResolvePlan(bom, PlanOptions{Profile: profile})
 		if err != nil {
 			t.Fatalf("ResolvePlan(%s) error = %v", profile, err)
@@ -41,16 +41,14 @@ func TestLoadDefaultBOMAndProfiles(t *testing.T) {
 		if pos["console"] > pos["swiss"] {
 			t.Fatalf("console (%d) must come before swiss (%d)", pos["console"], pos["swiss"])
 		}
-		if profile != "minimal" {
-			if pos["swiss"] > pos["inference-fleets"] {
-				t.Fatalf("swiss (%d) must come before inference-fleets (%d)", pos["swiss"], pos["inference-fleets"])
-			}
-			if pos["openresty"] > pos["autoconfig"] {
-				t.Fatalf("openresty (%d) must come before autoconfig (%d)", pos["openresty"], pos["autoconfig"])
-			}
-			if pos["llmscaleoperator"] > pos["llm-slo"] {
-				t.Fatalf("llmscaleoperator (%d) must come before llm-slo (%d)", pos["llmscaleoperator"], pos["llm-slo"])
-			}
+		if pos["swiss"] > pos["inference-fleets"] {
+			t.Fatalf("swiss (%d) must come before inference-fleets (%d)", pos["swiss"], pos["inference-fleets"])
+		}
+		if pos["openresty"] > pos["autoconfig"] {
+			t.Fatalf("openresty (%d) must come before autoconfig (%d)", pos["openresty"], pos["autoconfig"])
+		}
+		if pos["llmscaleoperator"] > pos["llm-slo"] {
+			t.Fatalf("llmscaleoperator (%d) must come before llm-slo (%d)", pos["llmscaleoperator"], pos["llm-slo"])
 		}
 	}
 }
@@ -62,9 +60,9 @@ func TestResolvePlanTransitiveDepsAndDisablingRequiredDepFails(t *testing.T) {
 	}
 	enableTrue := true
 	enableFalse := false
-	// Enable canary on minimal profile: swiss is already in minimal, succeeds.
+	// Enable canary on standard profile: swiss is already in standard, succeeds.
 	plan, err := ResolvePlan(bom, PlanOptions{
-		Profile: "minimal",
+		Profile: "standard",
 		Site: &SiteConfig{Spec: SiteSpec{
 			Extensions: map[string]ExtensionOverride{
 				"canary": {Enabled: &enableTrue},
@@ -101,7 +99,7 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cnPlan, err := ResolvePlan(bom, PlanOptions{Profile: "minimal", Mirror: "cn"})
+	cnPlan, err := ResolvePlan(bom, PlanOptions{Mirror: "cn"})
 	if err != nil {
 		t.Fatalf("cn mirror error = %v", err)
 	}
@@ -118,12 +116,22 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	if err := os.MkdirAll(chartsDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"console-0.3.0.tgz", "swiss-0.7.5.tgz"} {
+	for _, f := range []string{
+		"console-0.3.0.tgz",
+		"swiss-0.7.5.tgz",
+		"openresty-0.1.28.tgz",
+		"autoconfig-0.5.1.tgz",
+		"llmscaleoperator-0.5.1.tgz",
+		"llm-slo-decision-gen-0.4.0.tgz",
+		"model-store-0.1.0.tgz",
+		"console-model-files-0.1.0.tgz",
+		"console-inference-fleets-0.2.0.tgz",
+	} {
 		if err := os.WriteFile(filepath.Join(chartsDir, f), []byte("tgz"), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	offPlan, err := ResolvePlan(bom, PlanOptions{Profile: "minimal", OfflineDir: bundle, Registry: "harbor.local/ms"})
+	offPlan, err := ResolvePlan(bom, PlanOptions{OfflineDir: bundle, Registry: "harbor.local/ms"})
 	if err != nil {
 		t.Fatalf("offline plan error = %v", err)
 	}

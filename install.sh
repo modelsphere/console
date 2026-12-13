@@ -30,7 +30,7 @@ Usage:
   install.sh [options]
 
 Options:
-      --profile NAME       Stack profile: minimal | standard (default) | full
+      --profile NAME       Stack profile: standard (default, full open-source stack) | full
       --mirror NAME        Mirror preset: global | cn
       --chart-repo URL     Unified ChartMuseum / Helm chart repository URL
   -n, --namespace NAME     Target namespace (default: modelsphere-system)

@@ -32,7 +32,7 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 		cmd := New()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"export-gitops", "--profile", "minimal", "-o", outDir})
+		cmd.SetArgs([]string{"export-gitops", "-o", outDir})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}

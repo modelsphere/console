@@ -15,9 +15,6 @@ mirrors:
     seedImage: swr.cn-east-3.myhuaweicloud.com/risecloud/modelsphere-charts:v0.3.0
 
 profiles:
-  minimal:
-    - console
-    - swiss
   standard:
     - console
     - swiss
