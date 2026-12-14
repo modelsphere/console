@@ -23,7 +23,7 @@ type ManagedAccess interface {
 
 var (
 	ErrModelForbidden = errors.New("model access denied")
-	ErrModelPending   = errors.New("model awaiting gateway confirmation")
+	ErrModelPending   = errors.New("model awaiting controller readiness")
 )
 
 func (rt *Router) serveManaged(ctx context.Context, w http.ResponseWriter, r *http.Request, key Key, body []byte) {
@@ -57,7 +57,7 @@ func (rt *Router) serveManaged(ctx context.Context, w http.ResponseWriter, r *ht
 		status = http.StatusForbidden
 		rt.reject(w, "model_not_allowed", http.StatusForbidden, "permission_error", "model_not_allowed", "The credential cannot use this model")
 	case errors.Is(err, ErrModelPending):
-		rt.reject(w, "model_sync_pending", http.StatusServiceUnavailable, "server_error", "model_sync_pending", "The model is awaiting gateway confirmation")
+		rt.reject(w, "model_sync_pending", http.StatusServiceUnavailable, "server_error", "model_sync_pending", "The model is awaiting controller readiness")
 	case err != nil:
 		rt.managedUnavailable(w, err)
 	default:

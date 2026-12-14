@@ -24,7 +24,6 @@ type KeyFleet struct {
 	Namespace   string `json:"namespace"`
 	FleetName   string `json:"fleetName"`
 	DefaultName string `json:"defaultName"`
-	State       string `json:"state,omitempty"`
 }
 
 type KeyScope struct {

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/modelsphere/console/internal/iam"
 	"github.com/modelsphere/console/internal/router"
@@ -46,10 +45,6 @@ func readyScopeReadKeys(t *testing.T, s *Server) []router.Key {
 	t.Helper()
 	a, ctx := s.fleetAccess, t.Context()
 	allowFleetUse(t, s, "bob", "fast")
-	pods, err := a.currentGatewayPodSet(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	keys := []router.Key{}
 	for _, name := range []string{"first", "second"} {
 		key, value := resourceTestKey(t, s, name)
@@ -70,18 +65,6 @@ func readyScopeReadKeys(t *testing.T, s *Server) []router.Key {
 		if _, err := a.consumers.UpdateStatus(ctx, consumer, metav1.UpdateOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		secret, err := a.getKeyCredential(ctx, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		proof := bindingConfirmation{
-			PodSet: pods, ConsumerUID: key.ConsumerUID, ConsumerGeneration: generation, FleetUID: "fleet-uid", FleetGeneration: 1,
-			CredentialUID: string(secret.UID), CredentialRevision: secret.ResourceVersion, ExpectedReplicas: 3, ConfirmedReplicas: 3,
-			VerifiedAt: a.now().Add(-time.Second), ExpiresAt: a.now().Add(time.Minute),
-		}
-		if err := a.saveGatewayConfirmation(ctx, consumer, "fast-model", proof); err != nil {
-			t.Fatal(err)
-		}
 		keys = append(keys, key)
 	}
 	return keys
@@ -95,17 +78,17 @@ func TestFleetScopeReadsShareAcrossKeysAndRefreshNextRequest(t *testing.T) {
 	typed := s.kube.Typed().(*kubefake.Clientset)
 	dyn.ClearActions()
 	typed.ClearActions()
-	check := func(ctx context.Context, want string) {
+	check := func(ctx context.Context, want error) {
 		t.Helper()
 		for _, key := range keys {
-			scope, err := a.KeyScope(ctx, key)
-			if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].State != want {
-				t.Fatalf("scope = %+v, error = %v; want %s", scope, err, want)
+			models, _, err := a.resolveKeyBindings(ctx, key, "fast-model")
+			if !errors.Is(err, want) || (want == nil && len(models) != 1) {
+				t.Fatalf("models = %+v, error = %v; want %v", models, err, want)
 			}
 		}
 	}
 	first := fleetReadContext(t.Context(), http.MethodGet)
-	check(first, "effective")
+	check(first, nil)
 	if _, err := a.getFleet(first, "fast", "replacement-uid"); !errors.Is(err, errWrongFleet) {
 		t.Fatalf("cached Fleet bypassed UID check: %v", err)
 	}
@@ -123,7 +106,7 @@ func TestFleetScopeReadsShareAcrossKeysAndRefreshNextRequest(t *testing.T) {
 			{typed.Actions(), "get", "services", "higress-gateway", 0},
 			{typed.Actions(), "list", "endpointslices", "", 0},
 			{typed.Actions(), "get", "pods", "", 0},
-			{typed.Actions(), "get", "secrets", "", 0},
+			{typed.Actions(), "get", "secrets", "", 2},
 		} {
 			if got := countScopeReads(test.actions, test.verb, test.resource, test.name); got != test.perRequest*times {
 				t.Errorf("%s %s %s = %d; want %d", test.verb, test.resource, test.name, got, test.perRequest*times)
@@ -131,20 +114,10 @@ func TestFleetScopeReadsShareAcrossKeysAndRefreshNextRequest(t *testing.T) {
 		}
 	}
 	assertCounts(1)
-	podsGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
-	obj, err := typed.Tracker().Get(podsGVR, "higress-system", "gateway-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pod := obj.(*corev1.Pod).DeepCopy()
-	pod.Status.ContainerStatuses[0].ContainerID = "containerd://replacement"
-	if err := typed.Tracker().Update(podsGVR, pod, pod.Namespace); err != nil {
-		t.Fatal(err)
-	}
-	check(fleetReadContext(t.Context(), http.MethodGet), "effective")
+	check(fleetReadContext(t.Context(), http.MethodGet), nil)
 	assertCounts(2)
 	configMapsGVR := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
-	obj, err = typed.Tracker().Get(configMapsGVR, a.namespace, a.guardName("test-cluster", "fleet-uid"))
+	obj, err := typed.Tracker().Get(configMapsGVR, a.namespace, a.guardName("test-cluster", "fleet-uid"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +127,7 @@ func TestFleetScopeReadsShareAcrossKeysAndRefreshNextRequest(t *testing.T) {
 	if err := typed.Tracker().Update(configMapsGVR, guard, guard.Namespace); err != nil {
 		t.Fatal(err)
 	}
-	check(fleetReadContext(t.Context(), http.MethodHead), "rejected")
+	check(fleetReadContext(t.Context(), http.MethodHead), router.ErrModelForbidden)
 	userObj, err := dyn.Tracker().Get(iam.UsersGVR, "", "bob")
 	if err != nil {
 		t.Fatal(err)

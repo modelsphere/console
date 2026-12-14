@@ -23,12 +23,40 @@ func (a *fleetAccessService) KeyScope(ctx context.Context, key router.Key) (rout
 	if err != nil {
 		return router.KeyScope{}, err
 	}
-	return a.describeKeyScope(ctx, key, obj)
+	if _, err := a.scopeIdentity(ctx, router.KeyOwner{UID: key.OwnerUID, SiteID: key.SiteID}, key.CreatedBy); err != nil {
+		return router.KeyScope{}, err
+	}
+	return a.describeKeyScope(obj)
 }
 
-func (a *fleetAccessService) describeKeyScope(ctx context.Context, key router.Key, consumer *unstructured.Unstructured) (router.KeyScope, error) {
-	scope, _, err := a.inspectKeyBindings(ctx, key, consumer, "", false)
-	return scope, err
+func (a *fleetAccessService) describeKeyScope(consumer *unstructured.Unstructured) (router.KeyScope, error) {
+	rev, err := scopeRevision(consumer)
+	if err != nil {
+		return router.KeyScope{}, err
+	}
+	out := router.KeyScope{ConsumerUID: string(consumer.GetUID()), Revision: rev, Fleets: []router.KeyFleet{}}
+	bindings, err := consumerBindings(consumer)
+	if err != nil {
+		return out, err
+	}
+	targets, err := bindingTargets(consumer)
+	if err != nil {
+		return out, err
+	}
+	if len(targets) != len(bindings) {
+		return out, errors.New("inconsistent Fleet UID metadata")
+	}
+	seen := map[string]bool{}
+	for _, b := range bindings {
+		uid := targets[b.Name]
+		if uid == "" || seen[b.Name] {
+			return out, errors.New("ambiguous Fleet binding")
+		}
+		seen[b.Name] = true
+		out.Fleets = append(out.Fleets, router.KeyFleet{FleetUID: uid, Namespace: a.site.Namespace, FleetName: b.Fleet, DefaultName: b.Name})
+	}
+	slices.SortFunc(out.Fleets, func(l, r router.KeyFleet) int { return strings.Compare(l.DefaultName, r.DefaultName) })
+	return out, nil
 }
 
 func (a *fleetAccessService) resolveKeyBindings(ctx context.Context, key router.Key, model string) ([]router.ModelAccess, *corev1.Secret, error) {
@@ -39,78 +67,28 @@ func (a *fleetAccessService) resolveKeyBindings(ctx context.Context, key router.
 	if err != nil {
 		return nil, nil, err
 	}
-	scope, secret, err := a.inspectKeyBindings(ctx, key, consumer, model, true)
+	scope, err := a.describeKeyScope(consumer)
 	if err != nil {
 		return nil, nil, err
 	}
-	models := make([]router.ModelAccess, 0, len(scope.Fleets))
-	for _, f := range scope.Fleets {
-		if f.State == "effective" {
-			models = append(models, router.ModelAccess{Name: f.DefaultName, FleetUID: f.FleetUID})
-		} else if model != "" && f.State == "pending" {
-			return nil, nil, router.ErrModelPending
-		}
-	}
-	if model != "" && len(models) != 1 {
-		return nil, nil, router.ErrModelForbidden
-	}
-	return models, secret, nil
-}
-
-func (a *fleetAccessService) inspectKeyBindings(ctx context.Context, key router.Key, consumer *unstructured.Unstructured, model string, requireServing bool) (router.KeyScope, *corev1.Secret, error) {
-	rev, err := scopeRevision(consumer)
-	if err != nil {
-		return router.KeyScope{}, nil, err
-	}
-	out := router.KeyScope{ConsumerUID: string(consumer.GetUID()), Revision: rev, Fleets: []router.KeyFleet{}}
-	bindings, err := consumerBindings(consumer)
-	if err != nil {
-		return out, nil, err
-	}
-	targets, err := bindingTargets(consumer)
-	if err != nil {
-		return out, nil, err
-	}
-	if len(targets) != len(bindings) {
-		return out, nil, errors.New("inconsistent Fleet UID metadata")
-	}
 	id, err := a.scopeIdentity(ctx, router.KeyOwner{UID: key.OwnerUID, SiteID: key.SiteID}, key.CreatedBy)
 	if err != nil {
-		return out, nil, err
+		return nil, nil, err
 	}
-	selected := make([]fleetBinding, 0, len(bindings))
-	seen := map[string]bool{}
-	for _, b := range bindings {
-		if targets[b.Name] == "" || seen[b.Name] {
-			return out, nil, errors.New("ambiguous Fleet binding")
-		}
-		seen[b.Name] = true
-		if model == "" || model == b.Name {
-			selected = append(selected, b)
-		}
-	}
-	var secret *corev1.Secret
-	credential := sync.OnceValues(func() (*corev1.Secret, error) {
-		var err error
-		secret, err = a.getKeyCredential(ctx, key)
-		return secret, err
-	})
+	selected := slices.DeleteFunc(scope.Fleets, func(f router.KeyFleet) bool { return model != "" && f.DefaultName != model })
+	ready := make([]bool, len(selected))
+	pending := make([]bool, len(selected))
 	clusterUID := sync.OnceValues(func() (string, error) { return a.clusterUID(ctx) })
-	podSet := sync.OnceValues(func() (string, error) { return a.currentGatewayPodSet(ctx) })
-	out.Fleets = make([]router.KeyFleet, len(selected))
 	err = runFleetAccessReads(ctx, len(selected), func(ctx context.Context, index int) error {
-		b := selected[index]
-		uid := targets[b.Name]
-		f := router.KeyFleet{FleetUID: uid, Namespace: a.site.Namespace, FleetName: b.Fleet, DefaultName: b.Name, State: "rejected"}
-		defer func() { out.Fleets[index] = f }()
-		fleet, err := a.getFleet(ctx, b.Fleet, uid)
+		f := selected[index]
+		fleet, err := a.getFleet(ctx, f.FleetName, f.FleetUID)
 		if apierrors.IsNotFound(err) || errors.Is(err, errWrongFleet) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if fleetModelName(fleet) != b.Name || publicFleet(fleet) || fleet.GetDeletionTimestamp() != nil {
+		if fleetModelName(fleet) != f.DefaultName || publicFleet(fleet) || fleet.GetDeletionTimestamp() != nil {
 			return nil
 		}
 		allowed, err := a.canUse(ctx, id, fleet)
@@ -121,39 +99,40 @@ func (a *fleetAccessService) inspectKeyBindings(ctx context.Context, key router.
 		if err != nil {
 			return err
 		}
-		guard, err := a.readGuard(ctx, cluster, uid)
+		guard, err := a.readGuard(ctx, cluster, f.FleetUID)
 		if err != nil {
 			return err
 		}
-		accepted, reason := publishedBinding(consumer, b)
+		accepted, reason := publishedBinding(consumer, fleetBinding{Name: f.DefaultName, Fleet: f.FleetName})
 		if guard.DeleteTask != "" || reason != "" {
 			return nil
 		}
-		f.State = "pending"
-		if accepted && !requireServing {
-			f.State = "effective"
-			return nil
-		}
-		if accepted && observed(fleet) && currentCondition(fleet, "Ready") && currentCondition(fleet, "GatewaySynced") {
-			credential, err := credential()
-			if err != nil {
-				return err
-			}
-			proof, err := a.readConfirmation(ctx, consumer, fleet, credential, b.Name, podSet)
-			if err != nil {
-				return err
-			}
-			if proof != nil && proof.ExpectedReplicas == proof.ConfirmedReplicas {
-				f.State = "effective"
-			}
-		}
+		ready[index] = accepted && observed(fleet) && currentCondition(fleet, "Ready") && currentCondition(fleet, "GatewaySynced")
+		pending[index] = !ready[index]
 		return nil
 	})
 	if err != nil {
-		return out, nil, err
+		return nil, nil, err
 	}
-	slices.SortFunc(out.Fleets, func(l, r router.KeyFleet) int { return strings.Compare(l.DefaultName, r.DefaultName) })
-	return out, secret, nil
+	models := make([]router.ModelAccess, 0, len(selected))
+	for i, f := range selected {
+		if ready[i] {
+			models = append(models, router.ModelAccess{Name: f.DefaultName, FleetUID: f.FleetUID})
+		} else if model != "" && pending[i] {
+			return nil, nil, router.ErrModelPending
+		}
+	}
+	if model != "" && len(models) != 1 {
+		return nil, nil, router.ErrModelForbidden
+	}
+	if len(models) == 0 {
+		return models, nil, nil
+	}
+	secret, err := a.getKeyCredential(ctx, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return models, secret, nil
 }
 
 func (a *fleetAccessService) reconcileKeyScope(ctx context.Context, key router.Key) error {
@@ -269,14 +248,6 @@ func (a *fleetAccessService) RemoveKey(ctx context.Context, key router.Key) erro
 	}
 	if !a.keyMetadata(key, secret) || secret.UID == "" {
 		return errOwnerClash
-	}
-	// A timed-out controller finalizer can release the CR before all gateways have withdrawn it.
-	withdrawn, err := a.gatewayConsumerWithdrawn(ctx, name)
-	if err != nil {
-		return err
-	}
-	if !withdrawn {
-		return router.ErrModelPending
 	}
 	err = secrets.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &secret.UID, ResourceVersion: &secret.ResourceVersion}})
 	if apierrors.IsNotFound(err) {

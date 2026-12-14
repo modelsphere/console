@@ -189,8 +189,6 @@ router:
   # site: site-a, namespace: models, gatewayNamespace: higress-system
   # gatewayURL is the trusted Higress origin, publicBaseURL is Console's public /v1.
   # Restrict the protected gateway's inference ports to Console at the site.
-  # For an external origin set gatewayService to its backing Kubernetes Service.
-  # gatewayServicePort overrides the gatewayURL port when the load balancer remaps it.
   fleetAccess: {}
   # Largest /v1 request body accepted, in bytes. The body is read whole to check
   # which model it asks for. Empty means 16 MiB.

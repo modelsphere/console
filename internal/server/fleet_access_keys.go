@@ -371,12 +371,9 @@ func (a *fleetAccessService) saveKeyScope(ctx context.Context, key router.Key, r
 	if !slices.Equal(saved, bindings) || !maps.Equal(savedTargets, targets) || savedRevision != revision+1 {
 		return router.KeyScope{}, errors.New("API server did not persist the complete APIConsumer model scope")
 	}
-	result, err := a.describeKeyScope(ctx, key, updated)
+	result, err := a.describeKeyScope(updated)
 	if err != nil {
 		result = router.KeyScope{ConsumerUID: string(updated.GetUID()), Revision: savedRevision, Fleets: slices.Clone(selected)}
-		for i := range result.Fleets {
-			result.Fleets[i].State = "pending"
-		}
 	}
 	return result, nil
 }

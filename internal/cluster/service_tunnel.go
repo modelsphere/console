@@ -191,38 +191,6 @@ func (k *Kube) openPodTunnel(ctx context.Context, namespace, podName string, tar
 	return &serviceTunnel{localAddr: localAddr, stopCh: stopCh, doneCh: doneCh}, nil
 }
 
-// ReadGatewayConfigDump reaches Envoy's loopback-only admin port on one named Pod.
-// Neither the admin path nor port can be supplied by an API caller.
-func (k *Kube) ReadGatewayConfigDump(ctx context.Context, namespace, pod string) ([]byte, error) {
-	if k.cfg == nil || k.typed == nil {
-		return nil, fmt.Errorf("gateway verifier needs a Kubernetes REST config")
-	}
-	tunnel, err := k.openPodTunnel(ctx, namespace, pod, 15000)
-	if err != nil {
-		return nil, err
-	}
-	defer close(tunnel.stopCh)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+tunnel.localAddr+"/config_dump", nil)
-	if err != nil {
-		return nil, err
-	}
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Envoy returned HTTP %d", res.StatusCode)
-	}
-	const limit = 32 << 20
-	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if len(body) > limit {
-		return nil, fmt.Errorf("Envoy configuration exceeds verifier limit")
-	}
-	return body, err
-}
-
 func (k *Kube) resolveServiceTarget(ctx context.Context, namespace, service string, port int32) (string, int32, error) {
 	svc, err := k.typed.CoreV1().Services(namespace).Get(ctx, service, metav1.GetOptions{})
 	if err != nil {

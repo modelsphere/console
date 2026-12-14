@@ -66,9 +66,6 @@
       "replayed": "This key was already issued. If you did not save its value, delete it and create a new key."
     },
     "search": "Search name",
-    "effective": "Authorization synced",
-    "pending": "Syncing",
-    "unavailable": "Unavailable",
     "emptyScope": "No models are authorized for this key.",
     "provisioning": "Creating consumer…"
   }

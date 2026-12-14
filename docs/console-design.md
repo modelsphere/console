@@ -735,10 +735,10 @@ The following paths are relative to `/oapis/router.modelsphere.dev/v1alpha1`.
 |---|---|
 | Discover eligible Fleets | `GET /me/apikeys/scope-options` returns Fleet UIDs, resource names and default invocation names, including for first-time issuers. |
 | Issue | `POST /me/apikeys` with `Idempotency-Key` and, for example, `{"name":"service","expiresInDays":30,"fleetUIDs":["<fleet UID>"]}`. The first 201 response contains the plaintext. Repeating that request returns its existing ID and state without redisplaying the credential. |
-| Inspect | `GET /me/apikeys` lists the owner's keys. `GET /me/apikeys/{id}` returns the mask, selected Fleet UIDs, binding status and scope revision. |
+| Inspect | `GET /me/apikeys` lists the owner's keys. `GET /me/apikeys/{id}` returns the mask, selected Fleet UIDs, resource references and scope revision. |
 | Change scope | `PATCH /me/apikeys/{id}` with the quoted revision in `If-Match` and a complete `fleetUIDs` array. A stale revision returns 412. The same key value and consumer remain usable. An empty array removes all model access. |
 | Delete | `DELETE /me/apikeys/{id}` durably revokes the credential and returns 204. The worker retries consumer and Secret removal independently of the request. Other keys remain valid. |
-| Fleet invocation hint | `GET /me/model-access?fleetUID=…` returns the default invocation name, public Console URL and the names and masks of the owner's effective keys for that Fleet. |
+| Fleet invocation hint | `GET /me/model-access?fleetUID=…` returns the default invocation name, public Console URL and the names and masks of the owner's keys whose controller bindings and Fleet readiness pass the managed inference checks. |
 
 Console creates one `APIConsumer` and one dedicated single-value Secret for
 each key. The Secret holds the same credential returned at issuance. The
@@ -748,11 +748,10 @@ Fleet's `spec.modelName` (or `metadata.name` when omitted), and its `fleet`
 is the Fleet's resource name. Console records the associated Fleet UIDs on
 the same consumer so a same-name replacement cannot inherit the selection.
 
-API Key management reports authorization synchronization: a current
-`APIConsumer` publication with an accepted model binding is synchronized.
-Fleet readiness and gateway replica confirmations do not affect this status.
-The model-access invocation hint, model discovery and inference additionally
-require service readiness and current gateway confirmation as described below.
+API Key management displays the saved Fleet scope and the key's lifecycle state.
+It does not expose authorization synchronization status. Saving a selection
+confirms that Console persisted the `APIConsumer` binding; gateway propagation
+is asynchronous and owned by AutoConfig.
 
 ### Fleet deployment and managed inference
 
@@ -793,28 +792,40 @@ Restrict network access to the protected gateway to trusted
 Console proxies. A user who could reach it directly could bypass Console
 expiry and account checks using the same key.
 
-The gateway confirmation worker resolves the backing Service from
-`router.fleetAccess.gatewayService` or the Service DNS name in `gatewayURL`.
-When a load balancer remaps the public port, set `gatewayServicePort` to the
-backing Service port. Console uses EndpointSlices to resolve the target
-listener port and serving Pods, then reads each Envoy `/config_dump` through
-Kubernetes Pod port-forward on port 15000. One elected Console replica
-refreshes verification results shared by all Console replicas.
-For a default invocation name it checks the loaded model route, its direct
-consumer allow rule and the consumer credential. On Higress 2.2.8 the
-verifier follows the active listener's scoped route configuration (SRDS)
-to the route table for the gateway host. A new or restarted gateway
-Pod must pass the site's readiness checks before serving traffic. The
-operation requires restricted Pod access and port-forward permissions in the
-gateway namespace. Never expose Pod admin ports or the dumps to end users.
+AutoConfig owns gateway authorization publication and synchronization. Its
+`APIConsumer.status` already provides `observedGeneration`, `Programmed`,
+`ModelsResolved`, credential metadata, `appliedGatewayNamespace`, `lastSyncTime`
+and per-model `accepted`/`reason` results. `Programmed=True` means that the
+controller updated the Kubernetes WasmPlugin consumer configuration;
+`ModelsResolved` and `status.models` report binding resolution and publication
+of the corresponding gateway resources. These statuses do not confirm that
+every serving gateway has applied the configuration. See the
+[APIConsumer status contract](https://github.com/modelsphere/autoconfig/blob/7ae2384565897ad88c94b728e02c5375caae62ba/api/v1alpha1/apiconsumer_types.go#L117-L158)
+and the [controller publication path](https://github.com/modelsphere/autoconfig/blob/7ae2384565897ad88c94b728e02c5375caae62ba/internal/controller/apiconsumer_controller.go#L157-L185).
+
+TODO(autoconfig): expose data-plane acknowledgement for APIConsumer credentials
+and model bindings across gateway replicas, including credential updates and
+withdrawal. Secret changes do not advance the consumer generation, so a current
+`observedGeneration` alone cannot confirm that a changed credential is active.
+Until AutoConfig exposes this capability:
+
+- Console reads existing controller conditions to validate bindings, but does not
+  inspect gateway admin endpoints, enumerate gateway replicas, or store its own
+  gateway confirmation records.
+- API Key management shows the saved scope without synchronized/pending badges.
+- Successful key or scope writes, invocation hints and model discovery do not
+  guarantee that gateway propagation has completed. Actual inference can still
+  fail until the gateway applies the controller's configuration.
+- Revocation takes effect at Console immediately. Consumer and credential cleanup
+  waits for Kubernetes resource removal; gateway withdrawal remains asynchronous.
 
 Model discovery and inference use the current key, IAM authority, Fleet
-UIDs and consumer bindings. Console verifies ready Fleets, controller
-publication and the serving Higress replicas before exposing a model. The
-list hides a pending or rejected binding. Model detail returns 404 for a
+UIDs and consumer bindings. Console requires ready Fleets and current accepted
+AutoConfig controller bindings before exposing a model. The list hides bindings
+that are pending or rejected by the controller. Model detail returns 404 for a
 hidden name. Inference returns 403 for a missing or revoked binding and
-503 while a new binding awaits gateway confirmation. A missing, disabled,
-expired or revoked credential returns 401.
+503 while controller publication or Fleet readiness is pending. A missing,
+disabled, expired or revoked credential returns 401.
 
 Playground sends an explicit Bearer key or an authenticated Console session
 with `X-ModelSphere-Key-ID` selecting one of the current user's keys.

@@ -29,7 +29,7 @@ import (
 )
 
 // Run with a disposable kind-ms-perkey-* context containing the IAM, ModelFleet and model-binding APIConsumer CRDs.
-// The API server, typed/dynamic clients, IAM and Key store are real. The gateway withdrawal observation is a fixture.
+// The API server, typed/dynamic clients, IAM and Key store are real. Gateway application is outside this test.
 func TestPerKeyIsolatedKind(t *testing.T) {
 	if os.Getenv("MODELSPHERE_PERKEY_TEST_KUBECONFIG") == "" {
 		t.Skip("set MODELSPHERE_PERKEY_TEST_KUBECONFIG to a disposable kind kubeconfig")
@@ -37,7 +37,6 @@ func TestPerKeyIsolatedKind(t *testing.T) {
 	kube := dedicatedPerKeyKube(t)
 	ctx := t.Context()
 	s, ns, user, password := newPerKeyKindServer(t, kube, config.FleetAccess{Site: "kind-test", GatewayNamespace: "higress-system", GatewayURL: "http://gateway.invalid", PublicBaseURL: "https://console.example/v1"}, []string{"qwen-prod", "eval"})
-	keys := s.keyStore
 	createFleet := func(name, defaultName string) string {
 		t.Helper()
 		spec := map[string]any{"members": []any{map[string]any{"name": "member", "hardware": map[string]any{"vendor": "test", "model": "test"}, "backend": map[string]any{"modelRouteRef": "test", "serviceRef": ns.Name + "/test"}}}}
@@ -118,18 +117,11 @@ func TestPerKeyIsolatedKind(t *testing.T) {
 	if _, err := s.fleetAccess.consumers.Get(ctx, consumer.GetName(), meta.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("deleted consumer is still present (%v)", err)
 	}
-	// Without a gateway, cleanup must keep the Secret until a withdrawal has been confirmed.
 	secrets := kube.Typed().CoreV1().Secrets(ns.Name)
-	if _, err := secrets.Get(ctx, consumer.GetName(), meta.GetOptions{}); err != nil {
-		t.Fatalf("credential removed before confirmation: %v", err)
-	}
-	s.fleetAccess.gatewayCheck = func(context.Context) ([]gatewayReplicaConfig, error) { return []gatewayReplicaConfig{{}}, nil }
-	if err := keys.CleanManagedKeys(ctx, "kind-test", s.fleetAccess, func(context.Context, router.Key) (bool, error) { return true, nil }); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := secrets.Get(ctx, consumer.GetName(), meta.GetOptions{}); !apierrors.IsNotFound(err) {
-		t.Fatal("removed key's Secret still exists after confirmed withdrawal")
+		t.Fatal("removed key's Secret still exists after consumer deletion")
 	}
+
 	if readConsumer(k2, map[string]string{"eval": "eval"}).GetUID() != other.GetUID() {
 		t.Fatal("deleting the first key changed the other consumer")
 	}

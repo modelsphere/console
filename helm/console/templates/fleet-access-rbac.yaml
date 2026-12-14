@@ -58,36 +58,6 @@ subjects:
     namespace: {{ .Release.Namespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ include "console.fullname" . }}-gateway-verify
-  namespace: {{ .Values.router.fleetAccess.gatewayNamespace | quote }}
-rules:
-  - apiGroups: ["discovery.k8s.io"]
-    resources: ["endpointslices"]
-    verbs: ["list"]
-  - apiGroups: [""]
-    resources: ["pods", "services"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["pods/portforward"]
-    verbs: ["create"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ include "console.fullname" . }}-gateway-verify
-  namespace: {{ .Values.router.fleetAccess.gatewayNamespace | quote }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ include "console.fullname" . }}-gateway-verify
-subjects:
-  - kind: ServiceAccount
-    name: {{ include "console.serviceAccountName" . }}
-    namespace: {{ .Release.Namespace }}
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: {{ include "console.fullname" . }}-fleet-access-identity

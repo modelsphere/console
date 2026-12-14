@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,7 +49,7 @@ func TestManagedInferenceStreamingAndProxyBoundaries(t *testing.T) {
 	bob := login(t, h, "bob", "bob-pw")
 	allowFleetUse(t, s, "bob", "fast")
 	k := issueManagedFleetKey(t, h, bob, "stream", "fleet-uid")
-	publishManagedKey(t, a, "bob-uid", k, 3)
+	publishManagedKey(t, a, "bob-uid", k)
 	for _, path := range []string{"/api/alternate-gateway/v1/models", routerAPIPrefix + "/routes", routerAPIPrefix + "/route-options"} {
 		requireKeyStatus(t, do(h, "GET", path, bob, ""), 403)
 	}
@@ -109,7 +108,7 @@ func TestManagedInferenceStreamingAndProxyBoundaries(t *testing.T) {
 	}
 
 	k = issueManagedFleetKey(t, h, bob, "next", "fleet-uid")
-	publishManagedKey(t, a, "bob-uid", k, 3)
+	publishManagedKey(t, a, "bob-uid", k)
 	consumer, err := a.consumers.Get(t.Context(), a.consumerName(k.ID), meta.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +120,7 @@ func TestManagedInferenceStreamingAndProxyBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireKeyStatus(t, do(h, "POST", "/v1/chat/completions", k.Value, `{"model":"fast-model"}`), 403)
-	publishManagedKey(t, a, "bob-uid", k, 3)
+	publishManagedKey(t, a, "bob-uid", k)
 	gateway.Close()
 	requireKeyStatus(t, do(h, "POST", "/v1/chat/completions", k.Value, `{"model":"fast-model"}`), 502)
 }
@@ -141,7 +140,7 @@ func issueManagedFleetKey(t *testing.T, h http.Handler, token, name string, ids 
 	return k
 }
 
-func publishManagedKey(t *testing.T, a *fleetAccessService, ownerUID string, k createdKey, replicas int) {
+func publishManagedKey(t *testing.T, a *fleetAccessService, ownerUID string, k createdKey) {
 	t.Helper()
 	ctx := t.Context()
 	key, err := a.s.keyStore.GetActiveOwned(ctx, router.KeyOwner{UID: ownerUID, SiteID: a.site.Site}, k.ID)
@@ -163,84 +162,6 @@ func publishManagedKey(t *testing.T, a *fleetAccessService, ownerUID string, k c
 	c.Object["status"] = map[string]any{"observedGeneration": c.GetGeneration(), "consumerName": c.GetName(), "appliedGatewayNamespace": a.site.GatewayNamespace, "conditions": []any{condition("Programmed", c.GetGeneration())}, "models": rows}
 	if _, err := a.consumers.UpdateStatus(ctx, c, meta.UpdateOptions{}); err != nil {
 		t.Fatal(err)
-	}
-	// The fake controller publishes one config per Pod; the production verifier
-	// still reads the desired objects, checks each Pod and writes its confirmation.
-	a.gatewayCheck = func(ctx context.Context) ([]gatewayReplicaConfig, error) {
-		objects, err := listFleetObjects(ctx, a.consumers)
-		if err != nil {
-			return nil, err
-		}
-		stamp, err := a.currentGatewayPodSet(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]gatewayReplicaConfig, 3)
-		for i := range out {
-			out[i] = gatewayReplicaConfig{podSet: stamp, consumers: map[string][32]byte{}, routes: map[string]map[string]bool{}, allows: map[string][]string{}}
-			for _, o := range objects {
-				if !consumerPublished(&o) || o.GetDeletionTimestamp() != nil {
-					continue
-				}
-				name := o.GetName()
-				sec, err := a.s.kube.Typed().CoreV1().Secrets(a.site.Namespace).Get(ctx, name, meta.GetOptions{})
-				if err != nil {
-					return nil, err
-				}
-				out[i].consumers[name] = sha256.Sum256([]byte("Bearer " + string(sec.Data["key"])))
-				bs, err := consumerBindings(&o)
-				if err != nil {
-					return nil, err
-				}
-				for _, b := range bs {
-					route := a.site.Namespace + "/llm-fleet-" + b.Fleet
-					out[i].routes[route] = map[string]bool{b.Name: true}
-					if name != c.GetName() || i < replicas {
-						out[i].allows[route] = append(out[i].allows[route], name)
-					}
-				}
-			}
-		}
-		return out, nil
-	}
-	if err := a.confirmGatewayBindings(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestGatewayVerifierContinuesPastMissingCredential(t *testing.T) {
-	s := fleetTestServerWithGateway(t, nil, "http://test-gateway.invalid")
-	a, ctx, h := s.fleetAccess, t.Context(), s.Handler()
-	user := login(t, h, "bob", "bob-pw")
-	allowFleetUse(t, s, "bob", "fast")
-	bad := issueManagedFleetKey(t, h, user, "first", "fleet-uid")
-	healthy := issueManagedFleetKey(t, h, user, "second", "fleet-uid")
-	if a.consumerName(bad.ID) > a.consumerName(healthy.ID) {
-		bad, healthy = healthy, bad
-	}
-	publishManagedKey(t, a, "bob-uid", bad, 3)
-	publishManagedKey(t, a, "bob-uid", healthy, 3)
-	snapshot, err := a.gatewayCheck(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.gatewayCheck = func(context.Context) ([]gatewayReplicaConfig, error) { return snapshot, nil }
-	c, err := a.consumers.Get(ctx, a.consumerName(healthy.ID), meta.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := a.confirmationName(c, "fast-model")
-	if err := a.configMaps().Delete(ctx, proof, meta.DeleteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.kube.Typed().CoreV1().Secrets(a.site.Namespace).Delete(ctx, a.consumerName(bad.ID), meta.DeleteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.confirmGatewayBindings(ctx); err == nil {
-		t.Fatal("missing credential was not reported")
-	}
-	if _, err := a.configMaps().Get(ctx, proof, meta.GetOptions{}); err != nil {
-		t.Fatalf("healthy key did not receive a new confirmation: %v", err)
 	}
 }
 
@@ -298,10 +219,9 @@ func TestManagedInferenceUsesSelectedKeyAcrossReplicas(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		requireKeyStatus(t, rec, status)
 	}
-	publishManagedKey(t, s.fleetAccess, "bob-uid", k1, 2)
 	post(p, k1.Value, "fast-model", 503)
-	publishManagedKey(t, s.fleetAccess, "bob-uid", k1, 3)
-	publishManagedKey(t, s.fleetAccess, "bob-uid", k2, 3)
+	publishManagedKey(t, s.fleetAccess, "bob-uid", k1)
+	publishManagedKey(t, s.fleetAccess, "bob-uid", k2)
 	for _, replica := range []http.Handler{h, p} {
 		post(replica, k1.Value, "deep", 403)
 		post(replica, k2.Value, "fast-model", 403)
@@ -328,7 +248,7 @@ func TestManagedInferenceUsesSelectedKeyAcrossReplicas(t *testing.T) {
 	requireKeyStatus(t, patchSelfKey(p, bob, k1.ID, fmt.Sprintf(`"%d"`, v.Revision), `{"fleetUIDs":["uid-deep"]}`), 200)
 	post(p, k1.Value, "fast-model", 403)
 	post(p, k1.Value, "deep", 503)
-	publishManagedKey(t, s.fleetAccess, "bob-uid", k1, 3)
+	publishManagedKey(t, s.fleetAccess, "bob-uid", k1)
 	post(h, k1.Value, "deep", 200)
 	requireKeyStatus(t, do(p, "DELETE", selfKeyPath+"/"+k1.ID, bob, ""), 204)
 	post(h, k1.Value, "deep", 401)

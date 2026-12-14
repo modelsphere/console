@@ -68,10 +68,10 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
     maskedValue: "ms_exis***",
     fleetUIDs: [removed.fleetUID],
     revision: 4,
-    fleets: [{ ...removed, state: "pending" }],
+    fleets: [removed],
     expired: false,
   };
-  const fresh: ApiKey = { ...existing, id: "created", name: "New key", fleetUIDs: [active.fleetUID], fleets: [{ ...active, state: "effective" }], revision: 1 };
+  const fresh: ApiKey = { ...existing, id: "created", name: "New key", fleetUIDs: [active.fleetUID], fleets: [active], revision: 1 };
   let list = [existing];
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith("/me/apikeys/scope-options")) {
@@ -83,7 +83,7 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
     }
     if (init.method === "PATCH") {
       const fleetUIDs = JSON.parse(String(init.body)).fleetUIDs as string[];
-      const updated = { ...existing, fleetUIDs, fleets: fleetUIDs.map(() => ({ ...active, state: "effective" })), revision: list[0].revision! + 1 };
+      const updated = { ...existing, fleetUIDs, fleets: fleetUIDs.map(() => active), revision: list[0].revision! + 1 };
       list = [updated, fresh];
       return Response.json(updated);
     }
@@ -246,7 +246,7 @@ it("uses the returned revision when reopening an edit before list refresh comple
       etags.push(etag);
       if (etag !== `"${server.revision}"`) return Response.json({ error: "Scope changed" }, { status: 412 });
       const { fleetUIDs } = JSON.parse(String(init.body)) as { fleetUIDs: string[] };
-      server = { ...server, revision: server.revision! + 1, fleetUIDs, fleets: fleetUIDs.map(() => ({ ...f, state: "effective" })) };
+      server = { ...server, revision: server.revision! + 1, fleetUIDs, fleets: fleetUIDs.map(() => f) };
       return Response.json(server);
     }
     if (listReads++ === 0) return Response.json({ items: [record] });
@@ -302,7 +302,7 @@ it("views an expired key's latest authorized scope without offering edits or sub
   };
   const current: ApiKey = {
     ...record, revision: 3, fleetUIDs: ["fresh-uid"],
-    fleets: [{ fleetUID: "fresh-uid", fleetName: "fresh-fleet", namespace: "models", defaultName: "fresh-model", state: "pending" }],
+    fleets: [{ fleetUID: "fresh-uid", fleetName: "fresh-fleet", namespace: "models", defaultName: "fresh-model" }],
   };
   const fetchMock = vi.fn(async (path: string, init: RequestInit) => {
     expect(init.method).toBe("GET");
@@ -322,7 +322,9 @@ it("views an expired key's latest authorized scope without offering edits or sub
   await waitForView(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("fresh-model"));
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("models/fresh-fleet");
-  expect(dialog.textContent).toContain("Syncing");
+  expect(dialog.querySelector('[data-slot="badge"]')).toBeNull();
+  expect(dialog.textContent).not.toContain("Syncing");
+  expect(dialog.textContent).not.toContain("Authorization synced");
   expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
   expect([...dialog.querySelectorAll("button")].some((el) => el.textContent?.trim() === "Save")).toBe(false);
   expect(fetchMock.mock.calls.some(([path]) => path.endsWith("/me/apikeys/expired-key"))).toBe(true);
@@ -343,7 +345,7 @@ it("reloads a concurrently changed scope before retrying an edit", async () => {
       etags.push(new Headers(init.headers).get("If-Match"));
       return etags.length === 1 ? Response.json({ error: "Scope changed" }, { status: 412 }) : Response.json({ ...record, revision: 3 });
     }
-    if (path.endsWith("/one")) return Response.json({ ...record, revision: 2, fleetUIDs: [f.fleetUID], fleets: [{ ...f, state: "pending" }] });
+    if (path.endsWith("/one")) return Response.json({ ...record, revision: 2, fleetUIDs: [f.fleetUID], fleets: [f] });
     return Response.json({ items: [{ ...record, revision: etags.length ? 2 : 1 }] });
   }));
   const host = document.body.appendChild(document.createElement("div"));

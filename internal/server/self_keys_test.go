@@ -208,19 +208,12 @@ func TestModelAccessListsOnlyServingKeys(t *testing.T) {
 		}
 	}
 
-	// Controller acceptance is reflected in key management but two of three
-	// gateways have confirmed the binding, so invocation must not advertise it.
-	publishManagedKey(t, a, "admin-uid", key, 2)
+	check(false)
+	publishManagedKey(t, a, "admin-uid", key)
 	managed, err := s.keyStore.GetActiveOwned(ctx, router.KeyOwner{UID: "admin-uid", SiteID: "site-a"}, key.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope, err := a.KeyScope(ctx, managed)
-	if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].State != "effective" {
-		t.Fatalf("authorization should be synchronized: %+v %v", scope, err)
-	}
-	check(false)
-	publishManagedKey(t, a, "admin-uid", key, 3)
 	check(true)
 
 	fleet, err := a.getFleet(ctx, "fast", "fleet-uid")
@@ -235,9 +228,9 @@ func TestModelAccessListsOnlyServingKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
-	scope, err = a.KeyScope(ctx, managed)
-	if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].State != "effective" {
-		t.Fatalf("unready Fleet should not change authorization synchronization: %+v %v", scope, err)
+	scope, err := a.KeyScope(ctx, managed)
+	if err != nil || len(scope.Fleets) != 1 {
+		t.Fatalf("unready Fleet should not change selected scope: %+v %v", scope, err)
 	}
 }
 
@@ -328,7 +321,6 @@ func TestSelfAPIKeyProvisionFailureCleansPartialSecret(t *testing.T) {
 	if err := s.kube.WriteSecret(ctx, "console", "console-api-keys", data, false, rv); err != nil {
 		t.Fatal(err)
 	}
-	s.fleetAccess.gatewayCheck = func(context.Context) ([]gatewayReplicaConfig, error) { return []gatewayReplicaConfig{{}}, nil }
 	peer := router.NewStore(s.kube, "console", "console-api-keys", s.log)
 	if err := peer.CleanManagedKeys(ctx, "site-a", s.fleetAccess, func(context.Context, router.Key) (bool, error) { return true, nil }); err != nil {
 		t.Fatal(err)

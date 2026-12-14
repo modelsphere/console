@@ -24,7 +24,7 @@ import (
 
 // TestPerKeyLiveHigress requires an explicitly selected, disposable kind cluster and
 // existing ready protected Fleets backed by an OpenAI-compatible chat service.
-// It uses the production gateway verifier and never changes the selected Fleets.
+// It checks real inference traffic and never changes the selected Fleets.
 func TestPerKeyLiveHigress(t *testing.T) {
 	fleets := os.Getenv("MODELSPHERE_PERKEY_LIVE_FLEETS")
 	if fleets == "" {
@@ -56,7 +56,7 @@ func TestPerKeyLiveHigress(t *testing.T) {
 		t.Fatal("invalid gateway Service port")
 	}
 	host := service + "." + gatewayNS + ".svc"
-	site := config.FleetAccess{Site: "kind-live", Namespace: ns, GatewayNamespace: gatewayNS, GatewayService: service, GatewayServicePort: int32(port), GatewayURL: defaultEnv("GATEWAY_URL", fmt.Sprintf("http://%s:%d", host, port)), PublicBaseURL: "http://console.test/v1"}
+	site := config.FleetAccess{Site: "kind-live", Namespace: ns, GatewayNamespace: gatewayNS, GatewayURL: defaultEnv("GATEWAY_URL", fmt.Sprintf("http://%s:%d", host, port)), PublicBaseURL: "http://console.test/v1"}
 	u, err := site.InferenceGateway()
 	if err != nil {
 		t.Fatal(err)
@@ -98,22 +98,29 @@ func TestPerKeyLiveHigress(t *testing.T) {
 	t.Cleanup(gateway.CloseIdleConnections)
 	gatewayDenies := func(model, value string) {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": "Reply OK."}}})
-		r, err := http.NewRequestWithContext(ctx, "POST", u.JoinPath("v1/chat/completions").String(), strings.NewReader(string(b)))
-		if err != nil {
+		wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		if err := pollLiveGateway(wait, func(check context.Context) error {
+			b, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": "Reply OK."}}})
+			r, err := http.NewRequestWithContext(check, "POST", u.JoinPath("v1/chat/completions").String(), strings.NewReader(string(b)))
+			if err != nil {
+				return err
+			}
+			r.Header.Set("Content-Type", "application/json")
+			if value != "" {
+				r.Header.Set("Authorization", "Bearer "+value)
+			}
+			res, err := gateway.Do(r)
+			if err != nil {
+				return err
+			}
+			defer res.Body.Close()
+			if res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusUnauthorized {
+				return fmt.Errorf("ungranted gateway request for %q: got HTTP %d", model, res.StatusCode)
+			}
+			return nil
+		}); err != nil {
 			t.Fatal(err)
-		}
-		r.Header.Set("Content-Type", "application/json")
-		if value != "" {
-			r.Header.Set("Authorization", "Bearer "+value)
-		}
-		res, err := gateway.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("ungranted gateway request for %q: got HTTP %d", model, res.StatusCode)
 		}
 	}
 	req := func(ctx context.Context, method, path, credential, body string) *httptest.ResponseRecorder {
@@ -151,7 +158,7 @@ func TestPerKeyLiveHigress(t *testing.T) {
 			return err
 		}
 		if len(all.Items) != 0 || len(secrets.Items) != 0 {
-			return fmt.Errorf("test-owned resources awaiting withdrawal: %d consumers, %d Secrets", len(all.Items), len(secrets.Items))
+			return fmt.Errorf("test-owned resources awaiting removal: %d consumers, %d Secrets", len(all.Items), len(secrets.Items))
 		}
 		return nil
 	}
@@ -170,9 +177,6 @@ func TestPerKeyLiveHigress(t *testing.T) {
 		wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		err := pollLiveGateway(wait, func(check context.Context) error {
-			if err := a.confirmGatewayBindings(check); err != nil {
-				return err
-			}
 			res := req(check, "GET", "/v1/models", k.Value, "")
 			if res.Code != 200 {
 				return fmt.Errorf("model discovery HTTP %d", res.Code)
@@ -197,37 +201,44 @@ func TestPerKeyLiveHigress(t *testing.T) {
 					v, _ := x.(map[string]any)
 					t.Logf("consumer condition: %v=%v reason=%v", v["type"], v["status"], v["reason"])
 				}
-				if expected != "" {
-					cm, err := a.configMaps().Get(ctx, a.confirmationName(c, expected), meta.GetOptions{})
-					if err == nil {
-						var proof bindingConfirmation
-						if json.Unmarshal([]byte(cm.Data["confirmation.json"]), &proof) == nil {
-							t.Logf("gateway confirmations for %q: %d of %d replicas", expected, proof.ConfirmedReplicas, proof.ExpectedReplicas)
-						}
-					}
-				}
 			}
-			t.Fatalf("gateway confirmation: %v", err)
+			t.Fatalf("controller-backed model discovery: %v", err)
 		}
 	}
 	chat := func(k createdKey, model string, want int) {
 		t.Helper()
+		check := func(query context.Context) error {
+			b, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": "Reply OK."}}, "max_tokens": 8})
+			rec := req(query, "POST", "/v1/chat/completions", k.Value, string(b))
+			if rec.Code != want {
+				var e struct{ Error struct{ Code string } }
+				_ = json.Unmarshal(rec.Body.Bytes(), &e)
+				return fmt.Errorf("chat for %q returned HTTP %d (code %q), want %d", model, rec.Code, e.Error.Code, want)
+			}
+			if want == 200 {
+				var result struct {
+					Choices []struct{ Message struct{ Role string } }
+				}
+				if json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Choices) == 0 || result.Choices[0].Message.Role != "assistant" {
+					return fmt.Errorf("gateway response is not an OpenAI chat completion")
+				}
+			}
+			return nil
+		}
+		// Controller publication can precede gateway application; only this live
+		// integration test waits for real inference traffic to succeed.
+		if want == 200 {
+			wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			if err := pollLiveGateway(wait, check); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
 		query, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		b, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": "Reply OK."}}, "max_tokens": 8})
-		rec := req(query, "POST", "/v1/chat/completions", k.Value, string(b))
-		if rec.Code != want {
-			var e struct{ Error struct{ Code string } }
-			_ = json.Unmarshal(rec.Body.Bytes(), &e)
-			t.Fatalf("chat for %q returned HTTP %d (code %q), want %d", model, rec.Code, e.Error.Code, want)
-		}
-		if want == 200 {
-			var result struct {
-				Choices []struct{ Message struct{ Role string } }
-			}
-			if json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Choices) == 0 || result.Choices[0].Message.Role != "assistant" {
-				t.Fatal("gateway response is not an OpenAI chat completion")
-			}
+		if err := check(query); err != nil {
+			t.Fatal(err)
 		}
 	}
 	for i, k := range []createdKey{k1, k2} {
@@ -285,7 +296,7 @@ func TestPerKeyLiveHigress(t *testing.T) {
 		}
 		return nil
 	}); err != nil {
-		t.Fatalf("gateway withdrawal: %v", err)
+		t.Fatalf("consumer and credential cleanup: %v", err)
 	}
 	gatewayDenies(models[len(models)-1], k1.Value)
 	t.Logf("real gateway verified for %s via %s/%s:%d; create, change scope, delete and second-key isolation passed", strings.Join(models, ", "), gatewayNS, service, port)

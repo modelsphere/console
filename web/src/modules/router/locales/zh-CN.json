@@ -60,9 +60,6 @@
       "replayed": "这把 Key 已签发。若未保存密钥值，请删除后重新创建。"
     },
     "search": "搜索名称",
-    "effective": "授权已同步",
-    "pending": "待同步",
-    "unavailable": "不可用",
     "emptyScope": "这把 Key 尚未授权任何模型。",
     "provisioning": "正在创建消费者…"
   }

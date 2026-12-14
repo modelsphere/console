@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/modelsphere/console/internal/config"
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -50,7 +48,6 @@ type fleetAccessService struct {
 	fleets       dynamic.ResourceInterface
 	consumers    dynamic.ResourceInterface
 	now          func() time.Time
-	gatewayCheck func(context.Context) ([]gatewayReplicaConfig, error)
 }
 
 func newFleetAccess(s *Server, site config.FleetAccess) *fleetAccessService {
@@ -249,56 +246,4 @@ func publishedBinding(obj *unstructured.Unstructured, binding fleetBinding) (boo
 		return false, reason
 	}
 	return false, ""
-}
-
-type bindingConfirmation struct {
-	PodSet             string    `json:"podSet"`
-	ConsumerUID        string    `json:"consumerUID"`
-	ConsumerGeneration int64     `json:"consumerGeneration"`
-	FleetUID           string    `json:"fleetUID"`
-	FleetGeneration    int64     `json:"fleetGeneration"`
-	CredentialUID      string    `json:"credentialUID"`
-	CredentialRevision string    `json:"credentialRevision"`
-	ExpectedReplicas   int       `json:"expectedReplicas"`
-	ConfirmedReplicas  int       `json:"confirmedReplicas"`
-	VerifiedAt         time.Time `json:"verifiedAt"`
-	ExpiresAt          time.Time `json:"expiresAt"`
-}
-
-func (a *fleetAccessService) confirmationName(obj *unstructured.Unstructured, alias string) string {
-	return "fleet-confirm-" + accessDigest(a.installation, a.site.GatewayNamespace, string(obj.GetUID()), alias)
-}
-
-func (a *fleetAccessService) readConfirmation(ctx context.Context, consumer, fleet *unstructured.Unstructured, secret *corev1.Secret, alias string, currentPods func() (string, error)) (*bindingConfirmation, error) {
-	if consumer.GetUID() == "" || secret.UID == "" || secret.ResourceVersion == "" {
-		return nil, nil
-	}
-	cm, err := a.configMaps().Get(ctx, a.confirmationName(consumer, alias), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var proof bindingConfirmation
-	if cm.Labels[accessLabel] != a.installation || json.Unmarshal([]byte(cm.Data["confirmation.json"]), &proof) != nil {
-		return nil, errors.New("invalid Fleet binding confirmation")
-	}
-	now := a.now()
-	current := proof.ConsumerUID == string(consumer.GetUID()) && proof.ConsumerGeneration == consumer.GetGeneration() &&
-		proof.FleetUID == string(fleet.GetUID()) && proof.FleetGeneration == fleet.GetGeneration() &&
-		proof.CredentialUID == string(secret.UID) && proof.CredentialRevision == secret.ResourceVersion &&
-		proof.ExpectedReplicas > 0 && proof.ConfirmedReplicas >= 0 && proof.ConfirmedReplicas <= proof.ExpectedReplicas &&
-		!proof.VerifiedAt.IsZero() && !proof.VerifiedAt.After(now) && now.Before(proof.ExpiresAt)
-	if !current || proof.PodSet == "" {
-		return nil, nil
-	}
-	set, err := currentPods()
-	if err != nil {
-		return nil, err
-	}
-	if set != proof.PodSet {
-		return nil, nil
-	}
-	return &proof, nil
 }

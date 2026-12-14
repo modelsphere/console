@@ -53,14 +53,12 @@ type Router struct {
 }
 
 type FleetAccess struct {
-	Site               string `yaml:"site"`
-	Namespace          string `yaml:"namespace"`
-	GatewayNamespace   string `yaml:"gatewayNamespace"`
-	GatewayURL         string `yaml:"gatewayURL,omitempty"`
-	GatewayService     string `yaml:"gatewayService,omitempty"`
-	GatewayServicePort int32  `yaml:"gatewayServicePort,omitempty"`
-	PublicBaseURL      string `yaml:"publicBaseURL,omitempty"`
-	CleanupTokenEnv    string `yaml:"cleanupTokenEnv,omitempty"`
+	Site             string `yaml:"site"`
+	Namespace        string `yaml:"namespace"`
+	GatewayNamespace string `yaml:"gatewayNamespace"`
+	GatewayURL       string `yaml:"gatewayURL,omitempty"`
+	PublicBaseURL    string `yaml:"publicBaseURL,omitempty"`
+	CleanupTokenEnv  string `yaml:"cleanupTokenEnv,omitempty"`
 }
 
 // InferenceGateway is the trusted Higress origin; it serves the original /v1 path.
@@ -291,12 +289,6 @@ func (c *Config) Validate() error {
 		}
 		if c.Router.SelfAPIKeysSite != "" && fleet.GatewayURL == "" {
 			return fmt.Errorf("%s: router.selfAPIKeysSite requires router.fleetAccess.gatewayURL", c.origin())
-		}
-		if fleet.GatewayServicePort < 0 || fleet.GatewayServicePort > 65535 {
-			return fmt.Errorf("%s: router.fleetAccess.gatewayServicePort must be a valid TCP port", c.origin())
-		}
-		if fleet.GatewayService != "" && !dnsLabel(fleet.GatewayService) {
-			return fmt.Errorf("%s: router.fleetAccess.gatewayService must be a Service name", c.origin())
 		}
 		if fleet.GatewayURL != "" {
 			if _, err := fleet.InferenceGateway(); err != nil {

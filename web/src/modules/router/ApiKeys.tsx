@@ -60,7 +60,7 @@ function KeyManagement({ self, account, cleanup, onSwitch }: {
   const keysQuery = ["router", "apikeys", self, account] as const;
   const { data, isFetching, error, refetch } = useQuery({
     queryKey: keysQuery, queryFn: () => api.listKeys(self),
-    refetchInterval: (query) => self && query.state.data?.items.some((k) => k.state === "creating" || k.fleets?.some((f) => f.state === "pending")) ? 5000 : false,
+    refetchInterval: (query) => self && query.state.data?.items.some((k) => k.state === "creating") ? 5000 : false,
   });
   const [editor, setEditor] = useState<ApiKey | "create" | null>(null);
   const [viewingScope, setViewingScope] = useState<ApiKey | null>(null);
@@ -208,12 +208,11 @@ function ScopeDialog({ apiKey, self, account, onClose }: { apiKey: ApiKey; self:
         {current.expired && <Alert variant="warning"><AlertDescription>{t("apiKeys.scopeExpired")}</AlertDescription></Alert>}
         {self ? current.state === "creating" ? <p className="text-sm text-muted-foreground">{t("apiKeys.provisioning")}</p> : current.fleets?.length ? (
           <ul className="max-h-72 space-y-2 overflow-y-auto">
-            {current.fleets.map((fleet) => <li key={fleet.fleetUID} className="flex items-start justify-between gap-3 rounded-md border p-3">
+            {current.fleets.map((fleet) => <li key={fleet.fleetUID} className="rounded-md border p-3">
               <div className="min-w-0">
                 <p className="break-all font-mono text-sm">{fleet.defaultName}</p>
                 <p className="break-all text-xs text-muted-foreground">{fleet.namespace}/{fleet.fleetName}</p>
               </div>
-              <Badge variant="secondary">{t(fleet.state === "effective" ? "apiKeys.effective" : fleet.state === "pending" ? "apiKeys.pending" : "apiKeys.unavailable")}</Badge>
             </li>)}
           </ul>
         ) : <p className="text-sm text-muted-foreground">{t("apiKeys.emptyScope")}</p> : current.models?.length ? (

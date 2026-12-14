@@ -10,8 +10,6 @@ import (
 	"k8s.io/client-go/tools/leaderelection/resourcelock"
 )
 
-// Only one replica needs to read gateway dumps and reconcile the site's keys.
-// User requests on every replica still read the shared authorization state.
 func (s *Server) runKeyMaintenance(ctx context.Context) {
 	a := s.fleetAccess
 	lock := &resourcelock.LeaseLock{
@@ -23,7 +21,7 @@ func (s *Server) runKeyMaintenance(ctx context.Context) {
 		e, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
 			Lock: lock, LeaseDuration: 15 * time.Second, RenewDeadline: 10 * time.Second, RetryPeriod: 2 * time.Second,
 			Callbacks: leaderelection.LeaderCallbacks{
-				OnStartedLeading: func(leader context.Context) { go s.runKeyCleanup(leader); a.runGatewayConfirmations(leader) },
+				OnStartedLeading: func(leader context.Context) { s.runKeyCleanup(leader) },
 				OnStoppedLeading: func() {},
 			},
 		})

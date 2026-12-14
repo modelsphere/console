@@ -141,6 +141,11 @@ func TestHelmFleetAccessPinsTargetNamespaces(t *testing.T) {
 		!strings.Contains(out, "namespace: modelsphere") || !strings.Contains(out, `resourceNames: ["kube-system"]`) {
 		t.Fatalf("Fleet access RBAC: %v, %s", err, out)
 	}
+	for _, forbidden := range []string{"-gateway-verify", "endpointslices", "pods/portforward", "namespace: higress-system"} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("Fleet access must not grant gateway inspection permissions (%s): %s", forbidden, out)
+		}
+	}
 }
 
 func TestHelmManagedInferenceWithoutLegacyGateway(t *testing.T) {

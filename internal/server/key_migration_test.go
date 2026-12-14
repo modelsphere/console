@@ -169,7 +169,7 @@ func TestA08KeyMigrationKeepsLegacyUntilNewKeyWorks(t *testing.T) {
 		assertInventory(replica, 3)
 	}
 	fresh := issueManagedFleetKey(t, h, bob, "fresh", "fleet-uid")
-	publishManagedKey(t, s.fleetAccess, "bob-uid", fresh, 3)
+	publishManagedKey(t, s.fleetAccess, "bob-uid", fresh)
 	consumerCredential.Store("Bearer " + fresh.Value)
 	for _, replica := range replicas {
 		requireKeyStatus(t, do(replica, "GET", "/v1/models/fast-model", fresh.Value, ""), 200)

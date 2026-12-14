@@ -15,7 +15,7 @@ export interface ApiKey {
   // Only legacy keys use the list of model names.
   models?: string[];
   fleetUIDs?: string[];
-  fleets?: (FleetOption & { state: string })[];
+  fleets?: FleetOption[];
   state?: "creating" | "active" | "deleting" | "deleted";
   revision?: number;
   createdBy: string;

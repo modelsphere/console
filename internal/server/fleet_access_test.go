@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -12,18 +11,15 @@ import (
 	"github.com/modelsphere/console/internal/iam"
 	"github.com/modelsphere/console/internal/router"
 	core "k8s.io/api/core/v1"
-	discoveryv1 "k8s.io/api/discovery/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	ktest "k8s.io/client-go/testing"
-	"time"
 )
 
 const testFleet = routerAPIPrefix + "/sites/site-a/namespaces/models/fleets/fast"
@@ -48,7 +44,7 @@ func fleetTestServerWithBackends(t *testing.T, loseReply *bool, gateway, legacyG
 		Backends: []config.Backend{{Name: "llm", Prefix: "/api/llm", URL: legacyGateway}},
 		Router: config.Router{
 			Secret: "console/console-api-keys", Backend: "llm", SelfAPIKeysSite: "site-a",
-			FleetAccess: &config.FleetAccess{Site: "site-a", Namespace: "models", GatewayNamespace: "higress-system", GatewayService: "higress-gateway", GatewayServicePort: 80, GatewayURL: gateway, PublicBaseURL: "https://console.example/v1"},
+			FleetAccess: &config.FleetAccess{Site: "site-a", Namespace: "models", GatewayNamespace: "higress-system", GatewayURL: gateway, PublicBaseURL: "https://console.example/v1"},
 		},
 	}
 	fleet := &unstructured.Unstructured{Object: map[string]any{
@@ -98,17 +94,6 @@ func fleetTestServerWithBackends(t *testing.T, loseReply *bool, gateway, legacyG
 		&core.Namespace{ObjectMeta: meta.ObjectMeta{Name: "kube-system", UID: "test-cluster"}},
 		&core.Namespace{ObjectMeta: meta.ObjectMeta{Name: "models"}},
 	}
-	objects = append(objects, &core.Service{ObjectMeta: meta.ObjectMeta{Name: "higress-gateway", Namespace: "higress-system"}, Spec: core.ServiceSpec{Ports: []core.ServicePort{{Name: "http", Port: 80, Protocol: core.ProtocolTCP, TargetPort: intstr.FromInt32(8080)}}}})
-	ready := true
-	portName, port, protocol := "http", int32(8080), core.ProtocolTCP
-	endpoints := &discoveryv1.EndpointSlice{ObjectMeta: meta.ObjectMeta{Name: "higress-gateway-test", Namespace: "higress-system", Labels: map[string]string{discoveryv1.LabelServiceName: "higress-gateway"}}, AddressType: discoveryv1.AddressTypeIPv4, Ports: []discoveryv1.EndpointPort{{Name: &portName, Port: &port, Protocol: &protocol}}}
-	for i := 1; i <= 3; i++ {
-		name := "gateway-" + strconv.Itoa(i)
-		uid := types.UID("uid-" + name)
-		objects = append(objects, &core.Pod{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: "higress-system", UID: uid}, Status: core.PodStatus{ContainerStatuses: []core.ContainerStatus{{Name: "gateway", ContainerID: "containerd://process-" + name}}}})
-		endpoints.Endpoints = append(endpoints.Endpoints, discoveryv1.Endpoint{Addresses: []string{"127.0.0." + strconv.Itoa(i)}, Conditions: discoveryv1.EndpointConditions{Ready: &ready}, TargetRef: &core.ObjectReference{Kind: "Pod", Name: name, Namespace: "higress-system", UID: uid}})
-	}
-	objects = append(objects, endpoints)
 	kube := kubefake.NewSimpleClientset(objects...)
 
 	kube.PrependReactor("create", "secrets", func(action ktest.Action) (bool, runtime.Object, error) {
@@ -230,7 +215,7 @@ func TestKeyFleetResourcesIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.ConsumerUID == two.ConsumerUID || len(one.Fleets) != 1 || one.Fleets[0].State != "pending" || one.Revision != 1 || two.Revision != 1 {
+	if one.ConsumerUID == two.ConsumerUID || len(one.Fleets) != 1 || one.Revision != 1 || two.Revision != 1 {
 		t.Fatalf("unexpected initial scopes: %+v %+v", one, two)
 	}
 	k1.ConsumerUID = one.ConsumerUID
@@ -330,7 +315,7 @@ func TestKeyScopeTracksFleetIdentity(t *testing.T) {
 	}
 }
 
-func TestRemoveKeyWaitsForGatewayAndPreservesSibling(t *testing.T) {
+func TestRemoveKeyWaitsForConsumerDeletionAndPreservesSibling(t *testing.T) {
 	s := fleetTestServer(t, nil)
 	a := s.fleetAccess
 	ctx := t.Context()
@@ -347,20 +332,21 @@ func TestRemoveKeyWaitsForGatewayAndPreservesSibling(t *testing.T) {
 		t.Fatal(err)
 	}
 	two.ConsumerUID = sc.ConsumerUID
-	stale := gatewayReplicaConfig{consumers: map[string][32]byte{a.consumerName(one.ID): {}}}
-	current := gatewayReplicaConfig{consumers: map[string][32]byte{a.consumerName(two.ID): {}}}
-	replicas := []gatewayReplicaConfig{current, stale}
-	a.gatewayCheck = func(context.Context) ([]gatewayReplicaConfig, error) { return replicas, nil }
+	pending := true
+	dyn := s.kube.Dynamic().(*dynamicfake.FakeDynamicClient)
+	dyn.PrependReactor("delete", "apiconsumers", func(action ktest.Action) (bool, runtime.Object, error) {
+		if pending && action.(ktest.DeleteAction).GetName() == a.consumerName(one.ID) {
+			return true, nil, nil
+		}
+		return false, nil, nil
+	})
 	if err := a.RemoveKey(ctx, one); !errors.Is(err, router.ErrModelPending) {
-		t.Fatalf("premature credential cleanup: %v", err)
+		t.Fatalf("credential cleanup before consumer deletion: %v", err)
 	}
-	if _, err = a.getKeyConsumer(ctx, one); !apierrors.IsNotFound(err) {
-		t.Fatalf("consumer remains: %v", err)
+	if _, err := a.getKeyCredential(ctx, one); err != nil {
+		t.Fatalf("credential removed before consumer deletion: %v", err)
 	}
-	if _, err = a.getKeyCredential(ctx, one); err != nil {
-		t.Fatalf("secret removed before withdrawal: %v", err)
-	}
-	replicas = []gatewayReplicaConfig{current, current}
+	pending = false
 	if err = a.RemoveKey(ctx, one); err != nil {
 		t.Fatal(err)
 	}
@@ -535,20 +521,20 @@ func TestTemporaryDefaultNameConflictPreservesSelection(t *testing.T) {
 	}
 }
 
-func TestKeyScopeReportsAuthorizationSynchronization(t *testing.T) {
+func TestKeyBindingUsesControllerReadinessWithoutGatewayInspection(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		published  bool
 		stale      bool
 		rejected   bool
 		fleetReady bool
-		want       string
+		want       error
 	}{
-		{name: "awaiting publication", want: "pending"},
-		{name: "stale publication", published: true, stale: true, want: "pending"},
-		{name: "rejected binding", published: true, rejected: true, want: "rejected"},
-		{name: "no ready members", published: true, want: "effective"},
-		{name: "awaiting gateway confirmation", published: true, fleetReady: true, want: "effective"},
+		{name: "awaiting publication", want: router.ErrModelPending},
+		{name: "stale publication", published: true, stale: true, want: router.ErrModelPending},
+		{name: "rejected binding", published: true, rejected: true, want: router.ErrModelForbidden},
+		{name: "no ready members", published: true, want: router.ErrModelPending},
+		{name: "controller ready", published: true, fleetReady: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := fleetTestServer(t, nil)
@@ -591,95 +577,33 @@ func TestKeyScopeReportsAuthorizationSynchronization(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			typed := s.kube.Typed().(*kubefake.Clientset)
+			typed.ClearActions()
 			scope, err = a.KeyScope(ctx, key)
-			if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].State != tt.want {
-				t.Fatalf("authorization scope = %+v, error = %v; want %s", scope, err, tt.want)
+			if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].DefaultName != "fast-model" {
+				t.Fatalf("selected scope = %+v, error = %v", scope, err)
 			}
-			wantInference := router.ErrModelPending
-			if tt.rejected {
-				wantInference = router.ErrModelForbidden
+			data, err := json.Marshal(scope.Fleets)
+			if err != nil || strings.Contains(string(data), `"state"`) {
+				t.Fatalf("scope exposed a synchronization state: %s, %v", data, err)
 			}
-			if _, _, err := a.resolveKeyBindings(ctx, key, "fast-model"); !errors.Is(err, wantInference) {
-				t.Fatalf("inference error = %v; want %v", err, wantInference)
+			models, credential, err := a.resolveKeyBindings(ctx, key, "fast-model")
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("inference error = %v; want %v", err, tt.want)
+			}
+			if tt.want == nil && (len(models) != 1 || credential == nil) {
+				t.Fatalf("controller-ready binding was not resolved: %v, %v", models, credential)
+			}
+			for _, action := range typed.Actions() {
+				switch action.GetResource().Resource {
+				case "services", "endpointslices", "pods":
+					t.Fatalf("Console inspected gateway resources: %v", action)
+				case "configmaps":
+					if get, ok := action.(ktest.GetAction); ok && strings.HasPrefix(get.GetName(), "fleet-confirm-") {
+						t.Fatalf("Console read a gateway proof: %v", action)
+					}
+				}
 			}
 		})
 	}
-}
-
-func TestBindingProofRequiresCurrentGatewayProcesses(t *testing.T) {
-	s := fleetTestServer(t, nil)
-	a := s.fleetAccess
-	ctx := t.Context()
-	allowFleetUse(t, s, "bob", "fast")
-	key, value := resourceTestKey(t, s, "membership")
-	scope, err := a.ProvisionKey(ctx, key, value, []string{"fleet-uid"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	key.ConsumerUID = scope.ConsumerUID
-	obj, err := a.getKeyConsumer(ctx, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gen := obj.GetGeneration()
-	obj.Object["status"] = map[string]any{"observedGeneration": gen, "consumerName": obj.GetName(), "appliedGatewayNamespace": a.site.GatewayNamespace, "conditions": []any{condition("Programmed", gen)}, "models": []any{map[string]any{"name": "fast-model", "fleet": "fast", "accepted": true}}}
-	if _, err = a.consumers.UpdateStatus(ctx, obj, meta.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	sec, err := a.getKeyCredential(ctx, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := bindingConfirmation{ConsumerUID: key.ConsumerUID, ConsumerGeneration: gen, FleetUID: "fleet-uid", FleetGeneration: 1, CredentialUID: string(sec.UID), CredentialRevision: sec.ResourceVersion, ExpectedReplicas: 3, ConfirmedReplicas: 3, VerifiedAt: a.now().Add(-time.Second), ExpiresAt: a.now().Add(time.Minute)}
-	save := func() {
-		t.Helper()
-		proof.VerifiedAt = proof.VerifiedAt.Add(time.Millisecond)
-		if err := a.saveGatewayConfirmation(ctx, obj, "fast-model", proof); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check := func(want string) {
-		t.Helper()
-		scope, _, err := a.inspectKeyBindings(ctx, key, obj, "", true)
-		if err != nil || len(scope.Fleets) != 1 || scope.Fleets[0].State != want {
-			t.Fatalf("want %s, got %+v %v", want, scope, err)
-		}
-	}
-	save()
-	check("pending")
-	proof.PodSet, err = a.currentGatewayPodSet(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	save()
-	check("effective")
-	pods := s.kube.Typed().CoreV1().Pods("higress-system")
-	pod, err := pods.Get(ctx, "gateway-1", meta.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pod.Status.ContainerStatuses[0].ContainerID = "containerd://replacement-process"
-	if _, err = pods.UpdateStatus(ctx, pod, meta.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	check("pending")
-	if _, _, err := a.resolveKeyBindings(ctx, key, "fast-model"); !errors.Is(err, router.ErrModelPending) {
-		t.Fatalf("stale proof after process restart: %v", err)
-	}
-	proof.PodSet, err = a.currentGatewayPodSet(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	save()
-	check("effective")
-	eps := s.kube.Typed().DiscoveryV1().EndpointSlices("higress-system")
-	set, err := eps.Get(ctx, "higress-gateway-test", meta.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	set.Endpoints = set.Endpoints[:2]
-	if _, err = eps.Update(ctx, set, meta.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	check("pending")
 }
