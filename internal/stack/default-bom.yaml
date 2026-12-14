@@ -22,7 +22,6 @@ defaultStack:
   - llmscaleoperator
   - llm-slo
   - model-store
-  - model-files
   - inference-fleets
 
 components:
@@ -143,31 +142,21 @@ components:
   - group: modelsphere.dev
     name: model-store
     chart: model-store
-    version: 0.1.0
-    repository: oci://ghcr.io/modelsphere/charts
-    dependsOn:
-      - console
-    provides:
-      - model-store.modelsphere.dev/weights
-    imageMappings:
-      - repoPath: image.repository
-        tagPath: image.tag
-        image: model-store-agent
-        tag: "0.1.2"
-
-  - group: modelsphere.dev
-    name: model-files
-    chart: console-model-files
-    version: 0.1.0
+    version: 0.2.0
     repository: oci://ghcr.io/modelsphere/charts
     plugin: true
     selfRegisters: true
     dependsOn:
       - console
-      - model-store
+    provides:
+      - model-store.modelsphere.dev/weights
     imageMappings:
-      - repoPath: image.repository
-        tagPath: image.tag
+      - repoPath: agent.image.repository
+        tagPath: agent.image.tag
+        image: model-store-agent
+        tag: "0.1.2"
+      - repoPath: server.image.repository
+        tagPath: server.image.tag
         image: model-stored
         tag: "0.1.3"
 
