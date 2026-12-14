@@ -113,11 +113,55 @@ func (k *Kube) ensureServiceTunnel(ctx context.Context, namespace, service strin
 		return "", err
 	}
 
-	tunnel, err := k.openPodTunnel(ctx, namespace, podName, targetPort)
+	reqURL := k.typed.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(podName).
+		SubResource("portforward").
+		URL()
+
+	transport, upgrader, err := spdy.RoundTripperFor(k.cfg)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("create spdy transport: %w", err)
 	}
-	localAddr, stopCh := tunnel.localAddr, tunnel.stopCh
+	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, reqURL)
+
+	stopCh := make(chan struct{})
+	readyCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	errCh := make(chan error, 1)
+
+	fw, err := portforward.NewOnAddresses(dialer, []string{"127.0.0.1"}, []string{fmt.Sprintf("0:%d", targetPort)}, stopCh, readyCh, io.Discard, io.Discard)
+	if err != nil {
+		return "", fmt.Errorf("create port-forwarder for %s: %w", key, err)
+	}
+
+	go func() {
+		defer close(doneCh)
+		errCh <- fw.ForwardPorts()
+		k.tunnelsMu.Lock()
+		if cur, ok := k.tunnels[key]; ok && cur.doneCh == doneCh {
+			delete(k.tunnels, key)
+		}
+		k.tunnelsMu.Unlock()
+	}()
+
+	select {
+	case <-readyCh:
+	case err := <-errCh:
+		return "", fmt.Errorf("port-forward %s (%s:%d): %w", key, podName, targetPort, err)
+	case <-ctx.Done():
+		close(stopCh)
+		return "", ctx.Err()
+	}
+
+	ports, err := fw.GetPorts()
+	if err != nil || len(ports) == 0 {
+		close(stopCh)
+		return "", fmt.Errorf("read forwarded port for %s: %w", key, err)
+	}
+	localAddr := fmt.Sprintf("127.0.0.1:%d", ports[0].Local)
+	tunnel := &serviceTunnel{localAddr: localAddr, stopCh: stopCh, doneCh: doneCh}
 
 	k.tunnelsMu.Lock()
 	if k.tunnels == nil {
@@ -132,63 +176,7 @@ func (k *Kube) ensureServiceTunnel(ctx context.Context, namespace, service strin
 	}
 	k.tunnels[key] = tunnel
 	k.tunnelsMu.Unlock()
-	go func() {
-		<-tunnel.doneCh
-		k.tunnelsMu.Lock()
-		defer k.tunnelsMu.Unlock()
-		if k.tunnels[key] == tunnel {
-			delete(k.tunnels, key)
-		}
-	}()
 	return localAddr, nil
-}
-
-func (k *Kube) openPodTunnel(ctx context.Context, namespace, podName string, targetPort int32) (*serviceTunnel, error) {
-	key := tunnelKey(namespace, podName, targetPort)
-	reqURL := k.typed.CoreV1().RESTClient().Post().
-		Resource("pods").
-		Namespace(namespace).
-		Name(podName).
-		SubResource("portforward").
-		URL()
-
-	transport, upgrader, err := spdy.RoundTripperFor(k.cfg)
-	if err != nil {
-		return nil, fmt.Errorf("create spdy transport: %w", err)
-	}
-	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, reqURL)
-
-	stopCh := make(chan struct{})
-	readyCh := make(chan struct{})
-	doneCh := make(chan struct{})
-	errCh := make(chan error, 1)
-
-	fw, err := portforward.NewOnAddresses(dialer, []string{"127.0.0.1"}, []string{fmt.Sprintf("0:%d", targetPort)}, stopCh, readyCh, io.Discard, io.Discard)
-	if err != nil {
-		return nil, fmt.Errorf("create port-forwarder for %s: %w", key, err)
-	}
-
-	go func() {
-		defer close(doneCh)
-		errCh <- fw.ForwardPorts()
-	}()
-
-	select {
-	case <-readyCh:
-	case err := <-errCh:
-		return nil, fmt.Errorf("port-forward %s (%s:%d): %w", key, podName, targetPort, err)
-	case <-ctx.Done():
-		close(stopCh)
-		return nil, ctx.Err()
-	}
-
-	ports, err := fw.GetPorts()
-	if err != nil || len(ports) == 0 {
-		close(stopCh)
-		return nil, fmt.Errorf("read forwarded port for %s: %w", key, err)
-	}
-	localAddr := fmt.Sprintf("127.0.0.1:%d", ports[0].Local)
-	return &serviceTunnel{localAddr: localAddr, stopCh: stopCh, doneCh: doneCh}, nil
 }
 
 func (k *Kube) resolveServiceTarget(ctx context.Context, namespace, service string, port int32) (string, int32, error) {
