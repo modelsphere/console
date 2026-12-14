@@ -2,40 +2,56 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button, Card, CardContent, CardHeader, CardTitle, Label, PageBanner } from "@modelsphere/ui";
 import { Eraser, FlaskConical } from "lucide-react";
-import { buildPayload } from "@/modules/playground/api";
-import { AuthKeySelect } from "@/modules/playground/components/AuthKeySelect";
+import { buildPayload, type InferenceCredential } from "@/modules/playground/api";
+import { AuthKeySelect, ManagedKeySelect } from "@/modules/playground/components/AuthKeySelect";
 import { Composer } from "@/modules/playground/components/Composer";
-import { ModelSelect, NoModels, useModels, useTarget } from "@/modules/playground/components/ModelSelect";
+import { ModelSelect, NoModels, useModels } from "@/modules/playground/components/ModelSelect";
 import { ParamsPanel } from "@/modules/playground/components/ParamsPanel";
 import { Transcript } from "@/modules/playground/components/Transcript";
 import { ViewCode } from "@/modules/playground/components/ViewCode";
-import { tNodes } from "@/shell";
+import { tNodes, useAuth } from "@/shell";
 import { useT } from "@/modules/playground/i18n";
 import { DEFAULT_FORM, toChatParams, type ParamsForm } from "@/modules/playground/params";
 import { findPreferredTarget, targetLabel } from "@/modules/playground/targets";
 import { historyOf, modelsHint, useChat } from "@/modules/playground/useChat";
 
 export function Chat() {
+  const { me } = useAuth();
+  return <ChatPage key={JSON.stringify([me?.uid ?? me?.name, me?.managedInference])} managed={Boolean(me?.managedInference)} />;
+}
+
+function ChatPage({ managed }: { managed: boolean }) {
   const t = useT();
   const [searchParams] = useSearchParams();
   const requestedModel = searchParams.get("model")?.trim() ?? "";
-  const requestedRoute = searchParams.get("route")?.trim() ?? "";
-  const models = useModels();
+  const requestedRoute = managed ? "" : searchParams.get("route")?.trim() ?? "";
   const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
+  const [credential, setCredential] = useState<{ key?: InferenceCredential; revision: number }>({ revision: 0 });
+  const models = useModels(managed, credential.key, credential.revision);
+  const visibleModels = models.isSuccess ? models.data : undefined;
   const [form, setForm] = useState<ParamsForm>(DEFAULT_FORM);
   const appliedQueryRef = useRef<string | null>(null);
   // model is the selected target id; target is that service/deployment while it
   // is still listed and ready.
-  const target = useTarget(model);
+  const target = credential.key === "" ? undefined : visibleModels?.find((m) => m.id === model && m.ready);
+  const route = managed ? undefined : target?.route ?? target?.id;
   const params = useMemo(
-    () => toChatParams(target?.model ?? "", form, target?.route ?? target?.id),
-    [target?.model, target?.route, target?.id, form],
+    () => toChatParams(target?.model ?? "", form, route),
+    [target?.model, form, route],
   );
-  const chat = useChat(params, apiKey);
+  const chat = useChat(params, credential.key);
+  const changeCredential = (key: InferenceCredential | undefined) => {
+    if (key === credential.key) return;
+    setCredential((previous) => ({ key, revision: previous.revision + 1 }));
+    if (managed) {
+      setModel("");
+      appliedQueryRef.current = null;
+      chat.clear();
+    }
+  };
 
   useEffect(() => {
-    if (!models.data?.length) return;
+    if (!visibleModels?.length) return;
     const queryKey = `${requestedModel}|${requestedRoute}`;
     const hasQuery = Boolean(requestedModel || requestedRoute);
 
@@ -43,24 +59,24 @@ export function Chat() {
       appliedQueryRef.current = null;
     } else if (appliedQueryRef.current !== queryKey) {
       appliedQueryRef.current = queryKey;
-      const preferred = findPreferredTarget(models.data, requestedModel, requestedRoute);
+      const preferred = findPreferredTarget(visibleModels, requestedModel, requestedRoute);
       if (preferred) {
         setModel(preferred.id);
         return;
       }
     }
 
-    if (!model) {
-      const first = models.data.find((m) => m.ready)?.id;
+    if (!model || (managed && !visibleModels.some((m) => m.id === model))) {
+      const first = visibleModels.find((m) => m.ready)?.id;
       if (first) setModel(first);
     }
-  }, [models.data, model, requestedModel, requestedRoute]);
+  }, [visibleModels, managed, model, requestedModel, requestedRoute]);
 
   const requestedMissing =
     Boolean(requestedModel || requestedRoute) &&
-    models.isSuccess &&
-    models.data.some((m) => m.ready) &&
-    !findPreferredTarget(models.data, requestedModel, requestedRoute);
+    visibleModels &&
+    visibleModels.some((m) => m.ready) &&
+    !findPreferredTarget(visibleModels, requestedModel, requestedRoute);
 
   const payload = () => buildPayload(historyOf(chat.turns), params);
 
@@ -88,12 +104,20 @@ export function Chat() {
             </CardHeader>
             <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4">
               <div className="space-y-2">
+                <Label htmlFor="pg-auth-key">{t("auth.label")}</Label>
+                {managed ? <ManagedKeySelect id="pg-auth-key" onChange={changeCredential} /> : <AuthKeySelect id="pg-auth-key" onChange={changeCredential} />}
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="pg-model">{t("chat.model")}</Label>
-                <ModelSelect id="pg-model" value={model} onChange={setModel} />
+                <ModelSelect id="pg-model" value={target?.id ?? ""} onChange={setModel} list={visibleModels ?? []} loading={models.isLoading} />
                 {models.error ? (
                   <p className="text-xs text-destructive">{modelsHint(t, models.error)}</p>
-                ) : models.data && !models.data.some((m) => m.ready) ? (
-                  <NoModels />
+                ) : visibleModels && !visibleModels.some((m) => m.ready) ? (
+                  managed ? (
+                    <p className="text-xs text-muted-foreground">{t("modelSelect.noneForCredential")}</p>
+                  ) : (
+                    <NoModels list={visibleModels} />
+                  )
                 ) : (
                   <>
                     {requestedMissing ? (
@@ -101,13 +125,9 @@ export function Chat() {
                         {t("modelSelect.requestedNotReady", { model: requestedModel || requestedRoute })}
                       </p>
                     ) : null}
-                    <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p>
+                    {!managed ? <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p> : null}
                   </>
                 )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="pg-auth-key">{t("auth.label")}</Label>
-                <AuthKeySelect id="pg-auth-key" onChange={setApiKey} />
               </div>
               <ParamsPanel form={form} onChange={setForm} idPrefix="pg" />
               <p className="text-xs text-muted-foreground">{t("chat.sessionHint")}</p>
@@ -130,7 +150,7 @@ export function Chat() {
                   <p className="text-sm text-muted-foreground">
                     {target ? tNodes(t, "chat.emptyWithModel", { model: <span className="font-mono text-foreground">{targetLabel(target)}</span> }) : t("chat.emptyTitle")}
                   </p>
-                  <p className="max-w-md text-xs text-muted-foreground">{t("chat.emptyHint")}</p>
+                  <p className="max-w-md text-xs text-muted-foreground">{t(managed ? "chat.managedHint" : "chat.emptyHint")}</p>
                 </div>
               }
             />

@@ -182,6 +182,16 @@ playground:
 # not recorded on the keys.
 router:
   enabled: true
+  # Prepare this site for migration after upgrading all Console replicas.
+  # Remove legacy keys and use the Key migration API to retire the shared backend.
+  selfAPIKeysSite: ""
+  # Enable Fleet access management for one namespace and gateway on this cluster.
+  # site: site-a, namespace: models, gatewayNamespace: higress-system
+  # gatewayURL is the trusted Higress origin, publicBaseURL is Console's public /v1.
+  # Restrict the protected gateway's inference ports to Console at the site.
+  # For an external origin set gatewayService to its backing Kubernetes Service.
+  # gatewayServicePort overrides the gatewayURL port when the load balancer remaps it.
+  fleetAccess: {}
   # Largest /v1 request body accepted, in bytes. The body is read whole to check
   # which model it asks for. Empty means 16 MiB.
   maxBodyBytes: ""

@@ -68,9 +68,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if or (include "console.gateway.profile" .) .Values.playground.gateway.configMap -}}true{{- end -}}
 {{- end -}}
 
-{{- /* The router needs somewhere to send /v1: a gateway. */ -}}
+{{- /* The router needs a legacy gateway or a trusted managed origin. */ -}}
 {{- define "console.router.enabled" -}}
-{{- if and .Values.router.enabled (include "console.gateway" .) -}}true{{- end -}}
+{{- $managed := and .Values.router.selfAPIKeysSite .Values.router.fleetAccess.gatewayURL -}}
+{{- if and .Values.router.enabled (or (include "console.gateway" .) $managed) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "console.router.secret" -}}

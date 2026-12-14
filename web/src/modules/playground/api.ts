@@ -72,22 +72,34 @@ interface Chunk {
   error?: { message?: string } | string;
 }
 
+export type InferenceCredential = string | { keyID: string };
+
+// Undefined selects the legacy Console session. An empty pasted key never falls back
+// to it. Use the same transport for discovery and inference.
+function inferenceFetch(path: string, apiKey: InferenceCredential | undefined, init: RequestInit): Promise<Response> {
+  if (apiKey === undefined) return apiFetch(path, init);
+  if (typeof apiKey !== "string") {
+    if (!apiKey.keyID) return Promise.reject(new ApiError(401, "API key selection required"));
+    const headers = new Headers(init.headers);
+    headers.set("X-ModelSphere-Key-ID", apiKey.keyID);
+    // Cookie authenticates the session. An Authorization header would select Bearer mode.
+    return fetch(path, { ...init, headers, credentials: "same-origin" });
+  }
+  const key = apiKey.trim();
+  if (!key) return Promise.reject(new ApiError(401, "API key required"));
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${key}`);
+  return fetch(path, { ...init, headers, credentials: "omit" });
+}
+
 export const api = {
-  // Lists models served through /v1; when apiKey is supplied, sends it as the
-  // Bearer credential without attaching the Console login cookie.
-  models: async (apiKey?: string): Promise<Model[]> => {
-    const key = apiKey?.trim();
-    if (key) {
-      const res = await fetch(`${BASE}/models`, {
-        method: "GET",
-        headers: { Accept: "application/json", Authorization: `Bearer ${key}` },
-        credentials: "omit",
-      });
-      if (!res.ok) throw new ApiError(res.status, await errorText(res));
-      const body = (await res.json()) as { data?: Model[] };
-      return body.data ?? [];
-    }
-    const body = await request<{ data?: Model[] }>("GET", `${BASE}/models`);
+  models: async (apiKey?: InferenceCredential, signal?: AbortSignal): Promise<Model[]> => {
+    const res = await inferenceFetch(`${BASE}/models`, apiKey, {
+      headers: { Accept: "application/json" },
+      signal,
+    });
+    if (!res.ok) throw new ApiError(res.status, await errorText(res));
+    const body = (await res.json()) as { data?: Model[] };
     return body.data ?? [];
   },
 
@@ -117,14 +129,13 @@ export const api = {
     messages: ChatMessage[];
     params: ChatParams;
     sessionId: string;
-    apiKey?: string;
+    apiKey?: InferenceCredential;
     signal: AbortSignal;
     onDelta: (delta: Delta) => void;
   }): Promise<StreamResult> => {
     const { messages, params, sessionId, apiKey, signal, onDelta } = args;
     const started = performance.now();
     const payload = buildPayload(messages, params);
-    const customKey = apiKey?.trim();
 
     let res: Response;
     try {
@@ -132,7 +143,6 @@ export const api = {
         "Content-Type": "application/json",
         "X-Session-Id": sessionId,
         ...(params.route ? { "X-ModelSphere-Route": params.route } : {}),
-        ...(customKey ? { Authorization: `Bearer ${customKey}` } : {}),
       };
       const init: RequestInit = {
         method: "POST",
@@ -140,9 +150,7 @@ export const api = {
         body: JSON.stringify(payload),
         signal,
       };
-      res = customKey
-        ? await fetch(`${BASE}/chat/completions`, { ...init, credentials: "omit" })
-        : await apiFetch(`${BASE}/chat/completions`, init);
+      res = await inferenceFetch(`${BASE}/chat/completions`, apiKey, init);
     } catch (err) {
       if (isAbort(err)) return aborted(started);
       throw err;

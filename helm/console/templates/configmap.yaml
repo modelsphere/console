@@ -1,4 +1,7 @@
 {{- include "console.swiss.validate" . -}}
+{{- if and (or .Values.router.selfAPIKeysSite .Values.router.fleetAccess) (not (include "console.router.enabled" .)) -}}
+{{- fail "router.selfAPIKeysSite and router.fleetAccess require router.enabled and a configured gateway" -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -58,6 +61,12 @@ data:
     router:
       secret: {{ printf "%s/%s" .Release.Namespace (include "console.router.secret" .) | quote }}
       backend: llm
+      {{- with .Values.router.selfAPIKeysSite }}
+      selfAPIKeysSite: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.router.fleetAccess }}
+      fleetAccess: {{ toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.router.maxBodyBytes }}
       maxBodyBytes: {{ . | int64 }}
       {{- end }}

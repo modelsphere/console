@@ -11,7 +11,8 @@
     "emptyHint": "请求经 console 转到推理网关，网关密钥保存在服务端，不下发到浏览器。",
     "generating": "生成中…",
     "messages": "{n, plural, other {# 条消息}}",
-    "emptyWithModel": "在下方输入消息，开始与 {model} 对话。"
+    "emptyWithModel": "在下方输入消息，开始与 {model} 对话。",
+    "managedHint": "模型列表和推理请求均使用所选的 API Key。"
   },
   "auth": {
     "label": "调用凭据（/v1）",
@@ -22,7 +23,13 @@
     "save": "保存",
     "remove": "从本浏览器移除",
     "sessionHint": "使用当前登录会话直接调用 /v1，免手动配置 Key。",
-    "customHint": "使用所选 API Key 调用 /v1，可验证该 Key 的模型白名单与用量指标；仅保存在当前浏览器。"
+    "managedKeyHint": "模型列表和对话使用此 API Key。Key 仅保留在当前页面的内存中。",
+    "customHint": "使用所选 API Key 调用 /v1，可验证该 Key 的模型白名单与用量指标；仅保存在当前浏览器。",
+    "choose": "选择 API Key",
+    "retryKeys": "重新加载 Key",
+    "noKeys": "当前没有有效的 API Key。",
+    "manage": "我的 API Key",
+    "chooseHint": "请选择一把 Key 查看其可调用的模型。"
   },
   "composer": {
     "placeholderUser": "Enter 发送，Shift+Enter 换行",
@@ -49,6 +56,7 @@
     "requestedNotReady": "未找到已就绪的「{model}」，已自动切换为当前可用服务。",
     "none": "还未部署模型",
     "noneReady": "部署均未就绪",
+    "noneForCredential": "当前凭据没有可调用的模型。",
     "noneHint": "还没有部署任何模型。先到模型服务里部署一个，就绪后会出现在这里。",
     "deploy": "去部署",
     "noneReadyHint": "已有部署，但都还不能对话：",

@@ -658,11 +658,10 @@ ModelRoute is followed by both replicas.
 
 ## Router
 
-The router is how programs reach the models: `/v1`, opened by API keys admins
-issue. It is its own domain -- `internal/router`, the `router` web module,
-`/api/router` -- not part of iam: a key authorizes inference, not a console
-user. console owns the keys; the gateway keeps its single key and is not
-changed.
+Programs reach models through Console `/v1`. In managed mode each key has
+its own gateway consumer and explicit Fleet bindings. The following table
+describes the legacy router, which remains available before migration and
+for legacy keys during an overlap.
 
 ```
 client --Bearer ms_…--> console /v1 --gateway key--> llm-openresty
@@ -681,9 +680,177 @@ client --Bearer ms_…--> console /v1 --gateway key--> llm-openresty
 | Model scope | none = every model. A scoped key: JSON bodies must name an allowed `model`; a request naming none (multipart, files) is refused; `GET /v1/models` is filtered to the allowed ones |
 | Body cap | `router.maxBodyBytes`, default 16 MiB — the body is read whole to find `model` |
 | Storage | one Secret `<release>-api-keys` in console's namespace, one entry per key id holding its JSON. console creates it; the chart never owns it, so upgrade/rollback/uninstall leave issued keys alone. No CRD in the shared `iam.theriseunion.io` group |
-| Replicas | each replica caches the keys: re-read every 10 s, and at most once a second for an unknown key. A key deleted elsewhere keeps working here for up to 10 s; a failed re-read keeps the last good set |
+| Replicas | read the shared Key Secret and its migration phase for each request using an API key. A read failure returns 503 |
 | Writes | create and delete only, each a read-modify-write retried on resourceVersion conflicts. Usage is never written back: see Router metrics |
 | Availability | console is now on the inference path: 2 replicas by default, spread across nodes, PDB `maxUnavailable: 1`; on SIGTERM `/readyz` fails, 5 s for endpoints to catch up, then up to 60 s for in-flight generations (`terminationGracePeriodSeconds: 75`) |
+
+### API Key migration
+
+Set `router.selfAPIKeysSite` to the configured Fleet access site after
+installing a migration-aware Console on every replica. It prepares the site
+for migration. Console checks that the site identifies one active Fleet
+namespace. For a direct cutover, delete all legacy keys in the administrator
+view, verify the old values return 401 on every replica, then retire the site
+and issue new Fleet-scoped keys. If a site already uses an overlap, keep the
+legacy router backend reachable during that window.
+
+| Phase | Legacy keys | Owner-scoped keys |
+|---|---|---|
+| Prepared | Use the existing admin endpoint and legacy inference backend | Issuance is closed |
+| Overlap | Existing keys retain their scope until the deadline. The admin endpoint lists and deletes them | Users issue keys at `/me/apikeys` and call the same `/v1` through managed inference |
+| Retired | New requests return 401. The existing admin endpoint remains available for inventory and cleanup | Managed inference continues |
+
+A current platform administrator reads and changes the phase through
+`/oapis/router.modelsphere.dev/v1alpha1/key-migration`. GET returns the
+phase, deadline when present, and legacy record count. The first POST takes
+`{"action":"start","legacyUntil":"<future RFC3339 time>"}`. Use
+`{"action":"retire"}` to close the window early. An empty installation
+can retire directly. The state is stored with the Key records in the same
+Secret and changes monotonically. The start transaction freezes issuance
+of legacy keys across replicas. Repeating the same action is safe.
+
+For sites using the compatibility overlap, call the public `/v1` using new
+owner-scoped keys and verify discovery and inference before retiring.
+After retiring, check that each Console
+replica returns 401 for the original test keys and still admits the new
+keys. Then use the existing admin endpoint to delete the legacy records
+(including expired ones) and verify that the list is empty. After the phase
+changes, reload Console to refresh the Key management view. A platform
+administrator can switch from My API Keys to Legacy API Keys for cleanup. Any rollback
+must preserve the Secret and use a migration-aware build. The legacy path
+continues to use its original privileges during the overlap.
+
+### Self-service API keys
+
+All key management operations require an active IAM session with a current
+User UID. The account needs the verbs `list`, `create`, `patch` and
+`delete` for `iam.theriseunion.io/selfapikeys`. Grant `use` on the
+`modelfleets` resource in `routing.modelsphere.dev` to make Fleets available
+to that account. Use `resourceNames` to limit the role to particular Fleet
+names. Owner checks also apply to administrators.
+
+The following paths are relative to `/oapis/router.modelsphere.dev/v1alpha1`.
+
+| Action | Request and result |
+|---|---|
+| Discover eligible Fleets | `GET /me/apikeys/scope-options` returns Fleet UIDs, resource names and default invocation names, including for first-time issuers. |
+| Issue | `POST /me/apikeys` with `Idempotency-Key` and, for example, `{"name":"service","expiresInDays":30,"fleetUIDs":["<fleet UID>"]}`. The first 201 response contains the plaintext. Repeating that request returns its existing ID and state without redisplaying the credential. |
+| Inspect | `GET /me/apikeys` lists the owner's keys. `GET /me/apikeys/{id}` returns the mask, selected Fleet UIDs, binding status and scope revision. |
+| Change scope | `PATCH /me/apikeys/{id}` with the quoted revision in `If-Match` and a complete `fleetUIDs` array. A stale revision returns 412. The same key value and consumer remain usable. An empty array removes all model access. |
+| Delete | `DELETE /me/apikeys/{id}` durably revokes the credential and returns 204. The worker retries consumer and Secret removal independently of the request. Other keys remain valid. |
+| Fleet invocation hint | `GET /me/model-access?fleetUID=…` returns the default invocation name, public Console URL and the names and masks of the owner's effective keys for that Fleet. |
+
+Console creates one `APIConsumer` and one dedicated single-value Secret for
+each key. The Secret holds the same credential returned at issuance. The
+authentication index stores a salted hash and consumer UID. Each selected
+Fleet produces one entry in `APIConsumer.spec.models`. Its `name` is the
+Fleet's `spec.modelName` (or `metadata.name` when omitted), and its `fleet`
+is the Fleet's resource name. Console records the associated Fleet UIDs on
+the same consumer so a same-name replacement cannot inherit the selection.
+
+API Key management reports authorization synchronization: a current
+`APIConsumer` publication with an accepted model binding is synchronized.
+Fleet readiness and gateway replica confirmations do not affect this status.
+The model-access invocation hint, model discovery and inference additionally
+require service readiness and current gateway confirmation as described below.
+
+### Fleet deployment and managed inference
+
+Set `router.fleetAccess.site`, `namespace` and `gatewayNamespace` to the
+site ID, Fleet namespace and Higress namespace. The site must match
+`router.selfAPIKeysSite`. Set `publicBaseURL` to the public Console URL
+ending in `/v1` and `gatewayURL` to the trusted Higress origin, for example:
+
+```yaml
+router:
+  selfAPIKeysSite: site-a
+  fleetAccess:
+    site: site-a
+    namespace: models
+    gatewayNamespace: higress-system
+    publicBaseURL: https://console.example.com/v1
+    gatewayURL: http://higress-gateway.higress-system.svc:80
+```
+
+The model-service invocation example uses `publicBaseURL` as supplied by
+Console's model-access API. Configure it to reach Console's `/v1`, not the
+gateway or `ModelFleet.status.endpoint`: the gateway does not perform Console's
+per-request expiry and account checks. An empty `publicBaseURL` is returned as
+empty and the invocation example cannot construct a valid address; there is
+no gateway-address fallback. Validation checks URL syntax, not whether the
+configured address actually routes to Console. Verify the public ingress and
+network isolation for the deployment.
+
+The site requires a CRD, controller and gateway plugins supporting explicit consumer
+model bindings. Console checks the served APIConsumer CRD for `spec.models`
+and per-binding results in `status.models` before enabling the site.
+Use a Fleet namespace separate from the Higress system namespace with
+[autoconfig #30](https://github.com/modelsphere/autoconfig/pull/30).
+The controller writes namespace-qualified ingress references for key-auth.
+Higress can omit the namespace from route names for ingresses in its own
+system namespace. A mismatch leaves the binding pending.
+Restrict network access to the protected gateway to trusted
+Console proxies. A user who could reach it directly could bypass Console
+expiry and account checks using the same key.
+
+The gateway confirmation worker resolves the backing Service from
+`router.fleetAccess.gatewayService` or the Service DNS name in `gatewayURL`.
+When a load balancer remaps the public port, set `gatewayServicePort` to the
+backing Service port. Console uses EndpointSlices to resolve the target
+listener port and serving Pods, then reads each Envoy `/config_dump` through
+Kubernetes Pod port-forward on port 15000. One elected Console replica
+refreshes verification results shared by all Console replicas.
+For a default invocation name it checks the loaded model route, its direct
+consumer allow rule and the consumer credential. On Higress 2.2.8 the
+verifier follows the active listener's scoped route configuration (SRDS)
+to the route table for the gateway host. A new or restarted gateway
+Pod must pass the site's readiness checks before serving traffic. The
+operation requires restricted Pod access and port-forward permissions in the
+gateway namespace. Never expose Pod admin ports or the dumps to end users.
+
+Model discovery and inference use the current key, IAM authority, Fleet
+UIDs and consumer bindings. Console verifies ready Fleets, controller
+publication and the serving Higress replicas before exposing a model. The
+list hides a pending or rejected binding. Model detail returns 404 for a
+hidden name. Inference returns 403 for a missing or revoked binding and
+503 while a new binding awaits gateway confirmation. A missing, disabled,
+expired or revoked credential returns 401.
+
+Playground sends an explicit Bearer key or an authenticated Console session
+with `X-ModelSphere-Key-ID` selecting one of the current user's keys.
+Discovery and requests use that same credential. An invalid Bearer credential
+takes precedence over a valid session. Console strips incoming routing
+headers, adds the verified key for Higress, and preserves the default model
+name in the forwarded request.
+
+The Fleet plugin displays invocation examples. Its cleanup callback at
+`POST /sites/{site}/namespaces/{namespace}/fleets/{fleet}/access/close`
+accepts the Fleet UID, cluster UID and deletion task ID. Set
+`router.fleetAccess.cleanupTokenEnv` to enable the dedicated fleetd
+credential for this callback. Console fences in-flight writes and removes
+managed bindings to that Fleet before fleetd deletes it with a UID
+precondition.
+
+To exercise the full Key lifecycle on a disposable `kind-ms-perkey-*` cluster,
+install the IAM and routing CRDs, the model-binding controller and Higress.
+Prepare two protected, ready Fleets with an OpenAI chat backend and forward
+the gateway Service to a local port. For example, run this from the Console
+repository, substituting the kubeconfig, namespace, Fleet names and port.
+
+```sh
+MODELSPHERE_PERKEY_TEST_KUBECONFIG=/tmp/perkey-kind.yaml \
+MODELSPHERE_PERKEY_FLEET_NAMESPACE=models \
+MODELSPHERE_PERKEY_LIVE_FLEETS=qwen-prod,eval \
+MODELSPHERE_PERKEY_GATEWAY_URL=http://127.0.0.1:28884 \
+go test ./internal/server -run '^TestPerKeyLiveHigress$' -v -count=1 -timeout=15m
+```
+
+The default gateway is Service `higress-system/higress-gateway` on port 80.
+Override it with `MODELSPHERE_PERKEY_GATEWAY_NAMESPACE`,
+`MODELSPHERE_PERKEY_GATEWAY_SERVICE` and `MODELSPHERE_PERKEY_GATEWAY_PORT`.
+The test creates a temporary IAM user and two managed keys, checks model
+discovery and chat against the real gateway, changes one scope, and checks that
+revoking one key leaves the other usable. It never changes the selected Fleets.
 
 ### Router metrics
 

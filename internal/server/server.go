@@ -38,6 +38,8 @@ type Server struct {
 	authz  *iam.Authorizer
 
 	router           *router.Router
+	keyStore         *router.Store
+	fleetAccess      *fleetAccessService
 	registry         *prometheus.Registry
 	models           *modelIndex
 	gatewayTransport http.RoundTripper
@@ -84,20 +86,31 @@ func (s *Server) SetIAM(store *iam.Store, signer *iam.Signer, authn *iam.Authent
 // EnableRouter serves /v1 with the keys in store, forwarding to the backend the
 // config's router section names, and /api/router for managing the keys.
 func (s *Server) EnableRouter(store *router.Store) {
-	resolve := s.backendTargets()[s.cfg.Router.Backend]
-	if resolve == nil {
-		s.log.Error("router has no backend: it was skipped at startup", "backend", s.cfg.Router.Backend)
-	}
 	maxBody := s.cfg.Router.MaxBodyBytes
 	if maxBody <= 0 {
 		maxBody = config.DefaultMaxBodyBytes
 	}
+	s.keyStore = store
 	var backend router.Backend
-	if resolve != nil {
+	if resolve := s.backendTargets()[s.cfg.Router.Backend]; resolve != nil {
 		backend = routerBackend{s: s, name: s.cfg.Router.Backend, resolve: resolve}
 	}
 	s.router = router.New(store, backend, maxBody, s.log, s.registry)
-	s.router.SetSessionAuth(s.v1SessionAuth)
+	if site := s.cfg.Router.FleetAccess; site != nil && s.kube.Typed() != nil {
+		s.fleetAccess = newFleetAccess(s, *site)
+	}
+	if s.cfg.Router.SelfAPIKeysSite != "" {
+		s.router.SetManagedSite(s.cfg.Router.SelfAPIKeysSite)
+		if s.fleetAccess != nil && s.fleetAccess.site.GatewayURL != "" {
+			gateway, err := s.fleetAccess.site.InferenceGateway()
+			if err == nil {
+				s.router.SetManagedAccess(managedFleetAccess{fleetAccessService: s.fleetAccess, gateway: gateway})
+			} else {
+				s.log.Error("managed inference gateway configuration is invalid", "err", err)
+			}
+		}
+	}
+	s.router.SetSessionAuth(s.migratingSessionAuth)
 	s.router.SetTransport(s.gatewayTransport)
 }
 
@@ -152,6 +165,9 @@ func (s *Server) Handler() http.Handler {
 
 		if s.router != nil {
 			s.mountRouter(mux)
+			if s.fleetAccess != nil {
+				s.fleetAccess.mount(mux)
+			}
 		} else if inf := s.sessionInferenceRouter(); inf != nil {
 			mux.Handle("/v1/", inf)
 		}
@@ -162,12 +178,19 @@ func (s *Server) Handler() http.Handler {
 		// is an ambiguous pair that ServeMux refuses. spa enforces GET/HEAD.
 		mux.HandleFunc("/", s.spa)
 	}
-	return s.recover(s.logRequests(s.skipAuthReverseProxies(s.authenticate(s.requirePasswordReset(s.pluginBackends(pluginPaths(mux)))))))
+	handler := s.authenticate(s.requirePasswordReset(s.pluginBackends(pluginPaths(mux))))
+	if s.fleetAccess != nil && s.fleetAccess.site.CleanupTokenEnv != "" {
+		handler = s.fleetAccess.withCleanupToken(handler)
+	}
+	return s.recover(s.logRequests(s.skipAuthReverseProxies(handler)))
 }
 
 func (s *Server) Run(ctx context.Context) error {
 	if s.plugins != nil {
 		go s.plugins.Run(ctx)
+	}
+	if s.fleetAccess != nil && s.cfg.Router.SelfAPIKeysSite != "" {
+		go s.runKeyMaintenance(ctx)
 	}
 	srv := &http.Server{
 		Addr:              s.cfg.Server.Addr,
@@ -243,6 +266,9 @@ func (s *Server) recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
 				s.log.Error("panic", "path", r.URL.Path, "value", v)
 				writeError(w, http.StatusInternalServerError, "internal error")
 			}

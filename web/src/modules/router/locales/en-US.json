@@ -7,12 +7,18 @@
   },
   "apiKeys": {
     "title": "API Keys",
+    "legacyTitle": "Legacy API Keys",
+    "selfTitle": "My API Keys",
+    "signInAgain": "Sign in again to manage your API keys.",
+    "edit": "Modify authorized scope",
+    "viewScope": "View authorized scope",
+    "scopeExpired": "This key has expired and cannot call any models.",
     "create": "New API key",
     "empty": "No API keys yet",
     "table": {
       "name": "Name",
       "key": "Key",
-      "models": "Models",
+      "models": "Authorized models",
       "expiresAt": "Expires",
       "createdBy": "Created by",
       "createdAt": "Created"
@@ -37,23 +43,33 @@
         "months6": "6 months",
         "never": "Never"
       },
-      "scope": "Models",
+      "scope": "Authorized models",
       "scopeAll": "All models",
       "scopeSome": "Selected models",
       "loadingModels": "Loading models…",
-      "modelsFailed": "Failed to load models; only a key with access to all models can be created.",
-      "noModels": "No models available; only a key with access to all models can be created.",
+      "modelsFailed": "Could not load available models.",
+      "noModels": "No models available.",
+      "unavailable": "Unavailable",
+      "removeUnavailable": "Remove unavailable models before saving this scope.",
       "pickModel": "Select at least one model",
       "submit": "Create",
-      "submitting": "Creating…"
+      "submitting": "Creating…",
+      "fleets": "Authorized models",
+      "reloadScope": "Load latest scope"
     },
     "created": {
       "title": "API key created",
       "warning": "Copy and store it now. It cannot be viewed again after you close this dialog.",
       "usage": "Base URL {baseURL}, request header {header}",
       "keyPlaceholder": "key",
-      "done": "I have saved it"
+      "done": "I have saved it",
+      "replayed": "This key was already issued. If you did not save its value, delete it and create a new key."
     },
-    "search": "Search name"
+    "search": "Search name",
+    "effective": "Authorization synced",
+    "pending": "Syncing",
+    "unavailable": "Unavailable",
+    "emptyScope": "No models are authorized for this key.",
+    "provisioning": "Creating consumer…"
   }
 }

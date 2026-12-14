@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getT, type TFn } from "@/shell";
-import { api, type ChatMessage, type ChatParams, type Delta } from "@/modules/playground/api";
+import { api, type InferenceCredential, type ChatMessage, type ChatParams, type Delta } from "@/modules/playground/api";
 import "@/modules/playground/i18n";
 import { statsOf, type Stats } from "@/modules/playground/stats";
 import { splitThink } from "@/modules/playground/think";
@@ -34,7 +34,7 @@ export interface Chat {
   canSend: boolean;
 }
 
-export function useChat(params: ChatParams, apiKey?: string): Chat {
+export function useChat(params: ChatParams, apiKey?: InferenceCredential): Chat {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [sessionId, setSessionId] = useState(newId);

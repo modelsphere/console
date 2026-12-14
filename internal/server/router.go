@@ -23,6 +23,10 @@ const keysResource = "apikeys"
 // and key management under /oapis/router.modelsphere.dev/v1alpha1/apikeys.
 func (s *Server) mountRouter(mux *http.ServeMux) {
 	mux.Handle("/v1/", s.router)
+	if s.cfg.Router.SelfAPIKeysSite != "" {
+		s.mountSelfKeys(mux)
+		s.mountKeyMigration(mux)
+	}
 	mux.HandleFunc("GET "+routerAPIPrefix+"/apikeys", func(w http.ResponseWriter, r *http.Request) {
 		if s.authorize(w, r, "list", keysResource, "") {
 			s.router.ListKeys(w, r)
@@ -90,12 +94,17 @@ func (s *Server) mountRouterMetadata(mux *http.ServeMux) {
 		catalogResolve = gatewayResolver(gateway.NewResolver(backend, s.kube, s.log).ResolveCatalog)
 	}
 	mux.HandleFunc(routeOptionsPath, func(w http.ResponseWriter, r *http.Request) {
-		s.handleRouteOptions(w, r, backend, catalogResolve)
+		if s.allowInferenceDiagnostics(w, r) {
+			s.handleRouteOptions(w, r, backend, catalogResolve)
+		}
 	})
 	mux.HandleFunc(routesPath, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeError(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		if !s.allowInferenceDiagnostics(w, r) {
 			return
 		}
 		verb, name := backendAccess(backend, r.Method, "/routes")
@@ -119,24 +128,23 @@ func (s *Server) mountRouterMetadata(mux *http.ServeMux) {
 // v1SessionAuth authenticates logged-in Console users on /v1 when they do not
 // present an API key. An explicit non-session Authorization header (such as a
 // bogus API key, regardless of scheme casing) never falls back to a cookie.
-func (s *Server) v1SessionAuth(r *http.Request) (router.Key, int, string, string) {
-	var id *iam.Identity
-	if authzHeader := strings.TrimSpace(r.Header.Get("Authorization")); authzHeader != "" {
-		if s.cfg.Server.Auth.Disabled || s.signer == nil {
-			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
-		}
-		scheme, tok, ok := strings.Cut(authzHeader, " ")
-		if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(tok) == "" {
-			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
-		}
-		verified, err := s.signer.Verify(strings.TrimSpace(tok))
-		if err != nil {
-			return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
-		}
-		id = verified
-	} else {
-		id = identityFrom(r.Context())
+func (s *Server) v1SessionIdentity(r *http.Request) *iam.Identity {
+	if len(r.Header.Values("Authorization")) == 0 {
+		return identityFrom(r.Context())
 	}
+	if len(r.Header.Values("Authorization")) != 1 || s.cfg.Server.Auth.Disabled || s.signer == nil {
+		return nil
+	}
+	scheme, token, ok := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
+		return nil
+	}
+	id, _ := s.signer.Verify(strings.TrimSpace(token))
+	return id
+}
+
+func (s *Server) v1SessionAuth(r *http.Request) (router.Key, int, string, string) {
+	id := s.v1SessionIdentity(r)
 	if id == nil {
 		return router.Key{}, http.StatusUnauthorized, "invalid_api_key", "Invalid API key"
 	}

@@ -113,55 +113,11 @@ func (k *Kube) ensureServiceTunnel(ctx context.Context, namespace, service strin
 		return "", err
 	}
 
-	reqURL := k.typed.CoreV1().RESTClient().Post().
-		Resource("pods").
-		Namespace(namespace).
-		Name(podName).
-		SubResource("portforward").
-		URL()
-
-	transport, upgrader, err := spdy.RoundTripperFor(k.cfg)
+	tunnel, err := k.openPodTunnel(ctx, namespace, podName, targetPort)
 	if err != nil {
-		return "", fmt.Errorf("create spdy transport: %w", err)
+		return "", err
 	}
-	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, reqURL)
-
-	stopCh := make(chan struct{})
-	readyCh := make(chan struct{})
-	doneCh := make(chan struct{})
-	errCh := make(chan error, 1)
-
-	fw, err := portforward.NewOnAddresses(dialer, []string{"127.0.0.1"}, []string{fmt.Sprintf("0:%d", targetPort)}, stopCh, readyCh, io.Discard, io.Discard)
-	if err != nil {
-		return "", fmt.Errorf("create port-forwarder for %s: %w", key, err)
-	}
-
-	go func() {
-		defer close(doneCh)
-		errCh <- fw.ForwardPorts()
-		k.tunnelsMu.Lock()
-		if cur, ok := k.tunnels[key]; ok && cur.doneCh == doneCh {
-			delete(k.tunnels, key)
-		}
-		k.tunnelsMu.Unlock()
-	}()
-
-	select {
-	case <-readyCh:
-	case err := <-errCh:
-		return "", fmt.Errorf("port-forward %s (%s:%d): %w", key, podName, targetPort, err)
-	case <-ctx.Done():
-		close(stopCh)
-		return "", ctx.Err()
-	}
-
-	ports, err := fw.GetPorts()
-	if err != nil || len(ports) == 0 {
-		close(stopCh)
-		return "", fmt.Errorf("read forwarded port for %s: %w", key, err)
-	}
-	localAddr := fmt.Sprintf("127.0.0.1:%d", ports[0].Local)
-	tunnel := &serviceTunnel{localAddr: localAddr, stopCh: stopCh, doneCh: doneCh}
+	localAddr, stopCh := tunnel.localAddr, tunnel.stopCh
 
 	k.tunnelsMu.Lock()
 	if k.tunnels == nil {
@@ -176,7 +132,95 @@ func (k *Kube) ensureServiceTunnel(ctx context.Context, namespace, service strin
 	}
 	k.tunnels[key] = tunnel
 	k.tunnelsMu.Unlock()
+	go func() {
+		<-tunnel.doneCh
+		k.tunnelsMu.Lock()
+		defer k.tunnelsMu.Unlock()
+		if k.tunnels[key] == tunnel {
+			delete(k.tunnels, key)
+		}
+	}()
 	return localAddr, nil
+}
+
+func (k *Kube) openPodTunnel(ctx context.Context, namespace, podName string, targetPort int32) (*serviceTunnel, error) {
+	key := tunnelKey(namespace, podName, targetPort)
+	reqURL := k.typed.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(podName).
+		SubResource("portforward").
+		URL()
+
+	transport, upgrader, err := spdy.RoundTripperFor(k.cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create spdy transport: %w", err)
+	}
+	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, reqURL)
+
+	stopCh := make(chan struct{})
+	readyCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	errCh := make(chan error, 1)
+
+	fw, err := portforward.NewOnAddresses(dialer, []string{"127.0.0.1"}, []string{fmt.Sprintf("0:%d", targetPort)}, stopCh, readyCh, io.Discard, io.Discard)
+	if err != nil {
+		return nil, fmt.Errorf("create port-forwarder for %s: %w", key, err)
+	}
+
+	go func() {
+		defer close(doneCh)
+		errCh <- fw.ForwardPorts()
+	}()
+
+	select {
+	case <-readyCh:
+	case err := <-errCh:
+		return nil, fmt.Errorf("port-forward %s (%s:%d): %w", key, podName, targetPort, err)
+	case <-ctx.Done():
+		close(stopCh)
+		return nil, ctx.Err()
+	}
+
+	ports, err := fw.GetPorts()
+	if err != nil || len(ports) == 0 {
+		close(stopCh)
+		return nil, fmt.Errorf("read forwarded port for %s: %w", key, err)
+	}
+	localAddr := fmt.Sprintf("127.0.0.1:%d", ports[0].Local)
+	return &serviceTunnel{localAddr: localAddr, stopCh: stopCh, doneCh: doneCh}, nil
+}
+
+// ReadGatewayConfigDump reaches Envoy's loopback-only admin port on one named Pod.
+// Neither the admin path nor port can be supplied by an API caller.
+func (k *Kube) ReadGatewayConfigDump(ctx context.Context, namespace, pod string) ([]byte, error) {
+	if k.cfg == nil || k.typed == nil {
+		return nil, fmt.Errorf("gateway verifier needs a Kubernetes REST config")
+	}
+	tunnel, err := k.openPodTunnel(ctx, namespace, pod, 15000)
+	if err != nil {
+		return nil, err
+	}
+	defer close(tunnel.stopCh)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+tunnel.localAddr+"/config_dump", nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Envoy returned HTTP %d", res.StatusCode)
+	}
+	const limit = 32 << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if len(body) > limit {
+		return nil, fmt.Errorf("Envoy configuration exceeds verifier limit")
+	}
+	return body, err
 }
 
 func (k *Kube) resolveServiceTarget(ctx context.Context, namespace, service string, port int32) (string, int32, error) {

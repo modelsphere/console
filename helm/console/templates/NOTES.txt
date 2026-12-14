@@ -22,8 +22,14 @@ Open it:
 {{- end }}
 {{- if include "console.router.enabled" . }}
 
+{{- if .Values.router.selfAPIKeysSite }}
+After an administrator starts Key migration, programs can use a key issued
+under 我的 API Key (My API Key) at http://<console address>/v1.
+See the API Key migration steps in the Console design documentation.
+{{- else }}
 Programs call the same models at http://<console address>/v1 with an API key an
 administrator issues under 路由 → API 密钥 (Router → API keys).
+{{- end }}
 {{- end }}
 
 {{- if .Values.auth.disabled }}

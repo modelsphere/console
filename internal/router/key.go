@@ -21,10 +21,13 @@ const (
 	saltBytes   = 16
 )
 
-// Key is one issued key as stored. The secret itself is never kept: 128 random
-// bits leave nothing to brute-force, so a salted SHA-256 is enough and keeps the
-// check off the hot path's CPU budget.
+// Key is the authentication index. The unique managed consumer holds the credential itself.
 type Key struct {
+	ConsumerUID string     `json:"consumerUID,omitempty"`
+	State       KeyState   `json:"state,omitempty"`
+	RequestID   string     `json:"requestID,omitempty"`
+	RequestHash string     `json:"requestHash,omitempty"`
+	DeletedAt   time.Time  `json:"deletedAt,omitzero"`
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
 	Description string     `json:"description,omitempty"`
@@ -34,6 +37,33 @@ type Key struct {
 	CreatedBy   string     `json:"createdBy"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	OwnerUID    string     `json:"ownerUID,omitempty"`
+	SiteID      string     `json:"siteID,omitempty"`
+	ScopeMode   ScopeMode  `json:"scopeMode,omitempty"`
+	Revision    uint64     `json:"revision,omitempty"`
+}
+
+type ScopeMode string
+
+const (
+	ScopeInherit  ScopeMode = "inherit"
+	ScopeSelected ScopeMode = "selected"
+)
+
+type KeyOwner struct {
+	UID    string
+	SiteID string
+}
+
+func (k Key) hasOwner() bool {
+	return k.OwnerUID != "" || k.SiteID != ""
+}
+
+func (k Key) belongsTo(owner KeyOwner) bool {
+	if owner == (KeyOwner{}) {
+		return !k.hasOwner()
+	}
+	return owner.UID != "" && owner.SiteID != "" && k.OwnerUID == owner.UID && k.SiteID == owner.SiteID
 }
 
 func (k Key) Masked() string {
@@ -44,8 +74,10 @@ func (k Key) Expired(now time.Time) bool {
 	return k.ExpiresAt != nil && !now.Before(*k.ExpiresAt)
 }
 
-// Allows reports whether the key may call model. No list means every model.
 func (k Key) Allows(model string) bool {
+	if k.ScopeMode == ScopeSelected {
+		return slices.Contains(k.Models, model)
+	}
 	return len(k.Models) == 0 || slices.Contains(k.Models, model)
 }
 
@@ -103,4 +135,10 @@ func isHex(s string) bool {
 		}
 	}
 	return true
+}
+
+// MatchesValue verifies that a consumer's Secret holds this exact credential.
+func (k Key) MatchesValue(value string) bool {
+	id, secret, ok := Parse(value)
+	return ok && id == k.ID && k.matches(secret)
 }
