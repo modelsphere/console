@@ -43,11 +43,10 @@ function ChatPage({ managed }: { managed: boolean }) {
   const changeCredential = (key: InferenceCredential | undefined) => {
     if (key === credential.key) return;
     setCredential((previous) => ({ key, revision: previous.revision + 1 }));
-    if (managed) {
-      setModel("");
-      appliedQueryRef.current = null;
-      chat.clear();
-    }
+    setModel("");
+    appliedQueryRef.current = null;
+    if (managed) chat.clear();
+    else chat.stop();
   };
 
   useEffect(() => {
@@ -66,7 +65,7 @@ function ChatPage({ managed }: { managed: boolean }) {
       }
     }
 
-    if (!model || (managed && !visibleModels.some((m) => m.id === model))) {
+    if (!model || !visibleModels.some((m) => m.id === model)) {
       const first = visibleModels.find((m) => m.ready)?.id;
       if (first) setModel(first);
     }
@@ -113,7 +112,7 @@ function ChatPage({ managed }: { managed: boolean }) {
                 {models.error ? (
                   <p className="text-xs text-destructive">{modelsHint(t, models.error)}</p>
                 ) : visibleModels && !visibleModels.some((m) => m.ready) ? (
-                  managed ? (
+                  managed || credential.key !== undefined ? (
                     <p className="text-xs text-muted-foreground">{t("modelSelect.noneForCredential")}</p>
                   ) : (
                     <NoModels list={visibleModels} />
@@ -125,7 +124,7 @@ function ChatPage({ managed }: { managed: boolean }) {
                         {t("modelSelect.requestedNotReady", { model: requestedModel || requestedRoute })}
                       </p>
                     ) : null}
-                    {!managed ? <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p> : null}
+                    {!managed && credential.key === undefined ? <p className="text-xs text-muted-foreground">{t("chat.modelsSource")}</p> : null}
                   </>
                 )}
               </div>

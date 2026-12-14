@@ -10,15 +10,21 @@ import { targetLabel, targetTitle, type NotReady, type Target } from "@/modules/
 // from a previous key are discarded and pending requests can be cancelled.
 export function useModels(managed: boolean, key: InferenceCredential | undefined, revision: number) {
   const picker = useId();
+  const scoped = managed || key !== undefined;
   return useQuery({
-    queryKey: managed ? ["playground", "managed-models", picker, revision] : ["playground", "targets"],
+    queryKey: scoped ? ["playground", "credential-targets", picker, revision] : ["playground", "targets"],
     queryFn: async ({ signal }) => {
-      if (!managed) return api.targets();
-      const models = await api.models(key, signal);
-      return models.map(({ id }): Target => ({ id, model: id, release: id, namespace: "", ready: true }));
+      if (!scoped) return api.targets();
+      if (managed) {
+        const models = await api.models(key, signal);
+        return models.map(({ id }): Target => ({ id, model: id, release: id, namespace: "", ready: true }));
+      }
+      const [targets, models] = await Promise.all([api.targets(), api.models(key, signal)]);
+      const allowed = new Set(models.map(({ id }) => id));
+      return targets.filter((target) => target.ready && allowed.has(target.model));
     },
-    enabled: !managed || Boolean(key),
-    gcTime: managed ? 0 : undefined,
+    enabled: managed ? Boolean(key) : key !== "",
+    gcTime: scoped ? 0 : undefined,
     retry: false,
   });
 }
