@@ -18,15 +18,13 @@ import (
 
 func uploadCommand(options *Options) *cobra.Command {
 	var chartMuseumURL string
+	var namespace string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "upload <chart-or-package>",
-		Short: "Validate and upload a ModelSphere or commercial plugin chart (.tgz or dir) to ChartMuseum",
+		Short: "Validate and upload a ModelSphere or commercial plugin chart (.tgz or dir) via Console API or ChartMuseum",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(chartMuseumURL) == "" {
-				return fmt.Errorf("--chartmuseum URL is required (e.g. http://127.0.0.1:8080)")
-			}
 			artifact, err := pluginpackage.Inspect(args[0])
 			if err != nil {
 				return err
@@ -47,16 +45,42 @@ func uploadCommand(options *Options) *cobra.Command {
 				}
 				archivePath = filepath.Join(tmpDir, artifact.Chart.Name+"-"+artifact.Chart.Version+".tgz")
 			}
-			if err := uploadChartToMuseum(cmd.Context(), chartMuseumURL, archivePath, force, options.Timeout); err != nil {
+
+			// Direct ChartMuseum upload when --chartmuseum is explicitly specified.
+			if strings.TrimSpace(chartMuseumURL) != "" {
+				if err := uploadChartToMuseum(cmd.Context(), chartMuseumURL, archivePath, force, options.Timeout); err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Uploaded %s/%s %s (Chart %s %s) to %s\n",
+					artifact.Manifest.Group, artifact.Manifest.Name, artifact.Manifest.Version,
+					artifact.Chart.Name, artifact.Chart.Version, strings.TrimRight(chartMuseumURL, "/"))
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Uploaded %s/%s %s (Chart %s %s) to %s\n",
+
+			// Default: upload through Console management API (no port-forward needed).
+			data, err := os.ReadFile(archivePath)
+			if err != nil {
+				return fmt.Errorf("read chart archive %s: %w", archivePath, err)
+			}
+			client, err := newConsoleClient(cmd.Context(), options, namespace, "console-console")
+			if err != nil {
+				return err
+			}
+			res, err := client.UploadChart(cmd.Context(), data, force)
+			if err != nil {
+				return err
+			}
+			for _, w := range res.Warnings {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Uploaded %s/%s %s (Chart %s %s) via Console API (%s)\n",
 				artifact.Manifest.Group, artifact.Manifest.Name, artifact.Manifest.Version,
-				artifact.Chart.Name, artifact.Chart.Version, strings.TrimRight(chartMuseumURL, "/"))
+				artifact.Chart.Name, artifact.Chart.Version, res.ChartMuseumURL)
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&chartMuseumURL, "chartmuseum", os.Getenv("MODELSPHERE_CHARTMUSEUM_URL"), "ChartMuseum base URL (or env MODELSPHERE_CHARTMUSEUM_URL)")
+	cmd.Flags().StringVar(&chartMuseumURL, "chartmuseum", os.Getenv("MODELSPHERE_CHARTMUSEUM_URL"), "Optional direct ChartMuseum URL; omit to upload via Console API")
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "modelsphere-system", "Console namespace when uploading via Console API")
 	cmd.Flags().BoolVar(&force, "force", false, "Overwrite an existing chart version in ChartMuseum")
 	return cmd
 }

@@ -47,6 +47,7 @@ type Server struct {
 
 	draining          atomic.Bool
 	plugins           PluginRegistry
+	stackOps          StackOps
 	proxyTransports   transportPool
 	sessionRouterOnce sync.Once
 	sessionRouter     *router.Router
@@ -143,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("DELETE /oapis/iam.theriseunion.io/v1alpha1/iamrolebindings/{name}", s.handleDeleteRoleBinding)
 
 		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/loginrecords", s.handleListLoginRecords)
+		s.mountStackOps(mux)
 
 		// Control-plane backends are served exclusively via ReverseProxy CRs;
 		// inference data plane is unified under /v1/* with router metadata under

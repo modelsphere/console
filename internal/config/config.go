@@ -24,10 +24,20 @@ import (
 type Config struct {
 	Cluster  Cluster   `yaml:"cluster,omitempty"`
 	Server   Server    `yaml:"server,omitempty"`
+	Platform Platform  `yaml:"platform,omitempty"`
 	Backends []Backend `yaml:"backends,omitempty"`
 	Router   Router    `yaml:"router,omitempty"`
 
 	Origin string `yaml:"-"`
+}
+
+// Platform configures in-cluster stack and plugin management executed by Console.
+type Platform struct {
+	Namespace          string `yaml:"namespace,omitempty"`
+	ReleaseName        string `yaml:"releaseName,omitempty"`
+	ChartMuseumURL     string `yaml:"chartMuseumURL,omitempty"`
+	InferenceNamespace string `yaml:"inferenceNamespace,omitempty"`
+	HelmPath           string `yaml:"helmPath,omitempty"`
 }
 
 // ConfiguredBackends returns the declared backends as a copy, so callers can

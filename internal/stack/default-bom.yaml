@@ -39,7 +39,7 @@ components:
       - repoPath: image.repository
         tagPath: image.tag
         image: console
-        tag: "0.3.0-dev.e871c7c"
+        tag: "0.3.0-dev.stackops"
       - repoPath: chartmuseum.image.repository
         tagPath: chartmuseum.image.tag
         image: chartmuseum

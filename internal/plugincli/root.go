@@ -29,6 +29,8 @@ type Options struct {
 	ConfigPath  string
 	Kubeconfig  string
 	Context     string
+	ConsoleURL  string
+	Token       string
 	HelmPath    string
 	KubectlPath string
 	LogWriter   io.Writer
@@ -41,6 +43,8 @@ func New() *cobra.Command {
 	options := &Options{
 		Kubeconfig:  os.Getenv("KUBECONFIG"),
 		Context:     os.Getenv("KUBE_CONTEXT"),
+		ConsoleURL:  os.Getenv("MODELSPHERE_CONSOLE_URL"),
+		Token:       os.Getenv("MODELSPHERE_TOKEN"),
 		HelmPath:    "helm",
 		KubectlPath: "kubectl",
 		LogWriter:   os.Stderr,
@@ -50,6 +54,8 @@ func New() *cobra.Command {
 	root.PersistentFlags().StringVar(&options.ConfigPath, "config", "", "ModelSphere config file")
 	root.PersistentFlags().StringVar(&options.Kubeconfig, "kubeconfig", options.Kubeconfig, "Kubernetes config file")
 	root.PersistentFlags().StringVar(&options.Context, "context", options.Context, "Kubernetes context")
+	root.PersistentFlags().StringVar(&options.ConsoleURL, "console-url", options.ConsoleURL, "Console base URL for direct API calls (optional; auto-discovered via kubeconfig)")
+	root.PersistentFlags().StringVar(&options.Token, "token", options.Token, "Console bearer token (optional; auto-minted via kubeconfig)")
 	root.PersistentFlags().StringVar(&options.HelmPath, "helm", options.HelmPath, "Helm executable")
 	root.PersistentFlags().StringVar(&options.KubectlPath, "kubectl", options.KubectlPath, "kubectl executable")
 	root.PersistentFlags().IntVarP(&options.Verbosity, "verbosity", "v", 0, "log verbosity (0-10)")

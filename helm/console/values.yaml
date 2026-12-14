@@ -210,6 +210,11 @@ backendSecrets: {}
 rbac:
   create: true
 
+# In-cluster stack & plugin lifecycle execution (Helm releases and Plugin CRs
+# managed through Console's admin API). Disable in read-only / GitOps-only setups.
+stackManager:
+  enabled: true
+
 # Built-in ChartMuseum for hosting open-source ModelSphere charts and uploaded
 # enterprise plugins (e.g. NorthStar / Canary) inside the cluster.
 chartmuseum:
