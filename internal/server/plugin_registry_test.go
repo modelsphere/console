@@ -59,6 +59,34 @@ func registeredEntry(t *testing.T, upstream *url.URL) *pluginregistry.Entry {
 	}
 }
 
+func TestBackendOnlyPluginOmittedFromIndexButRoutesAPI(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok:" + r.URL.Path))
+	}))
+	defer backend.Close()
+	upstream, err := url.Parse(backend.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := registeredEntry(t, upstream)
+	entry.Plugin.Status.FrontendStatus = nil
+	entry.Files = nil
+	entry.ContentHash = ""
+
+	_, handler, adminToken, _ := pluginRegistryServer(t, entry)
+
+	indexResp := do(handler, "GET", "/plugins/index.json", "", "")
+	if indexResp.Code != http.StatusOK || strings.TrimSpace(indexResp.Body.String()) != "[]" {
+		t.Fatalf("expected empty SPA plugin index for backend-only plugin, got %d %s", indexResp.Code, indexResp.Body.String())
+	}
+
+	apiResp := do(handler, "GET", "/api/example/ping", adminToken, "")
+	if apiResp.Code != http.StatusOK || apiResp.Body.String() != "ok:/api/example/ping" {
+		t.Fatalf("expected backend-only plugin API route to work, got %d %s", apiResp.Code, apiResp.Body.String())
+	}
+}
+
 func pluginRegistryServer(t *testing.T, entries ...*pluginregistry.Entry) (*Server, http.Handler, string, string) {
 	t.Helper()
 	registry := &staticPluginRegistry{entries: entries, ready: true}
