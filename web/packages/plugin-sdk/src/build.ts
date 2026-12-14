@@ -37,7 +37,7 @@ export interface PluginBuildOptions {
   entry?: string
   /** 产物目录，默认 frontend（server.js 热加载与 helm package 都读这里） */
   outDir?: string
-  /** Chart.yaml 所在目录，默认当前工作目录（当 Helm Chart 位于 ../deploy/helm/<name> 时指定） */
+  /** Directory containing Chart.yaml; defaults to the current working directory (e.g. "../deploy/helm/<name>"). */
   chartDir?: string
   /**
    * 类清单的扫描目录，默认 src。**只扫自己**：扫到别的插件 / node_modules 就等于替别人报类。

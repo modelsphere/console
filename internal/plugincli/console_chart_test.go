@@ -84,8 +84,8 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 			wantSeedImage:   "ghcr.io/modelsphere/charts:v1.0.0",
 		},
 		{
-			name:            "chartmuseum-disabled",
-			setArgs:         []string{"--set", "chartmuseum.enabled=false"},
+			name:            "chartmuseum-disabled-and-stack-manager-disabled",
+			setArgs:         []string{"--set", "chartmuseum.enabled=false", "--set", "stackManager.enabled=false"},
 			wantDeployments: 1,
 			wantChartmuseum: false,
 			wantPDB:         true,
@@ -207,7 +207,16 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 				}
 			}
 
-			// Invariant 5: ChartMuseum metadata isolation + explicit args (no DISABLE_API) + optional seed-charts initContainer.
+			// Invariant 5: stackManager.enabled=false must omit stack-manager ClusterRole/Binding.
+			if strings.Contains(tc.name, "stack-manager-disabled") {
+				for _, d := range docs {
+					if strings.HasSuffix(d.Metadata.Name, "-stack-manager") {
+						t.Fatalf("stackManager.enabled=false must not render %s %s", d.Kind, d.Metadata.Name)
+					}
+				}
+			}
+
+			// Invariant 6: ChartMuseum metadata isolation + explicit args (no DISABLE_API) + optional seed-charts initContainer.
 			var cmDep *renderedDoc
 			for i := range docs {
 				d := docs[i]

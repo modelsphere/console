@@ -2,6 +2,8 @@ package plugincli
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +59,26 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(outDir, "plugins", "modelsphere.dev--swiss.yaml")); err != nil {
 			t.Fatalf("missing swiss Plugin CR: %v", err)
+		}
+	})
+
+	t.Run("service-proxy mode sends token cookie without overwriting Authorization", func(t *testing.T) {
+		proxyClient := &consoleClient{token: "console-jwt", viaServiceProxy: true}
+		req := httptest.NewRequest(http.MethodGet, "https://k8s.example/api/v1/namespaces/modelsphere-system/services/http:console-console:8080/proxy/oapis/console.modelsphere.dev/v1alpha1/stack/status", nil)
+		proxyClient.applyAuth(req)
+		if got := req.Header.Get("Authorization"); got != "" {
+			t.Fatalf("service-proxy request must leave Authorization empty for kubeconfig auth, got %q", got)
+		}
+		cookie, err := req.Cookie("token")
+		if err != nil || cookie.Value != "console-jwt" {
+			t.Fatalf("expected token cookie on service-proxy request, got %v (%v)", cookie, err)
+		}
+
+		directClient := &consoleClient{token: "console-jwt", viaServiceProxy: false}
+		directReq := httptest.NewRequest(http.MethodGet, "http://10.0.0.1:30370/oapis/console.modelsphere.dev/v1alpha1/stack/status", nil)
+		directClient.applyAuth(directReq)
+		if got := directReq.Header.Get("Authorization"); got != "Bearer console-jwt" {
+			t.Fatalf("direct request Authorization = %q, want Bearer console-jwt", got)
 		}
 	})
 }

@@ -142,6 +142,11 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	if seedImage == "" && registry != "" {
 		seedImage = strings.TrimRight(registry, "/") + "/modelsphere-charts:" + bom.BOMVersion
 	}
+	if seedImage == "" {
+		if globalMirror, ok := bom.Mirrors["global"]; ok && globalMirror.SeedImage != "" {
+			seedImage = globalMirror.SeedImage
+		}
+	}
 	namespace := firstNonEmpty(opts.Namespace, site.Namespace, bom.DefaultNamespace, DefaultNamespace)
 	inferenceNS := firstNonEmpty(opts.InferenceNamespace, site.InferenceNamespace, DefaultInferenceNamespace)
 

@@ -23,17 +23,19 @@ import (
 // It talks either directly to --console-url or through the Kubernetes APIServer
 // Service Proxy (no port-forward required).
 type consoleClient struct {
-	httpClient *http.Client
-	baseURL    string
-	token      string
+	httpClient      *http.Client
+	baseURL         string
+	token           string
+	viaServiceProxy bool
 }
 
 func newConsoleClient(ctx context.Context, options *Options, namespace, serviceName string) (*consoleClient, error) {
 	if strings.TrimSpace(options.ConsoleURL) != "" {
 		return &consoleClient{
-			httpClient: &http.Client{Timeout: options.Timeout},
-			baseURL:    strings.TrimRight(strings.TrimSpace(options.ConsoleURL), "/"),
-			token:      strings.TrimSpace(options.Token),
+			httpClient:      &http.Client{Timeout: options.Timeout},
+			baseURL:         strings.TrimRight(strings.TrimSpace(options.ConsoleURL), "/"),
+			token:           strings.TrimSpace(options.Token),
+			viaServiceProxy: false,
 		}, nil
 	}
 
@@ -86,10 +88,23 @@ func newConsoleClient(ctx context.Context, options *Options, namespace, serviceN
 	proxyBase := fmt.Sprintf("%s/api/v1/namespaces/%s/services/http:%s:8080/proxy",
 		strings.TrimRight(cfg.Host, "/"), url.PathEscape(namespace), url.PathEscape(serviceName))
 	return &consoleClient{
-		httpClient: httpClient,
-		baseURL:    proxyBase,
-		token:      token,
+		httpClient:      httpClient,
+		baseURL:         proxyBase,
+		token:           token,
+		viaServiceProxy: true,
 	}, nil
+}
+
+func (c *consoleClient) applyAuth(req *http.Request) {
+	if c.token == "" {
+		return
+	}
+	if c.viaServiceProxy {
+		// Leave Authorization untouched so Kubernetes bearer/exec credentials in rest.HTTPClientFor stay intact.
+		req.AddCookie(&http.Cookie{Name: "token", Value: c.token})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
 }
 
 func (c *consoleClient) WaitReady(ctx context.Context, timeout time.Duration) error {
@@ -136,11 +151,7 @@ func (c *consoleClient) UploadChart(ctx context.Context, data []byte, force bool
 		return stackops.UploadResult{}, err
 	}
 	req.Header.Set("Content-Type", "application/gzip")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-		// K8s APIServer Service Proxy strips Authorization; Console also accepts the token cookie.
-		req.AddCookie(&http.Cookie{Name: "token", Value: c.token})
-	}
+	c.applyAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return stackops.UploadResult{}, err
@@ -187,11 +198,7 @@ func (c *consoleClient) doJSON(ctx context.Context, method, path string, in, out
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-		// K8s APIServer Service Proxy strips Authorization; Console also accepts the token cookie.
-		req.AddCookie(&http.Cookie{Name: "token", Value: c.token})
-	}
+	c.applyAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err

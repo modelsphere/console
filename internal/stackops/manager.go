@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type InstallRequest struct {
 	ChartRepo          string            `json:"chartRepo,omitempty"`
 	Registry           string            `json:"registry,omitempty"`
 	InferenceNamespace string            `json:"inferenceNamespace,omitempty"`
+	BOMYAML            string            `json:"bomYAML,omitempty"`
 	Site               *stack.SiteConfig `json:"site,omitempty"`
 }
 
@@ -77,7 +79,9 @@ type JobStatus struct {
 	Namespace  string       `json:"namespace"`
 	Phase      string       `json:"phase"` // running | succeeded | failed
 	Error      string       `json:"error,omitempty"`
+	OwnerPod   string       `json:"ownerPod,omitempty"`
 	StartedAt  time.Time    `json:"startedAt"`
+	UpdatedAt  time.Time    `json:"updatedAt"`
 	FinishedAt *time.Time   `json:"finishedAt,omitempty"`
 	Steps      []StepStatus `json:"steps"`
 }
@@ -170,23 +174,28 @@ func New(kube *cluster.Kube, cfg config.Platform, consoleVersion string, log *sl
 	}
 }
 
-// StartInstall begins an asynchronous full open-source stack installation inside the cluster.
-// If an install is already running, it returns the live snapshot with started=false.
-func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
-	m.mu.Lock()
-	if m.job != nil && m.job.Phase == "running" {
-		snap := cloneJob(*m.job)
-		m.mu.Unlock()
-		return snap, false, nil
-	}
+const jobStaleAfter = 2 * time.Minute
 
-	bom, err := stack.LoadDefaultBOM()
+// StartInstall begins an asynchronous full open-source stack installation inside the cluster.
+// Execution and state are coordinated across Console replicas via a shared ConfigMap using
+// optimistic concurrency (resourceVersion CAS).
+func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
+	ctx := context.Background()
+
+	var (
+		bom *stack.BOM
+		err error
+	)
+	if strings.TrimSpace(req.BOMYAML) != "" {
+		bom, err = stack.ParseBOM([]byte(req.BOMYAML))
+	} else {
+		bom, err = stack.LoadDefaultBOM()
+	}
 	if err != nil {
-		m.mu.Unlock()
 		return JobStatus{}, false, err
 	}
 
-	env := m.detectClusterEnv(context.Background())
+	env := m.detectClusterEnv(ctx)
 	infNS := req.InferenceNamespace
 	if infNS == "" {
 		infNS = m.cfg.InferenceNamespace
@@ -205,7 +214,6 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		Site:               req.Site,
 	})
 	if err != nil {
-		m.mu.Unlock()
 		return JobStatus{}, false, err
 	}
 
@@ -228,36 +236,65 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 	plan.Steps = l2Steps
 
 	now := time.Now().UTC()
-	job := &JobStatus{
-		ID:         fmt.Sprintf("install-%d", now.Unix()),
+	candidate := JobStatus{
+		ID:         fmt.Sprintf("install-%d", now.UnixNano()),
 		BOMVersion: plan.BOMVersion,
 		Namespace:  plan.Namespace,
 		Phase:      "running",
+		OwnerPod:   strings.TrimSpace(os.Getenv("POD_NAME")),
 		StartedAt:  now,
+		UpdatedAt:  now,
 		Steps:      stepStatuses,
 	}
-	m.job = job
-	snap := cloneJob(*job)
-	m.mu.Unlock()
+
+	claimed, started, err := m.claimInstallJob(ctx, candidate)
+	if err != nil {
+		return JobStatus{}, false, err
+	}
+	if !started {
+		return claimed, false, nil
+	}
 
 	go m.runInstallJob(plan, chartRepo)
-	return snap, true, nil
+	return claimed, true, nil
 }
 
 func (m *Manager) runInstallJob(plan *stack.InstallPlan, chartRepo string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
+	// Periodically refresh UpdatedAt so other replicas know this install is still alive.
+	hbStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbStop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.touchJob(ctx)
+			}
+		}
+	}()
+
 	finish := func(phase, errMsg string) {
+		close(hbStop)
 		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.job == nil {
+		if m.job != nil {
+			now := time.Now().UTC()
+			m.job.Phase = phase
+			m.job.Error = errMsg
+			m.job.UpdatedAt = now
+			m.job.FinishedAt = &now
+			snap := cloneJob(*m.job)
+			m.mu.Unlock()
+			m.persistJob(context.Background(), snap)
 			return
 		}
-		now := time.Now().UTC()
-		m.job.Phase = phase
-		m.job.Error = errMsg
-		m.job.FinishedAt = &now
+		m.mu.Unlock()
 	}
 
 	if plan.InferenceNamespace != "" {
@@ -347,12 +384,16 @@ func (m *Manager) Status(ctx context.Context) (StackStatus, error) {
 		}
 	}
 
-	m.mu.Lock()
-	if m.job != nil {
-		snap := cloneJob(*m.job)
-		status.Job = &snap
+	if job, ok := m.loadPersistedJob(ctx); ok {
+		status.Job = &job
+	} else {
+		m.mu.Lock()
+		if m.job != nil {
+			snap := cloneJob(*m.job)
+			status.Job = &snap
+		}
+		m.mu.Unlock()
 	}
-	m.mu.Unlock()
 	return status, nil
 }
 
@@ -398,6 +439,8 @@ func (m *Manager) UploadChart(ctx context.Context, data []byte, force bool) (Upl
 }
 
 // InstallPlugin installs or upgrades a plugin release directly inside the cluster via Helm.
+// Both archive uploads and repository installs are inspected through pluginpackage.Inspect so
+// compatibility checks, Plugin CR identity, and Chart.yaml version always come from real metadata.
 func (m *Manager) InstallPlugin(ctx context.Context, req PluginInstallRequest) (PluginInstallResult, error) {
 	ns := req.Namespace
 	if ns == "" {
@@ -405,127 +448,104 @@ func (m *Manager) InstallPlugin(ctx context.Context, req PluginInstallRequest) (
 	}
 
 	var (
-		chartRef     string
-		repo         string
-		version      = req.Version
-		releaseName  = req.ReleaseName
-		pluginID     string
-		pluginCR     *pluginapi.Plugin
-		warnings     []string
-		tempArchive  string
-		selfRegister bool
+		raw        []byte
+		sourceRepo = m.cfg.ChartMuseumURL
+		err        error
 	)
 	if req.ArchiveBase64 != "" {
-		raw, err := base64.StdEncoding.DecodeString(req.ArchiveBase64)
+		raw, err = base64.StdEncoding.DecodeString(req.ArchiveBase64)
 		if err != nil {
 			return PluginInstallResult{}, fmt.Errorf("decode plugin archive: %w", err)
-		}
-		artifact, err := inspectArchiveBytes(raw)
-		if err != nil {
-			return PluginInstallResult{}, fmt.Errorf("validate plugin package: %w", err)
-		}
-		if !req.SkipCompatCheck {
-			if err := checkConsoleCompat(artifact.Manifest.Compatibility, m.consoleVersion); err != nil {
-				return PluginInstallResult{}, err
-			}
-		}
-		if artifact.FrontendBytes > pluginpackage.FrontendSizeWarningBytes {
-			warnings = append(warnings, fmt.Sprintf("frontend assets are %.1f KiB (recommended <= 512 KiB)", float64(artifact.FrontendBytes)/1024.0))
-		}
-		id := pluginapi.PluginIdentity{Group: artifact.Manifest.Group, Name: artifact.Manifest.Name}
-		pluginID = id.String()
-		if releaseName == "" {
-			releaseName = artifact.Manifest.Name
-		}
-		if version == "" {
-			version = artifact.Manifest.Version
-		}
-		f, err := os.CreateTemp("", "modelsphere-plugin-*.tgz")
-		if err != nil {
-			return PluginInstallResult{}, err
-		}
-		tempArchive = f.Name()
-		defer os.Remove(tempArchive)
-		if _, err := f.Write(raw); err != nil {
-			_ = f.Close()
-			return PluginInstallResult{}, err
-		}
-		_ = f.Close()
-		chartRef = tempArchive
-
-		if req.Register {
-			resName, err := id.ResourceName()
-			if err != nil {
-				return PluginInstallResult{}, err
-			}
-			pluginCR = &pluginapi.Plugin{
-				TypeMeta:   metav1.TypeMeta{APIVersion: pluginapi.GroupVersion.String(), Kind: "Plugin"},
-				ObjectMeta: metav1.ObjectMeta{Name: resName},
-				Spec: pluginapi.PluginSpec{
-					Type:    pluginapi.PluginTypeHelm,
-					Scope:   "platform",
-					Enabled: true,
-					Version: artifact.Manifest.Version,
-					Chart: pluginapi.ChartConfig{
-						Name:        artifact.Chart.Name,
-						Namespace:   ns,
-						ReleaseName: releaseName,
-						Repository:  m.cfg.ChartMuseumURL,
-					},
-				},
-			}
 		}
 	} else {
 		if req.Chart == "" {
 			return PluginInstallResult{}, fmt.Errorf("either archiveBase64 or chart name is required")
 		}
-		repo = req.Repository
+		repo := req.Repository
 		if repo == "" {
 			repo = m.cfg.ChartMuseumURL
 		}
-		if repo == "" {
+		if repo == "" && !strings.HasPrefix(req.Chart, "oci://") {
 			return PluginInstallResult{}, fmt.Errorf("chart repository is required when installing by chart name")
 		}
-		chartRef = req.Chart
-		if releaseName == "" {
-			releaseName = req.Chart
-		}
-		if req.Register {
-			id := pluginapi.PluginIdentity{Group: "modelsphere.dev", Name: releaseName}
-			if resName, err := id.ResourceName(); err == nil {
-				pluginID = id.String()
-				pluginCR = &pluginapi.Plugin{
-					TypeMeta:   metav1.TypeMeta{APIVersion: pluginapi.GroupVersion.String(), Kind: "Plugin"},
-					ObjectMeta: metav1.ObjectMeta{Name: resName},
-					Spec: pluginapi.PluginSpec{
-						Type:    pluginapi.PluginTypeHelm,
-						Scope:   "platform",
-						Enabled: true,
-						Version: version,
-						Chart: pluginapi.ChartConfig{
-							Name:        req.Chart,
-							Namespace:   ns,
-							ReleaseName: releaseName,
-							Repository:  repo,
-						},
-					},
-				}
-			}
+		sourceRepo = repo
+		raw, err = m.pullChartArchive(ctx, req.Chart, repo, req.Version)
+		if err != nil {
+			return PluginInstallResult{}, err
 		}
 	}
 
-	if err := m.helmUpgradeInstall(ctx, releaseName, chartRef, repo, version, ns, req.Values, 5*time.Minute); err != nil {
+	f, err := os.CreateTemp("", "modelsphere-plugin-*.tgz")
+	if err != nil {
+		return PluginInstallResult{}, err
+	}
+	tempArchive := f.Name()
+	defer os.Remove(tempArchive)
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		return PluginInstallResult{}, err
+	}
+	if err := f.Close(); err != nil {
+		return PluginInstallResult{}, err
+	}
+
+	artifact, err := pluginpackage.Inspect(tempArchive)
+	if err != nil {
+		return PluginInstallResult{}, fmt.Errorf("validate plugin package: %w", err)
+	}
+	if !req.SkipCompatCheck {
+		if err := checkConsoleCompat(artifact.Manifest.Compatibility, m.consoleVersion); err != nil {
+			return PluginInstallResult{}, err
+		}
+	}
+
+	var warnings []string
+	if artifact.FrontendBytes > pluginpackage.FrontendSizeWarningBytes {
+		warnings = append(warnings, fmt.Sprintf("frontend assets are %.1f KiB (recommended <= 512 KiB)", float64(artifact.FrontendBytes)/1024.0))
+	}
+
+	id := pluginapi.PluginIdentity{Group: artifact.Manifest.Group, Name: artifact.Manifest.Name}
+	pluginID := id.String()
+	releaseName := req.ReleaseName
+	if releaseName == "" {
+		releaseName = artifact.Manifest.Name
+	}
+
+	if err := m.helmUpgradeInstall(ctx, releaseName, tempArchive, "", "", ns, req.Values, 5*time.Minute); err != nil {
 		return PluginInstallResult{}, err
 	}
 
 	registered := false
-	if pluginCR != nil {
-		// If the Helm chart already created the Plugin CR itself, keep Helm's ownership intact.
-		if _, err := m.kube.Dynamic().Resource(pluginGVR).Get(ctx, pluginCR.Name, metav1.GetOptions{}); err == nil {
-			selfRegister = true
-			registered = true
+	if req.Register {
+		resName, err := id.ResourceName()
+		if err != nil {
+			return PluginInstallResult{}, err
 		}
-		if !selfRegister {
+		pluginCR := &pluginapi.Plugin{
+			TypeMeta:   metav1.TypeMeta{APIVersion: pluginapi.GroupVersion.String(), Kind: "Plugin"},
+			ObjectMeta: metav1.ObjectMeta{Name: resName},
+			Spec: pluginapi.PluginSpec{
+				Type:    pluginapi.PluginTypeHelm,
+				Scope:   "platform",
+				Enabled: true,
+				Version: artifact.Chart.Version,
+				Chart: pluginapi.ChartConfig{
+					Name:        artifact.Chart.Name,
+					Namespace:   ns,
+					ReleaseName: releaseName,
+					Repository:  sourceRepo,
+				},
+			},
+		}
+		// Keep Helm-owned registrations untouched; create or refresh Console/CLI-managed registrations.
+		helmOwned := false
+		if existing, getErr := m.kube.Dynamic().Resource(pluginGVR).Get(ctx, pluginCR.Name, metav1.GetOptions{}); getErr == nil {
+			if existing.GetLabels()["app.kubernetes.io/managed-by"] == "Helm" {
+				helmOwned = true
+				registered = true
+			}
+		}
+		if !helmOwned {
 			if err := m.applyPluginCR(ctx, pluginCR); err != nil {
 				return PluginInstallResult{}, fmt.Errorf("register Plugin CR %s: %w", pluginCR.Name, err)
 			}
@@ -537,10 +557,34 @@ func (m *Manager) InstallPlugin(ctx context.Context, req PluginInstallRequest) (
 		PluginID:    pluginID,
 		ReleaseName: releaseName,
 		Namespace:   ns,
-		Version:     version,
+		Version:     artifact.Chart.Version,
 		Registered:  registered,
 		Warnings:    warnings,
 	}, nil
+}
+
+func (m *Manager) pullChartArchive(ctx context.Context, chartRef, repo, version string) ([]byte, error) {
+	tmpDir, err := os.MkdirTemp("", "modelsphere-helm-pull-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	args := []string{"pull", chartRef, "--destination", tmpDir}
+	if repo != "" && !strings.HasPrefix(repo, "oci://") && !strings.HasPrefix(chartRef, "oci://") {
+		args = append(args, "--repo", strings.TrimRight(repo, "/"))
+	}
+	if version != "" {
+		args = append(args, "--version", version)
+	}
+	if _, err := m.runHelm(ctx, tmpDir, args...); err != nil {
+		return nil, fmt.Errorf("pull chart %s: %w", chartRef, err)
+	}
+	matches, err := filepath.Glob(filepath.Join(tmpDir, "*.tgz"))
+	if err != nil || len(matches) == 0 {
+		return nil, fmt.Errorf("pulled chart archive not found for %s", chartRef)
+	}
+	return os.ReadFile(matches[0])
 }
 
 // UninstallPlugin removes a plugin Helm release and deletes any matching Plugin CR.
@@ -888,11 +932,161 @@ func (m *Manager) waitForPluginsInstalled(ctx context.Context, timeout time.Dura
 
 func (m *Manager) setStepStatus(idx int, phase, msg string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	var snap *JobStatus
 	if m.job != nil && idx >= 0 && idx < len(m.job.Steps) {
 		m.job.Steps[idx].Phase = phase
 		m.job.Steps[idx].Message = msg
+		m.job.UpdatedAt = time.Now().UTC()
+		cp := cloneJob(*m.job)
+		snap = &cp
 	}
+	m.mu.Unlock()
+	if snap != nil {
+		m.persistJob(context.Background(), *snap)
+	}
+}
+
+func (m *Manager) touchJob(ctx context.Context) {
+	m.mu.Lock()
+	var snap *JobStatus
+	if m.job != nil && m.job.Phase == "running" {
+		m.job.UpdatedAt = time.Now().UTC()
+		cp := cloneJob(*m.job)
+		snap = &cp
+	}
+	m.mu.Unlock()
+	if snap != nil {
+		m.persistJob(ctx, *snap)
+	}
+}
+
+func (m *Manager) jobConfigMapName() string {
+	return m.cfg.ReleaseName + "-stack-install-state"
+}
+
+func (m *Manager) loadPersistedJob(ctx context.Context) (JobStatus, bool) {
+	if m.kube == nil || m.kube.Typed() == nil {
+		return JobStatus{}, false
+	}
+	cm, err := m.kube.Typed().CoreV1().ConfigMaps(m.cfg.Namespace).Get(ctx, m.jobConfigMapName(), metav1.GetOptions{})
+	if err != nil {
+		return JobStatus{}, false
+	}
+	raw := cm.Data["job.json"]
+	if raw == "" {
+		return JobStatus{}, false
+	}
+	var job JobStatus
+	if err := json.Unmarshal([]byte(raw), &job); err != nil {
+		return JobStatus{}, false
+	}
+	return job, true
+}
+
+func (m *Manager) claimInstallJob(ctx context.Context, candidate JobStatus) (JobStatus, bool, error) {
+	m.mu.Lock()
+	if m.job != nil && m.job.Phase == "running" && time.Since(m.job.UpdatedAt) < jobStaleAfter {
+		snap := cloneJob(*m.job)
+		m.mu.Unlock()
+		return snap, false, nil
+	}
+	m.mu.Unlock()
+
+	if m.kube == nil || m.kube.Typed() == nil {
+		m.mu.Lock()
+		cp := cloneJob(candidate)
+		m.job = &cp
+		m.mu.Unlock()
+		return candidate, true, nil
+	}
+
+	cmClient := m.kube.Typed().CoreV1().ConfigMaps(m.cfg.Namespace)
+	cmName := m.jobConfigMapName()
+	raw, err := json.Marshal(candidate)
+	if err != nil {
+		return JobStatus{}, false, err
+	}
+
+	existing, err := cmClient.Get(ctx, cmName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, createErr := cmClient.Create(ctx, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: m.cfg.Namespace},
+			Data:       map[string]string{"job.json": string(raw)},
+		}, metav1.CreateOptions{})
+		if createErr == nil {
+			m.mu.Lock()
+			cp := cloneJob(candidate)
+			m.job = &cp
+			m.mu.Unlock()
+			return candidate, true, nil
+		}
+		if !apierrors.IsAlreadyExists(createErr) {
+			return JobStatus{}, false, fmt.Errorf("persist install job state: %w", createErr)
+		}
+		if winner, ok := m.loadPersistedJob(ctx); ok {
+			return winner, false, nil
+		}
+		return JobStatus{}, false, createErr
+	}
+	if err != nil {
+		return JobStatus{}, false, fmt.Errorf("read install job state: %w", err)
+	}
+
+	var cur JobStatus
+	if json.Unmarshal([]byte(existing.Data["job.json"]), &cur) == nil {
+		if cur.Phase == "running" && time.Since(cur.UpdatedAt) < jobStaleAfter {
+			return cur, false, nil
+		}
+	}
+
+	updated := existing.DeepCopy()
+	if updated.Data == nil {
+		updated.Data = map[string]string{}
+	}
+	updated.Data["job.json"] = string(raw)
+	if _, updErr := cmClient.Update(ctx, updated, metav1.UpdateOptions{}); updErr != nil {
+		if apierrors.IsConflict(updErr) {
+			if winner, ok := m.loadPersistedJob(ctx); ok {
+				return winner, false, nil
+			}
+		}
+		return JobStatus{}, false, fmt.Errorf("claim install job state: %w", updErr)
+	}
+
+	m.mu.Lock()
+	cp := cloneJob(candidate)
+	m.job = &cp
+	m.mu.Unlock()
+	return candidate, true, nil
+}
+
+func (m *Manager) persistJob(ctx context.Context, job JobStatus) {
+	if m.kube == nil || m.kube.Typed() == nil {
+		return
+	}
+	raw, err := json.Marshal(job)
+	if err != nil {
+		return
+	}
+	cmClient := m.kube.Typed().CoreV1().ConfigMaps(m.cfg.Namespace)
+	cmName := m.jobConfigMapName()
+	cm, err := cmClient.Get(ctx, cmName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, _ = cmClient.Create(ctx, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: m.cfg.Namespace},
+			Data:       map[string]string{"job.json": string(raw)},
+		}, metav1.CreateOptions{})
+		return
+	}
+	if err != nil {
+		return
+	}
+	updated := cm.DeepCopy()
+	if updated.Data == nil {
+		updated.Data = map[string]string{}
+	}
+	updated.Data["job.json"] = string(raw)
+	_, _ = cmClient.Update(ctx, updated, metav1.UpdateOptions{})
 }
 
 func cloneJob(j JobStatus) JobStatus {

@@ -221,12 +221,22 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				return err
 			}
 
+			var bomYAML string
+			if flags.bomFile != "" {
+				rawBOM, err := os.ReadFile(flags.bomFile)
+				if err != nil {
+					return fmt.Errorf("read BOM %s: %w", flags.bomFile, err)
+				}
+				bomYAML = string(rawBOM)
+			}
+
 			_, _ = fmt.Fprintf(out, "\nDelegating L2 stack installation to Console API (%s)...\n", plan.Namespace)
 			job, err := api.StartStackInstall(cmd.Context(), stackops.InstallRequest{
 				Mirror:             mirror,
 				ChartRepo:          flags.chartRepo,
 				Registry:           flags.registry,
 				InferenceNamespace: plan.InferenceNamespace,
+				BOMYAML:            bomYAML,
 				Site:               site,
 			})
 			if err != nil {

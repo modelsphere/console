@@ -78,7 +78,12 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "console.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
-{{- if (.Values.stackManager).enabled | default true }}
+{{- $sm := .Values.stackManager | default dict -}}
+{{- $smEnabled := true -}}
+{{- if hasKey $sm "enabled" -}}
+{{- $smEnabled = $sm.enabled -}}
+{{- end -}}
+{{- if $smEnabled }}
 ---
 # In-cluster stack & plugin lifecycle execution (Helm releases, Plugin/ReverseProxy CRs,
 # and L2 components installed via Console's management API).

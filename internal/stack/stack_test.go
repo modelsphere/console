@@ -32,6 +32,13 @@ func TestLoadDefaultBOMAndDefaultStack(t *testing.T) {
 	if len(plan.Steps) == 0 {
 		t.Fatal("default stack produced 0 steps")
 	}
+	if plan.SeedImage == "" {
+		t.Fatal("expected default no-mirror plan to populate global seedImage for built-in ChartMuseum")
+	}
+	cmVals, _ := plan.Steps[0].Values["chartmuseum"].(map[string]any)
+	if cmVals["seedImage"] != plan.SeedImage {
+		t.Fatalf("console chartmuseum.seedImage = %v, want %q", cmVals["seedImage"], plan.SeedImage)
+	}
 	// console must always precede swiss and downstream plugins
 	pos := map[string]int{}
 	for i, s := range plan.Steps {

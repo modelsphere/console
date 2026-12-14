@@ -564,7 +564,7 @@ func runInstall(ctx context.Context, output io.Writer, options *Options, flags *
 	}
 	registrations, listErr := runner.Registrations(ctx)
 	identity := pluginapi.PluginIdentity{Group: artifact.Manifest.Group, Name: artifact.Manifest.Name}
-	if resolved.register && !isPluginRegistered(identity, registrations, listErr) {
+	if resolved.register && !isHelmOwnedPlugin(identity, registrations, listErr) {
 		resName, err := identity.ResourceName()
 		if err != nil {
 			return err
@@ -597,11 +597,14 @@ func runInstall(ctx context.Context, output io.Writer, options *Options, flags *
 	return err
 }
 
-func isPluginRegistered(identity pluginapi.PluginIdentity, registrations []pluginapi.Plugin, listErr error) bool {
+func isHelmOwnedPlugin(identity pluginapi.PluginIdentity, registrations []pluginapi.Plugin, listErr error) bool {
 	if listErr != nil {
 		return false
 	}
 	for _, registration := range registrations {
+		if registration.Labels["app.kubernetes.io/managed-by"] != "Helm" {
+			continue
+		}
 		if registered, ok := pluginapi.ParsePluginResourceName(registration.Name); ok && registered == identity {
 			return true
 		}
