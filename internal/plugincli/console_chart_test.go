@@ -249,6 +249,10 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 					if img, _ := asStringMap(inits[0])["image"].(string); img != tc.wantSeedImage {
 						t.Fatalf("seed-charts image = %q, want %q", img, tc.wantSeedImage)
 					}
+					cmdJoined := strings.Join(asStringSlice(asStringMap(inits[0])["command"]), " ")
+					if !strings.Contains(cmdJoined, "chown -R 1000:0 /storage") {
+						t.Fatalf("seed-charts must chown /storage to uid 1000 so ChartMuseum can overwrite uploads")
+					}
 				} else if len(inits) != 0 {
 					t.Fatalf("unexpected initContainers when seedImage is empty: %d", len(inits))
 				}
