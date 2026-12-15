@@ -111,6 +111,13 @@ func resolveStackPlan(ctx context.Context, f *stackInstallFlags, env stack.Clust
 	if err != nil {
 		return nil, nil, "", err
 	}
+	var site *stack.SiteConfig
+	if f.siteFile != "" {
+		site, err = stack.LoadSiteConfig(f.siteFile)
+		if err != nil {
+			return nil, nil, "", err
+		}
+	}
 	var versions map[string]string
 	if f.versionsFile != "" {
 		versions, err = stack.LoadVersionsFile(f.versionsFile)
@@ -118,26 +125,29 @@ func resolveStackPlan(ctx context.Context, f *stackInstallFlags, env stack.Clust
 			return nil, nil, "", err
 		}
 	}
+	effectiveOffline := strings.TrimSpace(f.offlineDir)
+	effectiveChartRepo := strings.TrimSpace(f.chartRepo)
+	if site != nil {
+		if effectiveOffline == "" {
+			effectiveOffline = strings.TrimSpace(site.Spec.OfflineDir)
+		}
+		if effectiveChartRepo == "" {
+			effectiveChartRepo = strings.TrimSpace(site.Spec.ChartRepo)
+		}
+	}
 	var chartVersions map[string]string
-	if f.offlineDir != "" {
-		discovered, discErr := stack.DiscoverOfflineVersions(f.offlineDir)
+	if effectiveOffline != "" {
+		discovered, discErr := stack.DiscoverOfflineVersions(effectiveOffline)
 		if discErr != nil {
 			return nil, nil, "", discErr
 		}
 		chartVersions = discovered
-	} else if f.chartRepo != "" && !strings.HasPrefix(f.chartRepo, "oci://") {
-		discovered, fetchErr := stack.FetchRepoChartVersions(ctx, f.chartRepo, nil)
+	} else if effectiveChartRepo != "" && !strings.HasPrefix(effectiveChartRepo, "oci://") {
+		discovered, fetchErr := stack.FetchRepoChartVersions(ctx, effectiveChartRepo, nil)
 		if fetchErr != nil {
-			return nil, nil, "", fmt.Errorf("discover chart versions from %s: %w", f.chartRepo, fetchErr)
+			return nil, nil, "", fmt.Errorf("discover chart versions from %s: %w", effectiveChartRepo, fetchErr)
 		}
 		chartVersions = discovered
-	}
-	var site *stack.SiteConfig
-	if f.siteFile != "" {
-		site, err = stack.LoadSiteConfig(f.siteFile)
-		if err != nil {
-			return nil, nil, "", err
-		}
 	}
 	env.NodePort = f.nodePort
 	env.SkipPasswordReset = f.skipPasswordReset
@@ -264,9 +274,19 @@ func stackInstallCommand(options *Options) *cobra.Command {
 			}
 
 			_, _ = fmt.Fprintf(out, "\nDelegating L2 stack installation to Console API (%s)...\n", plan.Namespace)
+			delegateChartRepo := flags.chartRepo
+			if delegateChartRepo == "" && plan.SeedImage != "" {
+				// Seeded ChartMuseum will hold the charts inside the cluster.
+				if site == nil {
+					site = &stack.SiteConfig{}
+				}
+				if site.Spec.SeedImage == "" {
+					site.Spec.SeedImage = plan.SeedImage
+				}
+			}
 			job, err := api.StartStackInstall(cmd.Context(), stackops.InstallRequest{
 				Mirror:             mirror,
-				ChartRepo:          flags.chartRepo,
+				ChartRepo:          delegateChartRepo,
 				Registry:           flags.registry,
 				InferenceNamespace: plan.InferenceNamespace,
 				BOMYAML:            bomYAML,

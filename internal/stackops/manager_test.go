@@ -202,6 +202,77 @@ func TestStartInstallWaitsForChartMuseumBeforeResolvingVersions(t *testing.T) {
 	t.Fatal("timed out waiting for deferred ChartMuseum install steps to succeed")
 }
 
+func TestStartInstallWithVersionsYAMLUsesUpstreamRepoWhenChartMuseumUnseeded(t *testing.T) {
+	typed := k8sfake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		pluginGVR: "PluginList",
+	})
+	kube := cluster.NewKubeFrom(dyn).WithTyped(typed)
+
+	// Empty in-cluster ChartMuseum (simulating unseeded `modelsphere install --versions default.yaml`).
+	emptyCM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer emptyCM.Close()
+
+	argsLog := filepath.Join(t.TempDir(), "helm-calls.log")
+	fakeHelm := filepath.Join(t.TempDir(), "helm")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + argsLog + "\necho '[]'\n"
+	if err := os.WriteFile(fakeHelm, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := New(kube, config.Platform{
+		Namespace:      "modelsphere-system",
+		ReleaseName:    "console",
+		ChartMuseumURL: emptyCM.URL,
+		HelmPath:       fakeHelm,
+	}, "0.3.1", slog.Default())
+
+	versionsYAML := `versions:
+  console: "0.3.1"
+  swiss: "0.7.4"
+  openresty: "0.1.28"
+  autoconfig: "0.5.1"
+  llmOperator: "0.5.1"
+  llmslo: "0.3.1"
+  modelStore: "0.3.0"
+  consoleInferenceFleets: "0.3.0"
+`
+	job, started, err := mgr.StartInstall(InstallRequest{VersionsYAML: versionsYAML})
+	if err != nil || !started {
+		t.Fatalf("StartInstall() = (%+v, %v, %v), want started job", job, started, err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		st, err := mgr.Status(context.Background())
+		if err == nil && st.Job != nil {
+			if st.Job.Phase == "failed" {
+				t.Fatalf("install job failed: %s", st.Job.Error)
+			}
+			allDone := len(st.Job.Steps) > 0
+			for _, s := range st.Job.Steps {
+				if s.Phase != "succeeded" {
+					allDone = false
+				}
+			}
+			if allDone {
+				rawCalls, err := os.ReadFile(argsLog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(rawCalls, []byte("--repo https://modelsphere.github.io/helm-charts")) {
+					t.Fatalf("expected upstream helm-charts repo when ChartMuseum is unseeded:\n%s", string(rawCalls))
+				}
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for versions-only install job to route to upstream helm repo")
+}
+
 func makePluginArchive(t *testing.T, chartName, chartVer, group, pluginName, pluginVer string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

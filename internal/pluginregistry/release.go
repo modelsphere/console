@@ -28,10 +28,12 @@ func (s contextSecrets) List(_ context.Context, options metav1.ListOptions) (*co
 }
 
 // HelmReader uses Helm's standard Secret driver; no install or upgrade APIs.
+// Query only status=deployed so Console fetches a single active release Secret
+// instead of downloading every superseded historical revision on each reconcile.
 func HelmReader(client kubernetes.Interface) ReleaseReader {
 	return func(ctx context.Context, namespace, name string) (*release.Release, error) {
 		secrets := contextSecrets{SecretInterface: client.CoreV1().Secrets(namespace), ctx: ctx}
-		return storage.Init(driver.NewSecrets(secrets)).Last(name)
+		return storage.Init(driver.NewSecrets(secrets)).Deployed(name)
 	}
 }
 

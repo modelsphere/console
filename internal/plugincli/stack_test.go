@@ -96,6 +96,23 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 		if !strings.Contains(text, "swr.cn-east-3.myhuaweicloud.com/risecloud") || !strings.Contains(text, "0.5.2") {
 			t.Fatalf("expected CNZONE=cn registry and ChartMuseum version 0.5.2:\n%s", text)
 		}
+
+		// Also verify spec.chartRepo from -f site.yaml triggers discovery without --chart-repo flag.
+		siteFile := filepath.Join(t.TempDir(), "site.yaml")
+		if err := os.WriteFile(siteFile, []byte("spec:\n  chartRepo: "+cmSrv.URL+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var siteOut bytes.Buffer
+		siteCmd := New()
+		siteCmd.SetOut(&siteOut)
+		siteCmd.SetErr(&siteOut)
+		siteCmd.SetArgs([]string{"install", "-f", siteFile, "--dry-run"})
+		if err := siteCmd.Execute(); err != nil {
+			t.Fatalf("install -f site.yaml error = %v\noutput:\n%s", err, siteOut.String())
+		}
+		if !strings.Contains(siteOut.String(), "0.5.2") {
+			t.Fatalf("expected site.yaml chartRepo discovery to resolve 0.5.2:\n%s", siteOut.String())
+		}
 	})
 
 	t.Run("export-gitops writes declarative Plugin CRs", func(t *testing.T) {
