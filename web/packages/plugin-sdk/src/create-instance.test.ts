@@ -1,5 +1,6 @@
-// 「从镜像仓库进入实例创建」URL 契约的单测：两类落点、完整引用与 tag 的
-// 一致性、来源/上下文参数的可选性，以及「没有预设参数时不存在任何副作用」。
+// Unit tests for the image-registry-to-instance-creation URL contract: target
+// routes, consistency between full image reference and tag, optional
+// provenance/context parameters, and zero side effects when absent.
 import { describe, expect, it } from 'vitest'
 
 import {

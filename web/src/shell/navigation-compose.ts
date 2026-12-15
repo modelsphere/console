@@ -32,9 +32,11 @@ export function defaultPlacements(modules: ConsoleModule[], entries: RegisteredE
       if (!section) throw new Error(`Unknown navigation section "${entry.menu.section}" for "${entry.id}"`);
       return [{ entry, application: "console", group: section.name, title: section.title, ns: section.ns, icon: section.icon, explicit: false }];
     }
-    const owner = groups.get(entry.menu.parent ?? entry.module.id);
-    const group = host.groups.find(candidate => candidate.name === owner?.id);
-    return owner ? [{ entry, application: "console", group: owner.id, title: group?.title ?? owner.title, ns: owner.id, explicit: false }] : [];
+    const target = entry.menu.parent ?? entry.module.id;
+    const owner = groups.get(target);
+    const group = host.groups.find(candidate => candidate.name === target);
+    if (owner) return [{ entry, application: "console", group: owner.id, title: group?.title ?? owner.title, ns: owner.id, icon: group?.icon, explicit: false }];
+    return group ? [{ entry, application: "console", group: group.name, title: group.title, ns: group.ns, icon: group.icon, explicit: false }] : [];
   });
 }
 
