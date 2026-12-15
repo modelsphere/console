@@ -132,65 +132,83 @@ func TestCreateVerifyDelete(t *testing.T) {
 	}
 }
 
-func TestVerifySeesOtherReplicasWithinTTL(t *testing.T) {
+func TestVerifyObservesRevocationAndRejectsStaleStorage(t *testing.T) {
 	f := &fakeSecret{}
 	here, c := testStore(f)
 	there, _ := testStore(f)
 	there.now = c.now
-	ctx := context.Background()
+	ctx := t.Context()
 
-	if _, err := here.Verify(ctx, "ms_0123456789abcdef_0123456789abcdef0123456789abcdef"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("empty store: %v", err)
-	}
 	key, value, err := there.Create(ctx, Input{Name: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.advance(missRefresh)
 	if _, err := here.Verify(ctx, value); err != nil {
 		t.Fatalf("new key from another replica: %v", err)
 	}
-
+	f.failReads = errors.New("apiserver down")
+	if _, err := here.Verify(ctx, value); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("read error should fail closed: %v", err)
+	}
+	f.failReads = nil
 	if err := there.Delete(ctx, key.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := here.Verify(ctx, value); err != nil {
-		t.Fatalf("within the cache TTL the key still works here: %v", err)
-	}
-	c.advance(cacheTTL)
 	if _, err := here.Verify(ctx, value); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("after the TTL a deleted key is gone: %v", err)
+		t.Fatalf("deleted key should be rejected immediately: %v", err)
 	}
 }
 
-func TestUnknownKeysAreRateLimited(t *testing.T) {
-	f := &fakeSecret{}
-	s, _ := testStore(f)
-	for i := 0; i < 50; i++ {
-		_, _ = s.Verify(context.Background(), "ms_0123456789abcdef_0123456789abcdef0123456789abcdef")
-	}
-	if f.reads != 1 {
-		t.Fatalf("%d reads for 50 unknown keys in one instant", f.reads)
-	}
-}
-
-func TestVerifyKeepsLastGoodSetOnReadError(t *testing.T) {
-	f := &fakeSecret{}
-	s, c := testStore(f)
-	ctx := context.Background()
-	_, value, err := s.Create(ctx, Input{Name: "a"})
+func TestMigrationDeadlineAndStateSurviveKeyWrites(t *testing.T) {
+	backend := &fakeSecret{}
+	first, c := testStore(backend)
+	second, _ := testStore(backend)
+	second.now = c.now
+	ctx := t.Context()
+	key, value, err := first.Create(ctx, Input{Name: "legacy"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.failReads = errors.New("apiserver down")
-	c.advance(cacheTTL)
-	if _, err := s.Verify(ctx, value); err != nil {
-		t.Fatalf("stale but known: %v", err)
+	if err := first.RetireLegacyKeys(ctx, "site-a"); !errors.Is(err, ErrMigrationConflict) {
+		t.Fatalf("direct retirement with legacy records: %v", err)
 	}
-
-	fresh, _ := testStore(f)
-	if _, err := fresh.Verify(ctx, value); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("never loaded: %v", err)
+	until := c.now().Add(time.Hour)
+	backend.conflicts = 1
+	if err := first.StartKeyMigration(ctx, "site-a", until); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := second.Create(ctx, Input{Name: "another legacy key"}); !errors.Is(err, ErrLegacyIssuanceClosed) {
+		t.Fatalf("issuance did not freeze on the other replica: %v", err)
+	}
+	k, owned, _, err := second.reserveKey(ctx, KeyOwner{SiteID: "site-a", UID: "uid"}, "alice", "first", issuance{Name: "owned", FleetUIDs: []string{}}, nil)
+	if err == nil {
+		_, err = second.activateKey(ctx, k, "consumer-uid")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Verify(ctx, value); err != nil {
+		t.Fatalf("existing legacy key failed during overlap: %v", err)
+	}
+	c.advance(time.Hour)
+	if _, err := first.Verify(ctx, value); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("legacy key survived deadline: %v", err)
+	}
+	if _, err := first.Verify(ctx, owned); err != nil {
+		t.Fatalf("owned key failed after deadline: %v", err)
+	}
+	if err := second.StartKeyMigration(ctx, "site-a", until.Add(time.Hour)); !errors.Is(err, ErrMigrationConflict) {
+		t.Fatalf("overlap could be restarted: %v", err)
+	}
+	if err := second.RetireLegacyKeys(ctx, "site-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Delete(ctx, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	status, err := second.KeyMigrationStatus(ctx)
+	if err != nil || status.Phase != MigrationRetired || status.LegacyKeys != 0 || status.RetiredAt.IsZero() {
+		t.Fatalf("retirement was lost on cleanup: %+v %v", status, err)
 	}
 }
 
@@ -211,5 +229,173 @@ func TestWritesRetryOnConflict(t *testing.T) {
 	f.conflicts = writeTries
 	if _, _, err := s.Create(ctx, Input{Name: "c"}); err == nil {
 		t.Fatal("gave up after writeTries conflicts, want an error")
+	}
+}
+
+func TestManagedCredentialLifecycleIsSharedAcrossReplicas(t *testing.T) {
+	backend := &fakeSecret{}
+	first, _ := testStore(backend)
+	second, _ := testStore(backend)
+	owner := KeyOwner{UID: "user", SiteID: "site-a"}
+	ctx := t.Context()
+	if err := first.RetireLegacyKeys(ctx, owner.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	input := issuance{Name: "power", FleetUIDs: []string{"fast", "deep"}}
+	key, value, replay, err := first.reserveKey(ctx, owner, "alice", "request", input, nil)
+	if err != nil || replay || !key.MatchesValue(value) {
+		t.Fatalf("first signing: %v", err)
+	}
+	if _, err := second.Verify(ctx, value); !errors.Is(err, ErrInvalid) {
+		t.Fatal("creating key usable")
+	}
+	backend.conflicts = 1
+	key, err = first.activateKey(ctx, key, "consumer-uid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, secret, replay, err := second.reserveKey(ctx, owner, "alice", "request", issuance{Name: "power", FleetUIDs: []string{"deep", "fast"}}, nil)
+	if err != nil || !replay || secret != "" || again.ID != key.ID {
+		t.Fatalf("idempotency failed: %v", err)
+	}
+	if _, _, _, err := second.reserveKey(ctx, owner, "alice", "request", issuance{Name: "other", FleetUIDs: []string{}}, nil); !errors.Is(err, errDifferentRequest) {
+		t.Fatal("request token used with different content")
+	}
+	if _, err := second.GetActiveOwned(ctx, KeyOwner{SiteID: "site-b", UID: owner.UID}, key.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("key crossed sites")
+	}
+	if _, err := second.Verify(ctx, value); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Delete(ctx, key.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("legacy manager deleted the managed key")
+	}
+	backend.conflicts = 1
+	revoked, err := second.revokeKey(ctx, owner, key.ID)
+	if err != nil || revoked.Hash != "" || revoked.ConsumerUID != "consumer-uid" {
+		t.Fatal("revocation lost identity or did not erase hash")
+	}
+	if _, err := first.Verify(ctx, value); !errors.Is(err, ErrInvalid) {
+		t.Fatal("revocation not immediately visible to peer")
+	}
+	if err := first.finishCleanup(ctx, revoked); err != nil {
+		t.Fatal(err)
+	}
+	again, secret, replay, err = second.reserveKey(ctx, owner, "alice", "request", input, nil)
+	if err != nil || !replay || secret != "" || again.State != KeyDeleted || again.ID != key.ID {
+		t.Fatal("late issuance replay revived revoked key")
+	}
+}
+
+type cleanupResources struct {
+	KeyResources
+	removed []Key
+	err     error
+}
+
+func (f *cleanupResources) RemoveKey(_ context.Context, key Key) error {
+	f.removed = append(f.removed, key)
+	return f.err
+}
+
+func TestCleanupResumesWithoutResurrectingKey(t *testing.T) {
+	s, c := testStore(&fakeSecret{})
+	ctx := t.Context()
+	owner := KeyOwner{UID: "owner", SiteID: "site-a"}
+	if err := s.RetireLegacyKeys(ctx, owner.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(name string, days int) (Key, string) {
+		t.Helper()
+		key, value, _, err := s.reserveKey(ctx, owner, "person", name, issuance{Name: name, ExpiresInDays: days, FleetUIDs: []string{}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err = s.activateKey(ctx, key, "consumer-"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key, value
+	}
+	expired, v1 := issue("expire", 7)
+	keep, v2 := issue("keep", 0)
+	c.advance(8 * 24 * time.Hour)
+	cleanup := &cleanupResources{err: errors.New("controller offline")}
+	active := func(context.Context, Key) (bool, error) { return true, nil }
+	if err := s.CleanManagedKeys(ctx, owner.SiteID, cleanup, active); err == nil || len(cleanup.removed) != 1 || cleanup.removed[0].ConsumerUID != expired.ConsumerUID {
+		t.Fatal("failed removal was not tracked safely")
+	}
+	if _, err := s.Verify(ctx, v1); !errors.Is(err, ErrInvalid) {
+		t.Fatal("revoked key was accepted while cleanup was failing")
+	}
+	if _, err := s.Verify(ctx, v2); err != nil {
+		t.Fatal("unrelated credential stopped working")
+	}
+	cleanup.err = nil
+	if err := s.CleanManagedKeys(ctx, owner.SiteID, cleanup, active); err != nil || len(cleanup.removed) != 2 || cleanup.removed[1].ID != expired.ID {
+		t.Fatal("cleanup did not retry")
+	}
+	if err := s.CleanManagedKeys(ctx, owner.SiteID, cleanup, func(ctx context.Context, key Key) (bool, error) { return false, errors.New("IAM unavailable") }); err == nil || len(cleanup.removed) != 2 {
+		t.Fatal("identity outage was confused with a disabled account")
+	}
+	if err := s.CleanManagedKeys(ctx, owner.SiteID, cleanup, func(context.Context, Key) (bool, error) { return false, nil }); err != nil || len(cleanup.removed) != 3 || cleanup.removed[2].ID != keep.ID {
+		t.Fatal("disabled account resources were not removed")
+	}
+}
+
+func TestInterruptedCreationCannotBeActivatedAfterDelete(t *testing.T) {
+	s, c := testStore(&fakeSecret{})
+	ctx := t.Context()
+	owner := KeyOwner{UID: "u", SiteID: "s"}
+	if err := s.RetireLegacyKeys(ctx, owner.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	k, value, _, err := s.reserveKey(ctx, owner, "name", "request", issuance{Name: "interrupted", FleetUIDs: []string{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := s.revokeKey(ctx, owner, k.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.activateKey(ctx, k, "late-consumer"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("stale create reactivated a deleted credential")
+	}
+	if _, err := s.Verify(ctx, value); !errors.Is(err, ErrInvalid) {
+		t.Fatal("abandoned secret accepted")
+	}
+	res := new(cleanupResources)
+	if err := s.cleanupKey(ctx, deleted, res); err != nil || len(res.removed) != 0 {
+		t.Fatal("cleared creation record while resource writes could still be in flight")
+	}
+	c.advance(3 * time.Minute)
+	if err := s.CleanManagedKeys(ctx, owner.SiteID, res, func(context.Context, Key) (bool, error) { return true, nil }); err != nil || len(res.removed) != 1 || res.removed[0].ID != k.ID {
+		t.Fatal("did not collect interrupted create")
+	}
+	other, _, _, err := s.reserveKey(ctx, owner, "name", "other", issuance{Name: "interrupted", FleetUIDs: []string{}}, nil)
+	if err != nil || other.ID == k.ID {
+		t.Fatal("replacement reused the abandoned consumer identity")
+	}
+}
+
+func TestLostActivationAcknowledgementKeepsActiveKey(t *testing.T) {
+	s, _ := testStore(&fakeSecret{})
+	ctx := t.Context()
+	owner := KeyOwner{UID: "u", SiteID: "s"}
+	if err := s.RetireLegacyKeys(ctx, owner.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	k, value, _, err := s.reserveKey(ctx, owner, "name", "request", issuance{Name: "service", FleetUIDs: []string{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.activateKey(ctx, k, "consumer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.abandonCreation(ctx, owner, k.ID); !errors.Is(err, errReplay) {
+		t.Fatal("late compensation revoked an active credential")
+	}
+	if _, err := s.Verify(ctx, value); err != nil {
+		t.Fatal(err)
 	}
 }

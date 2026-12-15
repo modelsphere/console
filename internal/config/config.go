@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type Config struct {
@@ -56,6 +57,28 @@ type Router struct {
 	// MaxBodyBytes caps a /v1 request body, which is read whole to check its
 	// model. Default 16 MiB.
 	MaxBodyBytes int64 `yaml:"maxBodyBytes,omitempty"`
+	// SelfAPIKeysSite prepares this site for owner-scoped key migration.
+	SelfAPIKeysSite string       `yaml:"selfAPIKeysSite,omitempty"`
+	FleetAccess     *FleetAccess `yaml:"fleetAccess,omitempty"`
+}
+
+type FleetAccess struct {
+	Site             string `yaml:"site"`
+	Namespace        string `yaml:"namespace"`
+	GatewayNamespace string `yaml:"gatewayNamespace"`
+	GatewayURL       string `yaml:"gatewayURL,omitempty"`
+	PublicBaseURL    string `yaml:"publicBaseURL,omitempty"`
+	CleanupTokenEnv  string `yaml:"cleanupTokenEnv,omitempty"`
+}
+
+// InferenceGateway is the trusted Higress origin; it serves the original /v1 path.
+func (f FleetAccess) InferenceGateway() (url.URL, error) {
+	u, err := url.Parse(f.GatewayURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && u.Scheme != "http") || (u.Path != "" && u.Path != "/") || u.RawPath != "" {
+		return url.URL{}, fmt.Errorf("router.fleetAccess.gatewayURL must be an HTTP(S) origin")
+	}
+	return *u, nil
 }
 
 const (
@@ -258,6 +281,44 @@ func (c *Config) Validate() error {
 	if c.Server.Auth.JWTSecret == "" && !c.Server.Auth.Disabled {
 		return fmt.Errorf("%s: server.auth.jwtSecret is required -- it signs every token, or set server.auth.disabled to run without a login", c.origin())
 	}
+	if site := c.Router.SelfAPIKeysSite; site != "" {
+		if !dnsLabel(site) || !c.Router.Enabled() || c.Server.Auth.Disabled {
+			return fmt.Errorf("%s: router.selfAPIKeysSite requires a DNS-label site ID, router.secret, and login", c.origin())
+		}
+	}
+	if c.Router.SelfAPIKeysSite != "" && c.Router.FleetAccess == nil {
+		return fmt.Errorf("%s: router.selfAPIKeysSite requires router.fleetAccess with one Fleet namespace and a trusted gatewayURL", c.origin())
+	}
+	if fleet := c.Router.FleetAccess; fleet != nil {
+		if !c.Router.Enabled() || c.Server.Auth.Disabled || !dnsLabel(fleet.Site) ||
+			!dnsLabel(fleet.Namespace) || !dnsLabel(fleet.GatewayNamespace) {
+			return fmt.Errorf("%s: router.fleetAccess requires login, router.secret and one site, Fleet namespace and gateway namespace", c.origin())
+		}
+		if site := c.Router.SelfAPIKeysSite; site != "" && site != fleet.Site {
+			return fmt.Errorf("%s: router.selfAPIKeysSite must match router.fleetAccess.site", c.origin())
+		}
+		if c.Router.SelfAPIKeysSite != "" && fleet.GatewayURL == "" {
+			return fmt.Errorf("%s: router.selfAPIKeysSite requires router.fleetAccess.gatewayURL", c.origin())
+		}
+		if fleet.GatewayURL != "" {
+			if _, err := fleet.InferenceGateway(); err != nil {
+				return fmt.Errorf("%s: %w", c.origin(), err)
+			}
+		}
+		if env := fleet.CleanupTokenEnv; env != "" {
+			token := os.Getenv(env)
+			if len(token) < 32 || strings.IndexFunc(token, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("%s: router.fleetAccess.cleanupTokenEnv must name an environment variable containing a token of at least 32 bytes", c.origin())
+			}
+		}
+		if fleet.PublicBaseURL != "" {
+			u, err := url.Parse(fleet.PublicBaseURL)
+			if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+				(u.Scheme != "https" && u.Scheme != "http") || !strings.HasSuffix(u.Path, "/v1") {
+				return fmt.Errorf("%s: router.fleetAccess.publicBaseURL must be a public HTTP(S) URL ending in /v1", c.origin())
+			}
+		}
+	}
 	names, prefixes := map[string]bool{}, map[string]bool{}
 	for i, b := range c.ConfiguredBackends() {
 		if b.Name == "" || b.Prefix == "" {
@@ -275,13 +336,17 @@ func (c *Config) Validate() error {
 		switch {
 		case !refRE.MatchString(a.Secret):
 			return fmt.Errorf("%s: router.secret %q must be namespace/name", c.origin(), a.Secret)
-		case !names[a.Backend]:
+		case !names[a.Backend] && (a.SelfAPIKeysSite == "" || a.FleetAccess == nil || a.FleetAccess.GatewayURL == ""):
 			return fmt.Errorf("%s: router.backend %q is not a configured backend; /v1 would have nowhere to go", c.origin(), a.Backend)
 		case a.MaxBodyBytes < 0:
 			return fmt.Errorf("%s: router.maxBodyBytes must not be negative", c.origin())
 		}
 	}
 	return nil
+}
+
+func dnsLabel(s string) bool {
+	return len(validation.IsDNS1123Label(s)) == 0
 }
 
 // reservedPrefixes are console's own API; a backend or plugin route there

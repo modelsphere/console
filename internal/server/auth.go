@@ -10,7 +10,10 @@ import (
 
 type ctxKey int
 
-const identityKey ctxKey = iota
+const (
+	identityKey ctxKey = iota
+	activeUserKey
+)
 
 func withIdentity(ctx context.Context, id *iam.Identity) context.Context {
 	return context.WithValue(ctx, identityKey, id)
@@ -35,6 +38,7 @@ var anonymousAdmin = &iam.Identity{Name: "admin", Groups: []string{"system:maste
 // error envelope rather than the login HTML.
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(iam.WithRequestAuthorizationCache(r.Context()))
 		if s.cfg.Server.Auth.Disabled {
 			next.ServeHTTP(w, r.WithContext(withIdentity(r.Context(), anonymousAdmin)))
 			return
@@ -82,7 +86,7 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "请先修改初始密码")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), activeUserKey, u)))
 	})
 }
 

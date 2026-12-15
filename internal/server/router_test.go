@@ -59,7 +59,12 @@ type createdKey struct {
 
 func createKey(t *testing.T, h http.Handler, token, body string) createdKey {
 	t.Helper()
-	rec := do(h, "POST", "/oapis/router.modelsphere.dev/v1alpha1/apikeys", token, body)
+	return issueKey(t, h, routerAPIPrefix+"/apikeys", token, body)
+}
+
+func issueKey(t *testing.T, h http.Handler, path string, token, body string) createdKey {
+	t.Helper()
+	rec := do(h, "POST", path, token, body)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create key: %d %s", rec.Code, rec.Body.String())
 	}

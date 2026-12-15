@@ -17,7 +17,8 @@
     "emptyHint": "Requests go through the console to the inference gateway. The gateway key stays on the server and never reaches the browser.",
     "generating": "Generating…",
     "messages": "{n, plural, one {# message} other {# messages}}",
-    "emptyWithModel": "Type a message below to start chatting with {model}."
+    "emptyWithModel": "Type a message below to start chatting with {model}.",
+    "managedHint": "Model discovery and inference both use the selected API key."
   },
   "auth": {
     "label": "Credential (/v1)",
@@ -28,7 +29,13 @@
     "save": "Save",
     "remove": "Remove from this browser",
     "sessionHint": "Calls /v1 with your active login session — no API key required.",
-    "customHint": "Calls /v1 with the selected API key to verify its model scope and metrics; saved only in this browser."
+    "managedKeyHint": "Discovery and chat use this API key. The key stays in memory for this page.",
+    "customHint": "Calls /v1 with the selected API key to verify its model scope and metrics; saved only in this browser.",
+    "choose": "Choose an API key",
+    "retryKeys": "Retry loading keys",
+    "noKeys": "You have no active API keys.",
+    "manage": "My API Keys",
+    "chooseHint": "Choose a key to load its available models."
   },
   "composer": {
     "placeholderUser": "Enter to send, Shift+Enter for a new line",
@@ -55,6 +62,7 @@
     "requestedNotReady": "Requested \"{model}\" is not ready or unavailable; switched to an available service.",
     "none": "No model deployed yet",
     "noneReady": "No deployment is ready",
+    "noneForCredential": "This credential has no callable models.",
     "noneHint": "No model is deployed yet. Deploy one under Model Serving; it shows up here once ready.",
     "deploy": "Deploy a model",
     "noneReadyHint": "There are deployments, but none can chat yet:",

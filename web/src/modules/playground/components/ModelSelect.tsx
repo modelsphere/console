@@ -1,19 +1,32 @@
+import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@modelsphere/ui";
-import { api } from "@/modules/playground/api";
+import { api, type InferenceCredential } from "@/modules/playground/api";
 import { useT } from "@/modules/playground/i18n";
 import { targetLabel, targetTitle, type NotReady, type Target } from "@/modules/playground/targets";
 
-// useModels lists published model services and standalone deployments, ready ones first.
-export function useModels() {
-  return useQuery({ queryKey: ["playground", "targets"], queryFn: api.targets, retry: false });
-}
-
-// useTarget is the service or deployment an id names, while it is still listed and ready.
-export function useTarget(id: string): Target | undefined {
-  const models = useModels();
-  return models.data?.find((m) => m.id === id && m.ready);
+// Only the local selection revision enters the query cache. Model results
+// from a previous key are discarded and pending requests can be cancelled.
+export function useModels(managed: boolean, key: InferenceCredential | undefined, revision: number) {
+  const picker = useId();
+  const scoped = managed || key !== undefined;
+  return useQuery({
+    queryKey: scoped ? ["playground", "credential-targets", picker, revision] : ["playground", "targets"],
+    queryFn: async ({ signal }) => {
+      if (!scoped) return api.targets();
+      if (managed) {
+        const models = await api.models(key, signal);
+        return models.map(({ id }): Target => ({ id, model: id, release: id, namespace: "", ready: true }));
+      }
+      const [targets, models] = await Promise.all([api.targets(), api.models(key, signal)]);
+      const allowed = new Set(models.map(({ id }) => id));
+      return targets.filter((target) => target.ready && allowed.has(target.model));
+    },
+    enabled: managed ? Boolean(key) : key !== "",
+    gcTime: scoped ? 0 : undefined,
+    retry: false,
+  });
 }
 
 function subtitleLine(m: Target): string {
@@ -26,13 +39,18 @@ function subtitleLine(m: Target): string {
   return "";
 }
 
-export function ModelSelect({ id, value, onChange, className }: { id?: string; value: string; onChange: (model: string) => void; className?: string }) {
+export function ModelSelect({ id, value, onChange, className, list, loading }: {
+  id?: string;
+  value: string;
+  onChange: (model: string) => void;
+  className?: string;
+  list: Target[];
+  loading: boolean;
+}) {
   const t = useT();
-  const models = useModels();
-  const list = models.data ?? [];
   const anyReady = list.some((m) => m.ready);
   const items = list.map((m) => ({ value: m.id, label: targetLabel(m) }));
-  const placeholder = models.isLoading
+  const placeholder = loading
     ? t("common:status.loading")
     : !list.length
       ? t("modelSelect.none")
@@ -87,11 +105,9 @@ function reasonText(t: ReturnType<typeof useT>, r?: NotReady): string {
 // NoModels explains a list with nothing to talk to: no deployment yet, or none
 // ready -- each not-ready one named with why, linked to its own page. A failed
 // request is modelsHint's to explain.
-export function NoModels({ className }: { className?: string }) {
+export function NoModels({ className, list }: { className?: string; list: Target[] }) {
   const t = useT();
-  const models = useModels();
-  if (!models.isSuccess || models.data.some((m) => m.ready)) return null;
-  if (!models.data.length) {
+  if (!list.length) {
     return (
       <p className={`text-xs text-muted-foreground ${className ?? ""}`}>
         {t("modelSelect.noneHint")}{" "}
@@ -105,7 +121,7 @@ export function NoModels({ className }: { className?: string }) {
     <div className={`space-y-1 text-xs text-muted-foreground ${className ?? ""}`}>
       <p>{t("modelSelect.noneReadyHint")}</p>
       <ul className="space-y-0.5">
-        {models.data.map((m) => (
+        {list.map((m) => (
           <li key={m.id}>
             <Link to={detailPath(m)} className="text-primary underline-offset-4 hover:underline">
               {targetTitle(m)}

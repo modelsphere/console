@@ -55,11 +55,18 @@ func (s *Server) serveContentAddressedPluginAsset(w http.ResponseWriter, r *http
 // explicitly marked skipAuthentication: true (matching Global's skip-auth filter).
 func (s *Server) skipAuthReverseProxies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.plugins != nil {
+		if s.plugins != nil && !s.nativeInferencePath(r.URL.Path) {
 			request := localPluginRequest(r)
+			if s.nativeInferencePath(request.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if route, name, ok := s.matchReverseProxyRoute(request, true); ok {
 				if !isCanonicalSkipAuthPath(request) {
 					writeError(w, http.StatusBadRequest, "invalid request path")
+					return
+				}
+				if s.sharedInferenceProxy(request.URL.Path, name, route) && !s.allowSharedInferenceProxy(w, request, true) {
 					return
 				}
 				s.servePluginRoute(w, request, name, route)
@@ -72,9 +79,16 @@ func (s *Server) skipAuthReverseProxies(next http.Handler) http.Handler {
 
 func (s *Server) pluginBackends(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.plugins != nil {
+		if s.plugins != nil && !s.nativeInferencePath(r.URL.Path) {
 			request := localPluginRequest(r)
+			if s.nativeInferencePath(request.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if route, name, ok := s.matchReverseProxyRoute(request, false); ok {
+				if s.sharedInferenceProxy(request.URL.Path, name, route) && !s.allowSharedInferenceProxy(w, request, false) {
+					return
+				}
 				if !s.allowPluginRequest(w, request, name) {
 					return
 				}

@@ -14,6 +14,7 @@ type Identity struct {
 	Name   string
 	Groups []string
 	Email  string
+	UID    string
 }
 
 // IsSystemMaster reports whether the caller is in system:masters, the group the
@@ -39,6 +40,7 @@ type Token struct {
 }
 
 const tokenScope = "openid profile email groups"
+const userUIDClaim = "modelsphere_user_uid"
 
 // Signer mints HS256 tokens. The claim set is identical to Global's HMAC mode.
 type Signer struct {
@@ -67,6 +69,9 @@ func (s *Signer) Mint(u *User) (*Token, error) {
 		"groups":             realUserGroups(u),
 		"scope":              tokenScope,
 		"jti":                randomHex(16),
+	}
+	if u.UID != "" {
+		claims[userUIDClaim] = string(u.UID)
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
@@ -101,6 +106,7 @@ func (s *Signer) Verify(tokenString string) (*Identity, error) {
 
 func identityFromClaims(claims jwt.MapClaims) *Identity {
 	id := &Identity{Groups: []string{"system:authenticated"}}
+	id.UID, _ = claims[userUIDClaim].(string)
 	if v, ok := claims["sub"].(string); ok {
 		id.Name = v
 	}

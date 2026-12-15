@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,6 +20,8 @@ var (
 	ErrNotFound    = errors.New("api key not found")
 	ErrUnavailable = errors.New("api keys cannot be read")
 	ErrBadInput    = errors.New("bad api key input")
+	ErrBadScope    = errors.New("invalid model scope")
+	ErrStaleKey    = errors.New("API key changed; refresh and try again")
 )
 
 // backend is the one Secret the keys live in.
@@ -30,14 +30,7 @@ type backend interface {
 	WriteSecret(ctx context.Context, namespace, name string, data map[string][]byte, create bool, resourceVersion string) error
 }
 
-const (
-	// cacheTTL bounds how long a key deleted through another replica still works.
-	cacheTTL = 10 * time.Second
-	// missRefresh rate-limits the re-read an unknown key triggers, so a flood of
-	// made-up keys costs one GET a second, not one per request.
-	missRefresh = time.Second
-	writeTries  = 5
-)
+const writeTries = 5
 
 // Store keeps the keys in one Secret, one entry per key id holding its JSON.
 type Store struct {
@@ -46,11 +39,6 @@ type Store struct {
 	name      string
 	log       *slog.Logger
 	now       func() time.Time
-
-	mu        sync.Mutex
-	keys      map[string]Key
-	loaded    bool
-	checkedAt time.Time
 }
 
 func NewStore(b backend, namespace, name string, log *slog.Logger) *Store {
@@ -90,13 +78,16 @@ func (s *Store) Create(ctx context.Context, in Input) (Key, string, error) {
 		at := key.CreatedAt.Add(in.ExpiresIn)
 		key.ExpiresAt = &at
 	}
-	err = s.mutate(ctx, func(keys map[string]Key) error {
-		for _, k := range keys {
-			if k.Name == key.Name {
+	err = s.mutate(ctx, func(state *keySnapshot) error {
+		if state.migration.Site != "" {
+			return ErrLegacyIssuanceClosed
+		}
+		for _, k := range state.keys {
+			if k.Name == key.Name && !k.hasOwner() {
 				return ErrExists
 			}
 		}
-		keys[key.ID] = key
+		state.keys[key.ID] = key
 		return nil
 	})
 	if err != nil {
@@ -106,56 +97,66 @@ func (s *Store) Create(ctx context.Context, in Input) (Key, string, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, id string) error {
-	return s.mutate(ctx, func(keys map[string]Key) error {
-		if _, ok := keys[id]; !ok {
+	return s.deleteFor(ctx, KeyOwner{}, id)
+}
+
+func (s *Store) deleteFor(ctx context.Context, owner KeyOwner, id string) error {
+	return s.mutate(ctx, func(state *keySnapshot) error {
+		if k, ok := state.keys[id]; !ok || !k.belongsTo(owner) {
 			return ErrNotFound
 		}
-		delete(keys, id)
+		delete(state.keys, id)
 		return nil
 	})
 }
 
 // List reads the Secret afresh, newest first.
 func (s *Store) List(ctx context.Context) ([]Key, error) {
-	keys, _, err := s.read(ctx)
+	return s.listFor(ctx, KeyOwner{})
+}
+
+func (s *Store) listFor(ctx context.Context, owner KeyOwner) ([]Key, error) {
+	state, err := s.read(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	s.remember(keys)
-	s.mu.Unlock()
-	out := slices.Collect(maps.Values(keys))
+	out := make([]Key, 0)
+	for _, key := range state.keys {
+		if key.belongsTo(owner) {
+			out = append(out, key)
+		}
+	}
 	slices.SortFunc(out, func(a, b Key) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return out, nil
 }
 
-// Verify answers from the cache, re-reading the Secret when the cache is old or
-// the key is unknown to it. A failed re-read keeps the last good copy: a
-// transient API error should not take inference down.
 func (s *Store) Verify(ctx context.Context, value string) (Key, error) {
+	key, _, err := s.VerifyCurrent(ctx, value)
+	return key, err
+}
+
+// VerifyCurrent reads the key and migration phase in a single Secret version.
+func (s *Store) VerifyCurrent(ctx context.Context, value string) (Key, KeyMigration, error) {
 	id, secret, ok := Parse(value)
 	if !ok {
-		return Key{}, ErrInvalid
+		return Key{}, KeyMigration{}, ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	data, _, migration, err := s.readSecret(ctx)
+	if err != nil {
+		return Key{}, KeyMigration{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	var key Key
+	found := json.Unmarshal(data[id], &key) == nil && key.ID == id
 	now := s.now()
-	key, found := s.keys[id]
-	age := now.Sub(s.checkedAt)
-	if !s.loaded || age >= cacheTTL || (!found && age >= missRefresh) {
-		s.checkedAt = now
-		keys, _, err := s.read(ctx)
-		switch {
-		case err == nil:
-			s.remember(keys)
-		case !s.loaded:
-			return Key{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
-		default:
-			s.log.Warn("api keys not re-read, using the last known set", "secret", s.Ref(), "err", err)
-		}
-		key, found = s.keys[id]
+	if !key.hasOwner() && migration.Phase(now) == MigrationRetired {
+		return Key{}, migration, ErrInvalid
 	}
-	if !found || !key.matches(secret) {
+	key, err = checkKey(key, found, secret, now)
+	return key, migration, err
+}
+
+func checkKey(key Key, found bool, secret string, now time.Time) (Key, error) {
+	if !found || (key.hasOwner() && !key.active()) || !key.matches(secret) {
 		return Key{}, ErrInvalid
 	}
 	if key.Expired(now) {
@@ -166,20 +167,17 @@ func (s *Store) Verify(ctx context.Context, value string) (Key, error) {
 
 // mutate is a read-modify-write of the Secret, retried when another replica
 // wrote in between.
-func (s *Store) mutate(ctx context.Context, change func(map[string]Key) error) error {
+func (s *Store) mutate(ctx context.Context, change func(*keySnapshot) error) error {
 	for try := 1; ; try++ {
-		keys, version, err := s.read(ctx)
+		state, err := s.read(ctx)
 		if err != nil {
 			return err
 		}
-		if err := change(keys); err != nil {
+		if err := change(state); err != nil {
 			return err
 		}
-		err = s.write(ctx, keys, version)
+		err = s.write(ctx, state)
 		if err == nil {
-			s.mu.Lock()
-			s.remember(keys)
-			s.mu.Unlock()
 			return nil
 		}
 		if try < writeTries && (apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)) {
@@ -189,49 +187,70 @@ func (s *Store) mutate(ctx context.Context, change func(map[string]Key) error) e
 	}
 }
 
-// version is where a write has to start from: nil when the Secret does not exist
-// yet and the write creates it.
-func (s *Store) read(ctx context.Context) (map[string]Key, *string, error) {
-	data, rv, err := s.b.SecretVersioned(ctx, s.namespace, s.name)
-	if apierrors.IsNotFound(err) {
-		return map[string]Key{}, nil, nil
-	}
+type keySnapshot struct {
+	keys      map[string]Key
+	version   *string
+	migration KeyMigration
+}
+
+// A nil version means the Secret has yet to be created.
+func (s *Store) read(ctx context.Context) (*keySnapshot, error) {
+	data, version, migration, err := s.readSecret(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read api keys %s: %w", s.Ref(), err)
+		return nil, err
 	}
-	version := &rv
-	keys := make(map[string]Key, len(data))
+	state := &keySnapshot{keys: make(map[string]Key, len(data)), version: version, migration: migration}
 	for id, raw := range data {
+		if id == migrationEntry {
+			continue
+		}
 		var k Key
 		if err := json.Unmarshal(raw, &k); err != nil || k.ID != id {
 			s.log.Warn("api key entry skipped: not a key this console wrote", "secret", s.Ref(), "entry", id)
 			continue
 		}
-		keys[id] = k
+		state.keys[id] = k
 	}
-	return keys, version, nil
+	return state, nil
 }
 
-func (s *Store) write(ctx context.Context, keys map[string]Key, version *string) error {
-	data := make(map[string][]byte, len(keys))
-	for id, k := range keys {
+func (s *Store) readSecret(ctx context.Context) (map[string][]byte, *string, KeyMigration, error) {
+	data, rv, err := s.b.SecretVersioned(ctx, s.namespace, s.name)
+	if apierrors.IsNotFound(err) {
+		return nil, nil, KeyMigration{}, nil
+	}
+	if err != nil {
+		return nil, nil, KeyMigration{}, fmt.Errorf("read api keys %s: %w", s.Ref(), err)
+	}
+	var migration KeyMigration
+	if raw, ok := data[migrationEntry]; ok {
+		if json.Unmarshal(raw, &migration) != nil || !migration.valid() {
+			return nil, nil, KeyMigration{}, errors.New("invalid API key migration record")
+		}
+	}
+	return data, &rv, migration, nil
+}
+
+func (s *Store) write(ctx context.Context, state *keySnapshot) error {
+	data := make(map[string][]byte, len(state.keys)+1)
+	for id, k := range state.keys {
 		raw, err := json.Marshal(k)
 		if err != nil {
 			return err
 		}
 		data[id] = raw
 	}
-	if version == nil {
+	if state.migration.Site != "" {
+		raw, err := json.Marshal(state.migration)
+		if err != nil {
+			return err
+		}
+		data[migrationEntry] = raw
+	}
+	if state.version == nil {
 		return s.b.WriteSecret(ctx, s.namespace, s.name, data, true, "")
 	}
-	return s.b.WriteSecret(ctx, s.namespace, s.name, data, false, *version)
-}
-
-// remember installs keys as the cache; the caller holds mu.
-func (s *Store) remember(keys map[string]Key) {
-	s.keys = maps.Clone(keys)
-	s.loaded = true
-	s.checkedAt = s.now()
+	return s.b.WriteSecret(ctx, s.namespace, s.name, data, false, *state.version)
 }
 
 func cleanModels(models []string) []string {

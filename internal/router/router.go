@@ -13,15 +13,17 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 // Target is where /v1 goes and the credential it carries there.
 type Target struct {
-	URL    url.URL
-	Header string
-	Key    string
+	FleetUID string
+	URL      url.URL
+	Header   string
+	Key      string
 }
 
 // Backend is what /v1 forwards to: the models it serves, and where a request for
@@ -62,11 +64,13 @@ var (
 type Router struct {
 	keys        *Store
 	backend     Backend
+	managed     ManagedAccess
 	maxBody     int64
 	log         *slog.Logger
 	metrics     *metrics
 	proxy       *httputil.ReverseProxy
 	sessionAuth SessionAuth
+	site        string
 }
 
 // New builds a router; a nil backend answers 503 for every call.
@@ -82,6 +86,14 @@ func (rt *Router) SetSessionAuth(fn SessionAuth) {
 	rt.sessionAuth = fn
 }
 
+func (rt *Router) SetManagedAccess(access ManagedAccess) {
+	rt.managed = access
+}
+
+func (rt *Router) SetManagedSite(site string) {
+	rt.site = site
+}
+
 // SetTransport sets the RoundTripper used to forward inference requests to the
 // gateway (for example, a cluster service tunnel in local kubeconfig mode).
 func (rt *Router) SetTransport(transport http.RoundTripper) {
@@ -92,7 +104,8 @@ func (rt *Router) SetTransport(transport http.RoundTripper) {
 
 // call is what the handler decided, for the proxy to act on.
 type call struct {
-	target *Target
+	target  *Target
+	managed bool
 }
 
 type callKey struct{}
@@ -103,7 +116,11 @@ func callFrom(ctx context.Context) *call {
 }
 
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key, isSession, ok := rt.authenticate(w, r)
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	authRequest := r.WithContext(ctx)
+	key, isSession, ok := rt.authenticate(w, authRequest)
 	if !ok {
 		return
 	}
@@ -126,6 +143,18 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.ContentLength = int64(len(body))
 	r.Header.Set("Content-Length", strconv.Itoa(len(body)))
 
+	if err := ctx.Err(); err != nil {
+		rt.managedUnavailable(w, err)
+		return
+	}
+	if key.hasOwner() {
+		if rt.managed == nil {
+			rt.reject(w, "managed_unavailable", http.StatusServiceUnavailable, "server_error", "service_unavailable", "Managed inference is unavailable")
+			return
+		}
+		rt.serveManaged(authRequest.Context(), w, r, key, body)
+		return
+	}
 	if rt.backend == nil {
 		rt.reject(w, "no_backend", http.StatusServiceUnavailable, "server_error", "service_unavailable", "No inference backend is configured")
 		return
@@ -170,7 +199,11 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c := &call{target: target}
+	rt.forward(w, r, key, model, target)
+}
+
+func (rt *Router) forward(w http.ResponseWriter, r *http.Request, key Key, model string, target *Target) int {
+	c := &call{target: target, managed: key.hasOwner()}
 	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	rt.proxy.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), callKey{}, c)))
 	// The model label comes from a request the gateway accepted, so a caller
@@ -179,16 +212,33 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		model = ""
 	}
 	rt.metrics.requests.WithLabelValues(key.ID, key.Name, model, strconv.Itoa(sw.status)).Inc()
+	return sw.status
 }
 
 func (rt *Router) authenticate(w http.ResponseWriter, r *http.Request) (Key, bool, bool) {
+	if len(r.Header.Values("Authorization")) > 1 {
+		rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
+		return Key{}, false, false
+	}
 	rawKey := apiKeyOf(r)
 	if _, _, isKeyFormat := Parse(rawKey); isKeyFormat {
 		if rt.keys == nil {
 			rt.reject(w, "invalid_key", http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "Invalid API key")
 			return Key{}, false, false
 		}
-		key, err := rt.keys.Verify(r.Context(), rawKey)
+		key, migration, err := rt.keys.VerifyCurrent(r.Context(), rawKey)
+		if err == nil {
+			switch {
+			case migration.Site != "" && rt.site != migration.Site:
+				err = ErrInvalid
+			case key.hasOwner():
+				if rt.managed == nil || migration.Site == "" {
+					err = ErrInvalid
+				} else {
+					err = rt.managed.ValidateKeyOwner(r.Context(), key)
+				}
+			}
+		}
 		switch {
 		case errors.Is(err, ErrExpired):
 			rt.reject(w, "expired", http.StatusUnauthorized, "invalid_request_error", "expired_api_key", "API key has expired")
@@ -244,7 +294,7 @@ func modelOf(body []byte) string {
 // such a key can be checked against, so it is refused rather than let through.
 func modelDenied(key Key, model string) string {
 	switch {
-	case len(key.Models) == 0:
+	case key.ScopeMode != ScopeSelected && len(key.Models) == 0:
 		return ""
 	case model == "":
 		return "This API key is limited to certain models, and the request names none"
@@ -319,6 +369,9 @@ func (rt *Router) newProxy() *httputil.ReverseProxy {
 			}
 			pr.Out.URL.RawPath = ""
 			pr.SetURL(&target.URL)
+			if c != nil && c.managed {
+				pr.Out.Header = managedHeaders(pr.In.Header)
+			}
 			pr.SetXForwarded()
 			for k := range pr.Out.Header {
 				if strings.HasPrefix(http.CanonicalHeaderKey(k), "X-Remote-") {
@@ -330,6 +383,15 @@ func (rt *Router) newProxy() *httputil.ReverseProxy {
 			if target.Key != "" {
 				pr.Out.Header.Set(target.Header, target.Key)
 			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.Request != nil {
+				if c := callFrom(resp.Request.Context()); c != nil && c.managed {
+					resp.Header.Del("Set-Cookie")
+				}
+			}
+			resp.Header.Set("Cache-Control", "no-store")
+			return nil
 		},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

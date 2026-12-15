@@ -97,6 +97,77 @@ func TestHelmAuthEnabledStillNeedsASigningKey(t *testing.T) {
 	}
 }
 
+func TestHelmSelfAPIKeysSiteRequiresRouterAndLogin(t *testing.T) {
+	args := []string{"--set", "router.selfAPIKeysSite=site-a", "--set", "playground.gateway.profile=console/gateway",
+		"--set", "router.fleetAccess.site=site-a", "--set", "router.fleetAccess.namespace=models",
+		"--set", "router.fleetAccess.gatewayNamespace=higress-system", "--set-string", "router.fleetAccess.gatewayURL=http://higress"}
+	cfg := renderChartConfig(t, args...)
+	cfg.Server.Auth.JWTSecret = "test"
+	if cfg.Router.SelfAPIKeysSite != "site-a" {
+		t.Fatal("site ID did not reach the Router config")
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Server.Auth.Disabled = true
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "selfAPIKeysSite") {
+		t.Fatalf("self-service without a login: %v", err)
+	}
+	if output, err := helmTemplate(t, append(args, "--set", "router.enabled=false")...); err == nil || !strings.Contains(output, "selfAPIKeysSite") {
+		t.Fatalf("self-service without the router: %v, %s", err, output)
+	}
+}
+
+func TestHelmFleetAccessPinsTargetNamespaces(t *testing.T) {
+	args := []string{"--set", "playground.gateway.profile=console/gateway",
+		"--set", "router.fleetAccess.site=site-a",
+		"--set", "router.fleetAccess.namespace=models",
+		"--set", "router.fleetAccess.gatewayNamespace=higress-system"}
+	cfg := renderChartConfig(t, args...)
+	cfg.Server.Auth.JWTSecret = "test"
+	if cfg.Router.FleetAccess == nil || cfg.Router.FleetAccess.Namespace != "models" ||
+		cfg.Router.FleetAccess.GatewayNamespace != "higress-system" || cfg.Router.FleetAccess.Site != "site-a" {
+		t.Fatalf("invalid Fleet access config: %+v", cfg.Router.FleetAccess)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Router.SelfAPIKeysSite = "different"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "fleetAccess.site") {
+		t.Fatalf("mismatched site IDs: %v", err)
+	}
+	out, err := helmTemplate(t, append(args, "--show-only", "templates/fleet-access-rbac.yaml")...)
+	if err != nil || !strings.Contains(out, "namespace: models") ||
+		!strings.Contains(out, "namespace: modelsphere") || !strings.Contains(out, `resourceNames: ["kube-system"]`) {
+		t.Fatalf("Fleet access RBAC: %v, %s", err, out)
+	}
+	for _, forbidden := range []string{"-gateway-verify", "endpointslices", "pods/portforward", "namespace: higress-system"} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("Fleet access must not grant gateway inspection permissions (%s): %s", forbidden, out)
+		}
+	}
+}
+
+func TestHelmManagedInferenceWithoutLegacyGateway(t *testing.T) {
+	const gateway = "http://higress-gateway.higress-system.svc:8080"
+	cfg := renderChartConfig(t, "--set", "router.selfAPIKeysSite=site-a", "--set", "router.fleetAccess.site=site-a",
+		"--set", "router.fleetAccess.namespace=models", "--set", "router.fleetAccess.gatewayNamespace=higress-system",
+		"--set-string", "router.fleetAccess.gatewayURL="+gateway)
+	cfg.Server.Auth.JWTSecret = "test"
+	if !cfg.Router.Enabled() || cfg.Router.FleetAccess == nil || cfg.Router.FleetAccess.GatewayURL != gateway {
+		t.Fatalf("invalid managed inference configuration: %+v", cfg.Router)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{gateway + "/v1", gateway + "?model=x", "http://user:pw@gateway", "ftp://gateway"} {
+		cfg.Router.FleetAccess.GatewayURL = invalid
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "gatewayURL") {
+			t.Fatalf("invalid managed gateway %q: %v", invalid, err)
+		}
+	}
+}
+
 // The swiss subchart: swissd is wired via its ReverseProxy CR rather than a
 // static console.yaml backend entry, console reads its site profile for the
 // gateway, and swissd keeps its own login on.

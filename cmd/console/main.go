@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/modelsphere/console/internal/cluster"
 	"github.com/modelsphere/console/internal/config"
@@ -98,6 +99,12 @@ func run(configPath, addr, logLevel, webDir, writePluginStatus string) error {
 	if cfg.Router.Enabled() {
 		ns, name, _ := strings.Cut(cfg.Router.Secret, "/")
 		keys := router.NewStore(kube, ns, name, log)
+		checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := srv.CheckKeyMigration(checkCtx, keys)
+		cancel()
+		if err != nil {
+			return err
+		}
 		srv.EnableRouter(keys)
 		log.Info("router enabled", "secret", keys.Ref(), "backend", cfg.Router.Backend)
 	}

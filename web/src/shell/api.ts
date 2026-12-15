@@ -37,9 +37,10 @@ export function apiFetch(input: string, init: RequestInit = {}): Promise<Respons
   return fetch(input, { ...init, headers, credentials: "include" });
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+export async function request<T>(method: string, path: string, body?: unknown, requestHeaders?: HeadersInit): Promise<T> {
+  const headers = new Headers(requestHeaders);
+  headers.set("Accept", "application/json");
+  if (body !== undefined) headers.set("Content-Type", "application/json");
 
   const res = await apiFetch(path, {
     method,
@@ -70,6 +71,10 @@ export interface Me {
   // Set when console runs with server.auth.disabled: there is no session to
   // end and no password to change, so the shell hides both.
   authDisabled?: boolean;
+  selfAPIKeys?: boolean;
+  legacyAPIKeyCleanup?: boolean;
+  managedInference?: boolean;
+  uid?: string;
 }
 
 export interface BackendCapability {

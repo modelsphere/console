@@ -18,6 +18,8 @@ type keyView struct {
 	Description string     `json:"description,omitempty"`
 	MaskedValue string     `json:"maskedValue"`
 	Models      []string   `json:"models,omitempty"`
+	ScopeMode   ScopeMode  `json:"scopeMode,omitempty"`
+	Revision    uint64     `json:"revision,omitempty"`
 	CreatedBy   string     `json:"createdBy"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
@@ -30,12 +32,17 @@ func toView(k Key, now time.Time) keyView {
 	return keyView{
 		ID: k.ID, Name: k.Name, Description: k.Description, MaskedValue: k.Masked(),
 		Models: k.Models, CreatedBy: k.CreatedBy, CreatedAt: k.CreatedAt,
+		ScopeMode: k.ScopeMode, Revision: k.Revision,
 		ExpiresAt: k.ExpiresAt, Expired: k.Expired(now),
 	}
 }
 
 func (rt *Router) ListKeys(w http.ResponseWriter, r *http.Request) {
-	keys, err := rt.keys.List(r.Context())
+	rt.listKeys(w, r, KeyOwner{})
+}
+
+func (rt *Router) listKeys(w http.ResponseWriter, r *http.Request, owner KeyOwner) {
+	keys, err := rt.keys.listFor(r.Context(), owner)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -69,7 +76,7 @@ func (rt *Router) CreateKey(w http.ResponseWriter, r *http.Request, createdBy st
 		CreatedBy: createdBy,
 	})
 	switch {
-	case errors.Is(err, ErrExists):
+	case errors.Is(err, ErrExists), errors.Is(err, ErrLegacyIssuanceClosed):
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	case errors.Is(err, ErrBadInput):
@@ -86,7 +93,11 @@ func (rt *Router) CreateKey(w http.ResponseWriter, r *http.Request, createdBy st
 }
 
 func (rt *Router) DeleteKey(w http.ResponseWriter, r *http.Request, id, deletedBy string) {
-	err := rt.keys.Delete(r.Context(), id)
+	rt.deleteKey(w, r, id, deletedBy, KeyOwner{})
+}
+
+func (rt *Router) deleteKey(w http.ResponseWriter, r *http.Request, id, deletedBy string, owner KeyOwner) {
+	err := rt.keys.deleteFor(r.Context(), owner, id)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
@@ -96,6 +107,6 @@ func (rt *Router) DeleteKey(w http.ResponseWriter, r *http.Request, id, deletedB
 		return
 	}
 	rt.metrics.forget(id)
-	rt.log.Info("api key deleted", "id", id, "by", deletedBy)
+	rt.log.Info("api key deleted", "id", id, "by", deletedBy, "ownerUID", owner.UID, "site", owner.SiteID)
 	w.WriteHeader(http.StatusNoContent)
 }

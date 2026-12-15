@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shell";
-import { api, type ChatMessage, type ChatParams, type Delta } from "@/modules/playground/api";
+import { api, type InferenceCredential, type ChatMessage, type ChatParams, type Delta } from "@/modules/playground/api";
 
 const params: ChatParams = { model: "kimi-k2.6", system: "简洁回答", temperature: 0.3, topP: 0.9, maxTokens: 64 };
 const messages: ChatMessage[] = [{ role: "user", content: "你好" }];
@@ -237,5 +237,51 @@ describe("playground api.streamChat", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(401);
     expect((err as ApiError).message).toBe("invalid api key");
+  });
+});
+
+describe("playground inference credentials", () => {
+  it("uses the same credential for discovery and chat, and never falls back with an explicit key", async () => {
+    vi.stubGlobal("document", { cookie: "token=console-session" });
+    const fetch = vi.fn(async (path: string, init: RequestInit) => {
+      if (new Headers(init.headers).get("Authorization") === "Bearer revoked-key") {
+        return Response.json({ error: { message: "Invalid API key", code: "invalid_api_key" } }, { status: 401 });
+      }
+      return path === "/v1/models"
+        ? Response.json({ data: [{ id: "qwen" }] })
+        : sse([delta("hello"), "data: [DONE]\n\n"]);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const chat = (apiKey?: InferenceCredential) => api.streamChat({
+      messages,
+      params: { ...params, model: "qwen" },
+      sessionId: "conv-1",
+      apiKey,
+      signal: new AbortController().signal,
+      onDelta: vi.fn(),
+    });
+
+    for (const [key, expected, cookie] of [
+      [undefined, "Bearer console-session", "include"],
+      [{ keyID: "issued-id" }, null, "same-origin"],
+      ["selected-key", "Bearer selected-key", "omit"],
+    ] as const) {
+      await api.models(key);
+      await chat(key);
+      const [[listPath, listInit], [chatPath, chatInit]] = fetch.mock.calls.slice(-2);
+      expect([listPath, chatPath]).toEqual(["/v1/models", "/v1/chat/completions"]);
+      for (const init of [listInit, chatInit]) {
+        expect([new Headers(init.headers).get("Authorization"), init.credentials]).toEqual([expected, cookie]);
+        expect(new Headers(init.headers).get("X-ModelSphere-Key-ID")).toBe(typeof key === "object" ? "issued-id" : null);
+      }
+      expect(new Headers(chatInit.headers).has("X-ModelSphere-Route")).toBe(false);
+      expect(JSON.parse(String(chatInit.body)).model).toBe("qwen");
+    }
+    await expect(api.models("revoked-key")).rejects.toMatchObject({ status: 401 });
+    await expect(chat("revoked-key")).rejects.toMatchObject({ status: 401 });
+    const requests = fetch.mock.calls.length;
+    await expect(api.models("")).rejects.toMatchObject({ status: 401 });
+    await expect(chat("")).rejects.toMatchObject({ status: 401 });
+    expect(fetch).toHaveBeenCalledTimes(requests);
   });
 });

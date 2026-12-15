@@ -51,6 +51,8 @@ func testServerWithConfig(t *testing.T, cfg *config.Config, objs ...runtime.Obje
 			iam.RolesGVR:        "IAMRoleList",
 			iam.RoleBindingsGVR: "IAMRoleBindingList",
 			iam.LoginRecordsGVR: "LoginRecordList",
+			fleetsGVR:           "ModelFleetList",
+			consumersGVR:        "APIConsumerList",
 		},
 		append([]runtime.Object{admin, user("bob", bobHash)}, objs...)...,
 	)

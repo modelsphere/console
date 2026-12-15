@@ -2,9 +2,11 @@ package iam
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // Attributes describe an access request in RBAC terms. Name is optional (a check
@@ -84,6 +86,13 @@ func (a *Authorizer) Authorize(ctx context.Context, id *Identity, attr Attribute
 
 // platformRoles is every role bound to id at platform scope, each once.
 func (a *Authorizer) platformRoles(ctx context.Context, id *Identity) ([]*IAMRole, error) {
+	if cache, ok := ctx.Value(requestAuthorizationCacheKey{}).(*requestAuthorizationCache); ok {
+		return cache.platformRoles(ctx, a, id)
+	}
+	return a.readPlatformRoles(ctx, id)
+}
+
+func (a *Authorizer) readPlatformRoles(ctx context.Context, id *Identity) ([]*IAMRole, error) {
 	bindings, err := a.store.ListRoleBindings(ctx)
 	if err != nil {
 		return nil, err
@@ -101,9 +110,12 @@ func (a *Authorizer) platformRoles(ctx context.Context, id *Identity) ([]*IAMRol
 		}
 		seen[name] = true
 		role, err := a.store.GetRole(ctx, name)
-		if err != nil {
-			// A dangling RoleRef grants nothing; it is not a hard error.
+		if apierrors.IsNotFound(err) {
+			// A dangling RoleRef grants nothing.
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		roles = append(roles, role)
 	}
@@ -158,4 +170,52 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// CheckPlatformAdminOnly checks effective platform bindings, including wildcard
+// rules, before an administrator enables Fleet access.
+func (a *Authorizer) CheckPlatformAdminOnly(ctx context.Context, resource string) error {
+	roles, err := a.store.ListRoles(ctx)
+	if err != nil {
+		return err
+	}
+	grants := make(map[string]bool)
+	for _, role := range roles {
+		for _, rule := range role.Spec.Rules {
+			if len(rule.Verbs) > 0 && has(rule.APIGroups, Group) && has(rule.Resources, resource) {
+				grants[role.Name] = true
+				break
+			}
+		}
+	}
+	bindings, err := a.store.ListRoleBindings(ctx)
+	if err != nil {
+		return err
+	}
+	for _, binding := range bindings {
+		if !grants[binding.Spec.RoleRef.Name] {
+			continue
+		}
+		for _, subject := range binding.Spec.Subjects {
+			switch subject.Kind {
+			case rbacv1.GroupKind:
+				if subject.Name == "system:masters" {
+					continue
+				}
+			case rbacv1.UserKind:
+				user, err := a.store.GetUser(ctx, subject.Name)
+				if err != nil && !apierrors.IsNotFound(err) {
+					return err
+				}
+				if user != nil && contains(user.Spec.Groups, "system:masters") {
+					continue
+				}
+			default:
+				// Other subject kinds cannot match a Console IAM identity.
+				continue
+			}
+			return fmt.Errorf("IAMRoleBinding %q grants %s to non-admin %s %q", binding.Name, resource, subject.Kind, subject.Name)
+		}
+	}
+	return nil
 }

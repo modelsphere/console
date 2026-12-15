@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -79,13 +80,49 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	view := map[string]any{
 		"name": id.Name, "groups": id.Groups, "email": id.Email,
 		"isAdmin":              id.IsSystemMaster(),
 		"permissions":          permissions,
 		"requirePasswordReset": u.RequiresPasswordReset(),
 		"authDisabled":         false,
-	})
+	}
+	if s.fleetAccess != nil {
+		current := selfKeyIdentity(id, u)
+		if current != nil && current.IsSystemMaster() && !u.RequiresPasswordReset() {
+			view["fleetAccess"] = map[string]string{
+				"site": s.fleetAccess.site.Site, "namespace": s.fleetAccess.site.Namespace,
+			}
+		}
+	}
+	active, migrationErr := s.managedKeysActive(r.Context())
+	if migrationErr != nil {
+		s.log.Warn("API key migration state unavailable", "err", migrationErr)
+	}
+	if active {
+		view["selfAPIKeys"] = true
+		if current := selfKeyIdentity(id, u); current != nil && current.IsSystemMaster() {
+			view["legacyAPIKeyCleanup"] = true
+		}
+		view["managedInference"] = true
+		current := selfKeyIdentity(id, u)
+		if current != nil {
+			view["uid"] = current.UID
+			ok, err := s.authz.Authorize(r.Context(), current, iam.Attributes{
+				Verb: "list", APIGroup: iam.Group, Resource: selfKeysResource,
+			})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "authorization check failed")
+				return
+			}
+			permissions = slices.DeleteFunc(permissions, func(p string) bool { return p == "apikeys.view" })
+			if ok {
+				permissions = append(permissions, "apikeys.view")
+			}
+			view["permissions"] = permissions
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {

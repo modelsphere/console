@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -17,6 +17,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  LoadingBlock,
   PageBanner,
   ResourceTable,
   Textarea,
@@ -24,8 +25,8 @@ import {
   type ResourceRowAction,
 } from "@modelsphere/ui";
 import { KeyRound, TriangleAlert } from "lucide-react";
-import { CopyButton, formatDateTime, tNodes } from "@/shell";
-import { api, type ApiKey } from "@/modules/router/api";
+import { ApiError, CopyButton, formatDateTime, tNodes, useAuth } from "@/shell";
+import { api, type ApiKey, type FleetOption } from "@/modules/router/api";
 import { useT } from "@/modules/router/i18n";
 
 const EXPIRY_OPTIONS = [
@@ -35,19 +36,51 @@ const EXPIRY_OPTIONS = [
   { days: 0, labelKey: "apiKeys.form.expiryOptions.never" },
 ];
 
-const MAX_MODEL_BADGES = 3;
-
 export function ApiKeys() {
+  const { me } = useAuth();
+  const [showLegacy, setShowLegacy] = useState(false);
+  const managed = me?.selfAPIKeys === true;
+  const canCleanLegacy = managed && me?.legacyAPIKeyCleanup === true;
+  const cleanup = canCleanLegacy && showLegacy;
+  const self = managed && !cleanup;
+  const t = useT();
+  if (self && !me?.uid) {
+    return <p className="p-4">{t("apiKeys.signInAgain")}</p>;
+  }
+  const account = managed ? me?.uid : me?.name;
+  return <KeyManagement key={`${account}/${self}`} self={self} account={account} cleanup={cleanup}
+    onSwitch={canCleanLegacy ? () => setShowLegacy(!showLegacy) : undefined} />;
+}
+
+function KeyManagement({ self, account, cleanup, onSwitch }: {
+  self: boolean; account?: string; cleanup: boolean; onSwitch?: () => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
-  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["router", "apikeys"], queryFn: api.listKeys });
-  const [createOpen, setCreateOpen] = useState(false);
+  const keysQuery = ["router", "apikeys", self, account] as const;
+  const { data, isFetching, error, refetch } = useQuery({
+    queryKey: keysQuery, queryFn: () => api.listKeys(self),
+    refetchInterval: (query) => self && query.state.data?.items.some((k) => k.state === "creating") ? 5000 : false,
+  });
+  const [editor, setEditor] = useState<ApiKey | "create" | null>(null);
+  const [viewingScope, setViewingScope] = useState<ApiKey | null>(null);
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<ApiKey | null>(null);
 
+  async function refreshKeys(updated?: ApiKey) {
+    if (updated) {
+      await qc.cancelQueries({ queryKey: keysQuery, exact: true });
+      qc.setQueryData<{ items: ApiKey[] }>(keysQuery, (current) => current && {
+        ...current,
+        items: current.items.map((key) => key.id !== updated.id || (key.revision ?? 0) > (updated.revision ?? 0) ? key : updated),
+      });
+    }
+    void qc.invalidateQueries({ queryKey: keysQuery, exact: true });
+  }
+
   const del = useMutation({
-    mutationFn: (id: string) => api.deleteKey(id),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["router", "apikeys"] }),
+    mutationFn: (id: string) => api.deleteKey(id, self),
+    onSettled: () => qc.invalidateQueries({ queryKey: keysQuery }),
   });
 
   const query = search.trim().toLowerCase();
@@ -61,28 +94,12 @@ export function ApiKeys() {
       render: (k) => (
         <div className="min-w-0">
           <div className="truncate font-medium">{k.name}</div>
+          {k.state === "creating" && <Badge variant="outline">{t("apiKeys.provisioning")}</Badge>}
           {k.description && <div className="truncate text-xs text-muted-foreground" title={k.description}>{k.description}</div>}
         </div>
       ),
     },
-    { key: "maskedValue", title: t("apiKeys.table.key"), width: 140, render: (k) => <span className="font-mono text-sm">{k.maskedValue}</span> },
-    {
-      key: "models",
-      title: t("apiKeys.table.models"),
-      render: (k) =>
-        k.models?.length ? (
-          <div className="flex flex-wrap gap-1" title={k.models.join("\n")}>
-            {k.models.slice(0, MAX_MODEL_BADGES).map((m) => (
-              <Badge key={m} variant="secondary" className="font-normal">
-                {m}
-              </Badge>
-            ))}
-            {k.models.length > MAX_MODEL_BADGES && <Badge variant="outline">+{k.models.length - MAX_MODEL_BADGES}</Badge>}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">{t("apiKeys.allModels")}</span>
-        ),
-    },
+    { key: "maskedValue", title: t("apiKeys.table.key"), width: 240, render: (k) => <span className="font-mono text-sm">{k.maskedValue}</span> },
     {
       key: "expiresAt",
       title: t("apiKeys.table.expiresAt"),
@@ -94,29 +111,34 @@ export function ApiKeys() {
         </div>
       ),
     },
-    { key: "createdBy", title: t("apiKeys.table.createdBy"), width: 108 },
     { key: "createdAt", title: t("apiKeys.table.createdAt"), width: 170, render: (k) => formatDateTime(k.createdAt) },
   ];
+  if (!self) columns.splice(columns.length - 1, 0, { key: "createdBy", title: t("apiKeys.table.createdBy"), width: 108 });
 
-  const rowActions: ResourceRowAction<ApiKey>[] = [{ key: "delete", label: t("common:actions.delete"), danger: true, onClick: setDeleting }];
-  const createButton = <Button onClick={() => setCreateOpen(true)}>{t("apiKeys.create")}</Button>;
+  const rowActions: ResourceRowAction<ApiKey>[] = [
+    { key: "view-scope", label: t("apiKeys.viewScope"), onClick: setViewingScope },
+    { key: "delete", label: t("common:actions.delete"), danger: true, onClick: setDeleting },
+  ];
+  if (self) rowActions.splice(1, 0, { key: "edit", label: t("apiKeys.edit"), onClick: setEditor });
+  const createButton = cleanup ? undefined : <Button onClick={() => setEditor("create")}>{t("apiKeys.create")}</Button>;
 
   return (
     <div className="flex h-full flex-col">
-      <PageBanner title={t("apiKeys.title")} icon={<KeyRound className="size-5" />} />
+      <PageBanner title={t(self ? "apiKeys.selfTitle" : cleanup ? "apiKeys.legacyTitle" : "apiKeys.title")} icon={<KeyRound className="size-5" />}
+        actions={onSwitch ? <Button variant="outline" onClick={onSwitch}>{t(self ? "apiKeys.legacyTitle" : "apiKeys.selfTitle")}</Button> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
         <ResourceTable<ApiKey>
           height="fill"
           toolbarLayout="inline"
           data={rows}
-          loading={isFetching}
+          loading={!data && isFetching}
           error={error}
           onRetry={() => void refetch()}
           rowKey="id"
           columns={columns}
           showRefresh
-          onRefresh={() => qc.invalidateQueries({ queryKey: ["router", "apikeys"] })}
-          rowActions={rowActions}
+          onRefresh={() => qc.invalidateQueries({ queryKey: keysQuery })}
+          rowActions={(k) => self && (k.expired || !k.revision) ? rowActions.filter((a) => a.key !== "edit") : rowActions}
           toolbarLeft={createButton}
           filters={
             <div className="w-52 shrink-0">
@@ -129,7 +151,16 @@ export function ApiKeys() {
           emptyAction={createButton}
         />
       </div>
-      <CreateApiKeyDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {viewingScope && <ScopeDialog apiKey={viewingScope} self={self} account={account} onClose={() => setViewingScope(null)} />}
+      {editor && (
+        <KeyDialog
+          self={self}
+          account={account}
+          editing={editor === "create" ? undefined : editor}
+          onChanged={refreshKeys}
+          onClose={() => setEditor(null)}
+        />
+      )}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => {
@@ -152,47 +183,137 @@ export function ApiKeys() {
   );
 }
 
-type Created = ApiKey & { value: string };
+function ScopeDialog({ apiKey, self, account, onClose }: { apiKey: ApiKey; self: boolean; account?: string; onClose: () => void }) {
+  const t = useT();
+  const scope = useQuery({
+    queryKey: ["router", "apikey-scope", account, apiKey.id],
+    queryFn: () => api.getKey(apiKey.id),
+    enabled: self,
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const current = self ? scope.data : apiKey;
+  return <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <DialogContent className="sm:max-w-xl [&>*]:min-w-0">
+      <DialogHeader>
+        <DialogTitle>{t("apiKeys.viewScope")}</DialogTitle>
+        <DialogDescription>{apiKey.name} · {apiKey.maskedValue}</DialogDescription>
+      </DialogHeader>
+      {self && scope.isFetching ? <LoadingBlock /> : self && scope.isError ? (
+        <div className="space-y-3">
+          <Alert variant="destructive"><AlertDescription>{scope.error.message}</AlertDescription></Alert>
+          <Button variant="outline" onClick={() => void scope.refetch()}>{t("common:actions.refresh")}</Button>
+        </div>
+      ) : current ? <div className="space-y-3">
+        {current.expired && <Alert variant="warning"><AlertDescription>{t("apiKeys.scopeExpired")}</AlertDescription></Alert>}
+        {self ? current.state === "creating" ? <p className="text-sm text-muted-foreground">{t("apiKeys.provisioning")}</p> : current.fleets?.length ? (
+          <ul className="max-h-72 space-y-2 overflow-y-auto">
+            {current.fleets.map((fleet) => <li key={fleet.fleetUID} className="rounded-md border p-3">
+              <div className="min-w-0">
+                <p className="break-all font-mono text-sm">{fleet.defaultName}</p>
+                <p className="break-all text-xs text-muted-foreground">{fleet.namespace}/{fleet.fleetName}</p>
+              </div>
+            </li>)}
+          </ul>
+        ) : <p className="text-sm text-muted-foreground">{t("apiKeys.emptyScope")}</p> : current.models?.length ? (
+          <ul className="max-h-72 space-y-2 overflow-y-auto">
+            {current.models.map((model) => <li key={model} className="break-all rounded-md border p-3 font-mono text-sm">{model}</li>)}
+          </ul>
+        ) : <p className="text-sm">{t("apiKeys.allModels")}</p>}
+      </div> : null}
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline" />}>{t("common:actions.close")}</DialogClose>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
 
-function CreateApiKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const qc = useQueryClient();
+type Created = ApiKey & { value?: string };
+
+type KeyDialogProps = { self: boolean; account?: string; editing?: ApiKey; onChanged: (updated?: ApiKey) => void | Promise<void>; onClose: () => void };
+
+function KeyDialog({ onClose, onChanged, ...form }: KeyDialogProps) {
   const [created, setCreated] = useState<Created | null>(null);
-
-  const close = () => {
-    if (created) qc.invalidateQueries({ queryKey: ["router", "apikeys"] });
-    setCreated(null);
-    onOpenChange(false);
-  };
-
+  const [saving, setSaving] = useState(false);
   return (
-    // An outside click must not discard a key that is never shown again.
-    <Dialog open={open} onOpenChange={(o) => !o && close()} disablePointerDismissal={created !== null}>
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()} disablePointerDismissal={saving || created !== null}>
       <DialogContent className="sm:max-w-xl [&>*]:min-w-0">
-        {created ? <CreatedKey apiKey={created} onDone={close} /> : <CreateForm onCreated={setCreated} />}
+        {created ? (
+          <CreatedKey apiKey={created} onDone={onClose} showUsage={!form.self} />
+        ) : (
+          <KeyForm {...form} onClose={onClose} onChanged={onChanged} onCreated={setCreated} onSaving={setSaving} />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CreateForm({ onCreated }: { onCreated: (k: Created) => void }) {
+type KeyFormProps = KeyDialogProps & { onCreated: (k: Created) => void; onSaving: (saving: boolean) => void };
+
+function KeyForm({ self, account, editing: initial, onCreated, onChanged, onClose, onSaving }: KeyFormProps) {
   const t = useT();
-  const models = useQuery({ queryKey: ["router", "models"], queryFn: api.models, retry: false });
+  const [editing, setEditing] = useState(initial);
+  const [conflict, setConflict] = useState(false);
+  const options = useQuery({
+    queryKey: ["router", self ? "fleet-options" : "models", account],
+    queryFn: async (): Promise<FleetOption[]> => self ? api.scopeOptions() : (await api.models()).map(({ id }) =>
+      ({ fleetUID: id, defaultName: id, namespace: "", fleetName: "" })),
+    refetchOnMount: self ? "always" : true,
+    retry: false,
+  });
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(30);
-  const [scope, setScope] = useState<"all" | "some">("all");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [legacySelected, setLegacySelected] = useState(false);
+  const [picked, setPicked] = useState(new Set(editing?.fleetUIDs));
+  const issue = useRef<{ input: string; id: string } | null>(null);
   const [err, setErr] = useState("");
+  const modelList = options.data ?? [];
+  const available = new Set(modelList.map(({ fleetUID }) => fleetUID));
+  const unavailable = options.isSuccess ? [...picked].filter((uid) => !available.has(uid)) : [];
+  const save = useMutation({
+    mutationFn: async () => {
+      const fleetUIDs = [...picked].sort();
+      if (editing) {
+        if (editing.revision === undefined) return;
+        const updated = await api.updateKey(editing.id, editing.revision, fleetUIDs);
+        await onChanged(updated);
+        onClose();
+        return;
+      } else {
+        const input = { name: name.trim(), description: description.trim() || undefined, expiresInDays };
+        if (self) {
+          const body = { ...input, fleetUIDs };
+          const fingerprint = JSON.stringify(body);
+          if (issue.current?.input !== fingerprint) {
+            // Works on HTTP development sites where crypto.randomUUID is unavailable.
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            issue.current = { input: fingerprint, id: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") };
+          }
+          onCreated(await api.createKey(body, issue.current.id));
+        } else {
+          onCreated(await api.createLegacyKey({ ...input, models: legacySelected ? fleetUIDs : undefined }));
+        }
+      }
+      onChanged();
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 412) { setConflict(true); onChanged(); }
+      setErr(e.message);
+    },
+    onSettled: () => onSaving(false),
+  });
 
-  const create = useMutation({
-    mutationFn: () =>
-      api.createKey({
-        name: name.trim(),
-        description: description.trim() || undefined,
-        expiresInDays,
-        models: scope === "some" ? [...picked] : undefined,
-      }),
-    onSuccess: onCreated,
+  const reload = useMutation({
+    mutationFn: async () => {
+      if (!editing) return;
+      const latest = await api.getKey(editing.id);
+      setEditing(latest);
+      setPicked(new Set(latest.fleetUIDs));
+      setConflict(false);
+      setErr("");
+      await options.refetch();
+    },
     onError: (e) => setErr(e.message),
   });
 
@@ -205,83 +326,98 @@ function CreateForm({ onCreated }: { onCreated: (k: Created) => void }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (save.isPending || conflict || reload.isPending) return;
     setErr("");
-    if (scope === "some" && picked.size === 0) {
-      setErr(t("apiKeys.form.pickModel"));
+    if (((self || legacySelected) && picked.size && (!options.isSuccess || unavailable.length)) || (!self && legacySelected && !picked.size)) {
+      setErr(t(unavailable.length ? "apiKeys.form.removeUnavailable" : "apiKeys.form.pickModel"));
       return;
     }
-    create.mutate();
+    onSaving(true);
+    save.mutate();
   };
-
-  const modelList = models.data ?? [];
-  const canPick = modelList.length > 0;
 
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{t("apiKeys.form.title")}</DialogTitle>
-        <DialogDescription>{t("apiKeys.form.description")}</DialogDescription>
+        <DialogTitle>{t(editing ? "apiKeys.edit" : "apiKeys.form.title")}</DialogTitle>
+        <DialogDescription>{editing?.name ?? t("apiKeys.form.description")}</DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="apikey-name">{t("apiKeys.form.name")}</Label>
-          <Input id="apikey-name" value={name} onChange={(e) => setName(e.target.value)} required />
-        </div>
-        <div className="space-y-2">
+        {!editing && (
+          <div className="space-y-2">
+            <Label htmlFor="apikey-name">{t("apiKeys.form.name")}</Label>
+            <Input id="apikey-name" value={name} onChange={(e) => setName(e.target.value)} required />
+          </div>
+        )}
+        {!editing && <div className="space-y-2">
           <Label htmlFor="apikey-description">{t("apiKeys.form.descriptionLabel")}</Label>
           <Textarea id="apikey-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("apiKeys.form.optional")} />
-        </div>
+        </div>}
+        {!editing && (
+          <div className="space-y-2">
+            <Label htmlFor="apikey-expiry">{t("apiKeys.form.expiry")}</Label>
+            <DataSelect
+              id="apikey-expiry"
+              value={String(expiresInDays)}
+              onValueChange={(v) => setExpiresInDays(Number(v))}
+              options={EXPIRY_OPTIONS.map((o) => ({ value: String(o.days), label: t(o.labelKey) }))}
+            />
+          </div>
+        )}
         <div className="space-y-2">
-          <Label htmlFor="apikey-expiry">{t("apiKeys.form.expiry")}</Label>
-          <DataSelect
-            id="apikey-expiry"
-            value={String(expiresInDays)}
-            onValueChange={(v) => setExpiresInDays(Number(v))}
-            options={EXPIRY_OPTIONS.map((o) => ({ value: String(o.days), label: t(o.labelKey) }))}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="apikey-scope">{t("apiKeys.form.scope")}</Label>
-          <DataSelect
+          <Label htmlFor="apikey-scope">{t(self ? "apiKeys.form.fleets" : "apiKeys.form.scope")}</Label>
+          {!self && <DataSelect
             id="apikey-scope"
-            value={scope}
-            onValueChange={(v) => setScope(v === "some" ? "some" : "all")}
+            value={legacySelected ? "selected" : "all"}
+            onValueChange={(v) => setLegacySelected(v === "selected")}
             options={[
               { value: "all", label: t("apiKeys.form.scopeAll") },
-              { value: "some", label: t("apiKeys.form.scopeSome"), disabled: !canPick },
+              { value: "selected", label: t("apiKeys.form.scopeSome"), disabled: !modelList.length },
             ]}
-          />
-          {models.isLoading && <p className="text-xs text-muted-foreground">{t("apiKeys.form.loadingModels")}</p>}
-          {!models.isLoading && !canPick && (
-            <p className="text-xs text-muted-foreground">{t(models.isError ? "apiKeys.form.modelsFailed" : "apiKeys.form.noModels")}</p>
-          )}
-          {scope === "some" && canPick && (
-            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-1">
-              {modelList.map((m) => (
-                <label key={m.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent">
-                  <Checkbox checked={picked.has(m.id)} onCheckedChange={(checked) => toggle(m.id, checked)} />
-                  <span className="font-mono text-sm">{m.id}</span>
+          />}
+          {options.isLoading && <p className="text-xs text-muted-foreground">{t("apiKeys.form.loadingModels")}</p>}
+          {options.isError && <Button type="button" variant="outline" onClick={() => void options.refetch()}>{t("apiKeys.form.modelsFailed")} {t("common:actions.refresh")}</Button>}
+          {options.isSuccess && !modelList.length && <p className="text-xs text-muted-foreground">{t("apiKeys.form.noModels")}</p>}
+          {(self || legacySelected) && options.isSuccess && (modelList.length > 0 || unavailable.length > 0) && (
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-1" id={self ? "apikey-scope" : undefined}>
+              {modelList.map((f) => (
+                <label key={f.fleetUID} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent">
+                  <Checkbox checked={picked.has(f.fleetUID)} onCheckedChange={(checked) => toggle(f.fleetUID, checked)} />
+                  <span className="font-mono text-sm">{f.defaultName}</span>
+                  {self && <span className="text-xs text-muted-foreground">{f.namespace}/{f.fleetName}</span>}
+                </label>
+              ))}
+              {unavailable.map((id) => (
+                <label key={id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
+                  <Checkbox checked onCheckedChange={() => toggle(id, false)} />
+                  <span className="font-mono text-sm">{editing?.fleets?.find((f) => f.fleetUID === id)?.defaultName || id}</span>
+                  <Badge variant="outline">{t("apiKeys.form.unavailable")}</Badge>
                 </label>
               ))}
             </div>
           )}
+          {self && !picked.size && <p className="text-xs text-muted-foreground">{t("apiKeys.emptyScope")}</p>}
         </div>
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+        {conflict && <Button type="button" variant="outline" onClick={() => reload.mutate()} disabled={reload.isPending}>
+          {t("apiKeys.form.reloadScope")}
+        </Button>}
       </div>
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>{t("common:actions.cancel")}</DialogClose>
-        <Button type="submit" disabled={create.isPending}>
-          {t(create.isPending ? "apiKeys.form.submitting" : "apiKeys.form.submit")}
+        <DialogClose render={<Button type="button" variant="outline" disabled={save.isPending} />}>{t("common:actions.cancel")}</DialogClose>
+        <Button type="submit" disabled={save.isPending || conflict || reload.isPending || (editing !== undefined && editing.revision === undefined)}>
+          {t(editing ? "common:actions.save" : save.isPending ? "apiKeys.form.submitting" : "apiKeys.form.submit")}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
-function CreatedKey({ apiKey, onDone }: { apiKey: Created; onDone: () => void }) {
+function CreatedKey({ apiKey, onDone, showUsage }: { apiKey: Created; onDone: () => void; showUsage: boolean }) {
   const t = useT();
   const baseURL = `${window.location.origin}/v1`;
-  const example = `curl ${baseURL}/models \\\n  -H "Authorization: Bearer ${apiKey.value}"`;
+  const value = apiKey.value;
+  const example = `curl ${baseURL}/models \\\n  -H "Authorization: Bearer ${value}"`;
   return (
     <>
       <DialogHeader>
@@ -291,13 +427,13 @@ function CreatedKey({ apiKey, onDone }: { apiKey: Created; onDone: () => void })
       <div className="space-y-4">
         <Alert variant="warning">
           <TriangleAlert />
-          <AlertDescription>{t("apiKeys.created.warning")}</AlertDescription>
+          <AlertDescription>{t(value ? "apiKeys.created.warning" : "apiKeys.created.replayed")}</AlertDescription>
         </Alert>
-        <div className="flex items-center gap-2 rounded-md border bg-muted/40 p-2">
-          <code className="flex-1 break-all font-mono text-sm select-all">{apiKey.value}</code>
-          <CopyButton text={apiKey.value} label={t("common:actions.copy")} />
-        </div>
-        <div className="space-y-2 text-sm">
+        {value && <div className="flex items-center gap-2 rounded-md border bg-muted/40 p-2">
+          <code className="flex-1 break-all font-mono text-sm select-all">{value}</code>
+          <CopyButton text={value} label={t("common:actions.copy")} />
+        </div>}
+        {showUsage && value && <div className="space-y-2 text-sm">
           <div className="text-muted-foreground">
             {tNodes(t, "apiKeys.created.usage", {
               baseURL: <code className="font-mono text-foreground">{baseURL}</code>,
@@ -308,11 +444,11 @@ function CreatedKey({ apiKey, onDone }: { apiKey: Created; onDone: () => void })
             <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 pr-10 font-mono text-xs">{example}</pre>
             <CopyButton text={example} className="absolute right-1 top-1" />
           </div>
-        </div>
+        </div>}
       </div>
       <DialogFooter>
         <Button type="button" onClick={onDone}>
-          {t("apiKeys.created.done")}
+          {t(value ? "apiKeys.created.done" : "common:actions.close")}
         </Button>
       </DialogFooter>
     </>
