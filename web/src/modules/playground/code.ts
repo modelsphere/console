@@ -21,6 +21,23 @@ export function snippet(language: Language, baseURL: string, payload: Record<str
   }
 }
 
+// Ensure exported code snippets always contain at least one non-system message so
+// users can run them immediately even before sending a prompt in Playground.
+export function normalizeSnippetPayload(
+  payload: Record<string, unknown>,
+  samplePrompt = "Hello, please briefly introduce yourself.",
+): Record<string, unknown> {
+  const rawMessages = Array.isArray(payload.messages) ? payload.messages : [];
+  const hasConversationTurn = rawMessages.some(
+    (entry) => Boolean(entry) && typeof entry === "object" && (entry as { role?: unknown }).role !== "system",
+  );
+  if (hasConversationTurn) return payload;
+  return {
+    ...payload,
+    messages: [...rawMessages, { role: "user", content: samplePrompt }],
+  };
+}
+
 function curl(baseURL: string, payload: Record<string, unknown>): string {
   const body = JSON.stringify(payload, null, 2).replace(/'/g, `'\\''`);
   return [

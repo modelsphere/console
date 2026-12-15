@@ -13,7 +13,14 @@ vi.mock("./components/ModelSelect", () => ({
   ModelSelect: ({ value }: { value: string }) => <output data-selection>{value}</output>,
   NoModels: () => <p>No models</p>,
 }));
-vi.mock("./components/AuthKeySelect", () => ({ AuthKeySelect: () => null }));
+vi.mock("@/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shell")>();
+  return {
+    ...actual,
+    useAuth: () => ({ me: { uid: "u-1", name: "tester", managedInference: false } }),
+  };
+});
+vi.mock("./components/AuthKeySelect", () => ({ AuthKeySelect: () => null, ManagedKeySelect: () => null }));
 vi.mock("./components/ParamsPanel", () => ({ ParamsPanel: () => null }));
 vi.mock("./components/ViewCode", () => ({ ViewCode: () => null }));
 vi.mock("./components/Transcript", () => ({ Transcript: () => null }));

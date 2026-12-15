@@ -82,7 +82,8 @@
   },
   "viewCode": {
     "title": "View code",
-    "description": "Calls the OpenAI-compatible API with the current model, parameters and conversation. First set the environment variable {env} to an API key issued by your administrator."
+    "description": "Calls the OpenAI-compatible API with the current model, parameters and conversation. First set the environment variable {env} to an API key issued by your administrator.",
+    "samplePrompt": "Hello, please briefly introduce yourself."
   },
   "stats": {
     "ttft": "TTFT {ms} ms",

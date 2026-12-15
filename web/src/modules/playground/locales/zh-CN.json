@@ -76,7 +76,8 @@
   },
   "viewCode": {
     "title": "查看代码",
-    "description": "用当前的模型、参数和对话调用 OpenAI 兼容接口。先把环境变量 {env} 设为管理员发放的 API Key。"
+    "description": "用当前的模型、参数和对话调用 OpenAI 兼容接口。先把环境变量 {env} 设为管理员发放的 API Key。",
+    "samplePrompt": "你好，请简单介绍一下你自己。"
   },
   "stats": {
     "ttft": "首字 {ms} ms",

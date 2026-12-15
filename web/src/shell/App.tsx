@@ -20,7 +20,13 @@ function RequireAuth({ modules }: { modules: ConsoleModule[] }) {
   const location = useLocation();
   const { data } = useCapabilities();
   if (loading) return <LoadingBlock className="min-h-svh" />;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) {
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    const query = from && from !== "/" && location.pathname !== "/login"
+      ? `?redirect=${encodeURIComponent(from)}`
+      : "";
+    return <Navigate to={`/login${query}`} state={{ from }} replace />;
+  }
   if (me.requirePasswordReset && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />;
   }

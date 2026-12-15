@@ -1,21 +1,41 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@modelsphere/ui";
 import { useAuth } from "@/shell/auth";
 import { useT } from "@/shell/i18n";
 import { LocaleSwitch } from "@/shell/LocaleSwitch";
 
+// Resolve a safe same-origin post-login redirect target from ?redirect= or router state.
+export function resolveLoginRedirect(search: string, state: unknown): string {
+  const queryTarget = new URLSearchParams(search).get("redirect");
+  const stateTarget =
+    state && typeof state === "object" && "from" in state && typeof (state as { from?: unknown }).from === "string"
+      ? (state as { from: string }).from
+      : null;
+  for (const candidate of [queryTarget, stateTarget]) {
+    const trimmed = candidate?.trim();
+    if (!trimmed) continue;
+    if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) continue;
+    const pathname = trimmed.split(/[?#]/, 1)[0];
+    if (pathname === "/login" || pathname.startsWith("/login/")) continue;
+    return trimmed;
+  }
+  return "/";
+}
+
 export function Login() {
   const { me, login } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const t = useT("shell");
+  const redirectTo = resolveLoginRedirect(location.search, location.state);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   if (me) {
-    navigate("/", { replace: true });
+    return <Navigate to={redirectTo} replace />;
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -24,7 +44,7 @@ export function Login() {
     setBusy(true);
     try {
       await login(username, password);
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : t("login.failed"));
     } finally {
