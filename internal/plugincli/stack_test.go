@@ -243,4 +243,57 @@ touch "$dest/${chart}-0.3.0.tgz"
 			t.Fatalf("pulled = %q, want model-store-0.3.0.tgz", pulled)
 		}
 	})
+
+	t.Run("offline L2 upload and resolved versions YAML forwarding", func(t *testing.T) {
+		chartsDir := t.TempDir()
+		swissTgz := filepath.Join(chartsDir, "swiss-0.7.4.tgz")
+		msTgz := filepath.Join(chartsDir, "model-store-0.3.0.tgz")
+		if err := os.WriteFile(swissTgz, []byte("swiss-tgz"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(msTgz, []byte("ms-tgz"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var uploaded int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/charts") {
+				uploaded++
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"chartMuseumURL":"http://console-chartmuseum.modelsphere-system.svc:8080"}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		plan := &stack.InstallPlan{
+			OfflineDir: chartsDir,
+			Steps: []stack.InstallStep{
+				{Component: stack.Component{Name: "console", Chart: "console", VersionsKey: "console"}, Version: "0.3.1", ChartRef: filepath.Join(chartsDir, "console-0.3.1.tgz")},
+				{Component: stack.Component{Name: "swiss", Chart: "swiss", VersionsKey: "swiss"}, Version: "0.7.4", ChartRef: swissTgz},
+				{Component: stack.Component{Name: "model-store", Chart: "model-store", VersionsKey: "modelStore"}, Version: "0.3.0", ChartRef: msTgz},
+			},
+		}
+		var out bytes.Buffer
+		api := &consoleClient{httpClient: srv.Client(), baseURL: srv.URL}
+		cmURL, err := uploadOfflineL2Charts(context.Background(), &out, api, plan)
+		if err != nil {
+			t.Fatalf("uploadOfflineL2Charts error = %v", err)
+		}
+		if uploaded != 2 || cmURL != "http://console-chartmuseum.modelsphere-system.svc:8080" {
+			t.Fatalf("uploaded=%d cmURL=%q", uploaded, cmURL)
+		}
+		rawYAML, err := marshalPlanVersionsYAML(plan)
+		if err != nil {
+			t.Fatalf("marshalPlanVersionsYAML error = %v", err)
+		}
+		parsed, err := stack.ParseVersionsYAML([]byte(rawYAML))
+		if err != nil {
+			t.Fatalf("ParseVersionsYAML error = %v\n%s", err, rawYAML)
+		}
+		if parsed["console"] != "0.3.1" || parsed["swiss"] != "0.7.4" || parsed["modelStore"] != "0.3.0" {
+			t.Fatalf("unexpected parsed versions: %+v", parsed)
+		}
+	})
 }

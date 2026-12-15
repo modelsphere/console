@@ -273,17 +273,45 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				versionsYAML = string(rawVersions)
 			}
 
-			_, _ = fmt.Fprintf(out, "\nDelegating L2 stack installation to Console API (%s)...\n", plan.Namespace)
-			delegateChartRepo := flags.chartRepo
-			if delegateChartRepo == "" && plan.SeedImage != "" {
-				// Seeded ChartMuseum will hold the charts inside the cluster.
-				if site == nil {
-					site = &stack.SiteConfig{}
+			delegateChartRepo := strings.TrimSpace(flags.chartRepo)
+			var delegateSite *stack.SiteConfig
+			if site != nil {
+				copied := *site
+				delegateSite = &copied
+			}
+			if delegateChartRepo == "" && delegateSite != nil {
+				delegateChartRepo = strings.TrimSpace(delegateSite.Spec.ChartRepo)
+			}
+			if plan.OfflineDir != "" {
+				// Clear the operator-local offlineDir before delegating to the in-cluster Console pod.
+				if delegateSite != nil {
+					delegateSite.Spec.OfflineDir = ""
 				}
-				if site.Spec.SeedImage == "" {
-					site.Spec.SeedImage = plan.SeedImage
+				// Upload local offline L2 charts into Console's built-in ChartMuseum when no external
+				// chart repository or seed image is configured so air-gapped installs work end-to-end.
+				if delegateChartRepo == "" && plan.SeedImage == "" {
+					uploadedRepo, err := uploadOfflineL2Charts(cmd.Context(), out, api, plan)
+					if err != nil {
+						return err
+					}
+					delegateChartRepo = uploadedRepo
+				}
+				// Forward all resolved offline/override versions so StartInstall matches the CLI plan.
+				versionsYAML, err = marshalPlanVersionsYAML(plan)
+				if err != nil {
+					return err
 				}
 			}
+			if delegateChartRepo == "" && plan.SeedImage != "" {
+				// Seeded ChartMuseum will hold the charts inside the cluster.
+				if delegateSite == nil {
+					delegateSite = &stack.SiteConfig{}
+				}
+				if delegateSite.Spec.SeedImage == "" {
+					delegateSite.Spec.SeedImage = plan.SeedImage
+				}
+			}
+			_, _ = fmt.Fprintf(out, "\nDelegating L2 stack installation to Console API (%s)...\n", plan.Namespace)
 			job, err := api.StartStackInstall(cmd.Context(), stackops.InstallRequest{
 				Mirror:             mirror,
 				ChartRepo:          delegateChartRepo,
@@ -291,7 +319,7 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				InferenceNamespace: plan.InferenceNamespace,
 				BOMYAML:            bomYAML,
 				VersionsYAML:       versionsYAML,
-				Site:               site,
+				Site:               delegateSite,
 			})
 			if err != nil {
 				return err
@@ -368,6 +396,67 @@ func bootstrapConsoleL1(ctx context.Context, out io.Writer, runner Runner, optio
 		valuesFiles = append(valuesFiles, tmpPath)
 	}
 	return runner.UpgradeStackChart(ctx, consoleStep.ReleaseName, chartRef, repo, version, consoleStep.Namespace, valuesFiles, true, options.Timeout)
+}
+
+func uploadOfflineL2Charts(ctx context.Context, out io.Writer, api *consoleClient, plan *stack.InstallPlan) (string, error) {
+	var chartMuseumURL string
+	uploaded := 0
+	for _, step := range plan.Steps {
+		if step.Component.Name == "console" {
+			continue
+		}
+		data, err := os.ReadFile(step.ChartRef)
+		if err != nil {
+			return "", fmt.Errorf("read offline chart archive %s for %s: %w", step.ChartRef, step.Component.Name, err)
+		}
+		var res stackops.UploadResult
+		if uploaded == 0 {
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				res, err = api.UploadChart(ctx, data, true)
+				if err == nil || time.Now().After(deadline) {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case <-time.After(1 * time.Second):
+				}
+			}
+		} else {
+			res, err = api.UploadChart(ctx, data, true)
+		}
+		if err != nil {
+			return "", fmt.Errorf("upload offline chart %s (%s) to in-cluster ChartMuseum: %w", step.Component.Name, filepath.Base(step.ChartRef), err)
+		}
+		uploaded++
+		if chartMuseumURL == "" {
+			chartMuseumURL = strings.TrimSpace(res.ChartMuseumURL)
+		}
+	}
+	if uploaded > 0 {
+		_, _ = fmt.Fprintf(out, "Uploaded %d offline L2 chart archive(s) into in-cluster ChartMuseum (%s).\n", uploaded, chartMuseumURL)
+	}
+	return chartMuseumURL, nil
+}
+
+func marshalPlanVersionsYAML(plan *stack.InstallPlan) (string, error) {
+	versions := make(map[string]string, len(plan.Steps))
+	for _, step := range plan.Steps {
+		if strings.TrimSpace(step.Version) == "" {
+			continue
+		}
+		key := strings.TrimSpace(step.Component.VersionsKey)
+		if key == "" {
+			key = step.Component.Name
+		}
+		versions[key] = step.Version
+	}
+	raw, err := yaml.Marshal(map[string]any{"versions": versions})
+	if err != nil {
+		return "", fmt.Errorf("encode resolved versions YAML: %w", err)
+	}
+	return string(raw), nil
 }
 
 func waitForStackJob(ctx context.Context, out io.Writer, api *consoleClient, initial stackops.JobStatus) error {

@@ -190,6 +190,36 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 			t.Fatalf("expected unified ChartMuseum repo for %s, got repo=%q ref=%q", s.Component.Name, s.Repository, s.ChartRef)
 		}
 	}
+
+	// Explicit BOM pins must take precedence over newer versions discovered in ChartVersions.
+	customBOM := *bom
+	customBOM.Components = append([]Component(nil), bom.Components...)
+	for i := range customBOM.Components {
+		if customBOM.Components[i].Name == "console" {
+			customBOM.Components[i].Version = "0.2.9"
+		}
+		if customBOM.Components[i].Name == "swiss" {
+			customBOM.Components[i].Version = "0.7.1"
+		}
+	}
+	pinnedPlan, err := ResolvePlan(&customBOM, PlanOptions{
+		ChartRepo:     "http://console-chartmuseum.modelsphere-system.svc:8080",
+		ChartVersions: discovered,
+	})
+	if err != nil {
+		t.Fatalf("pinned BOM plan error = %v", err)
+	}
+	for _, s := range pinnedPlan.Steps {
+		if s.Component.Name == "console" && s.Version != "0.2.9" {
+			t.Fatalf("explicit BOM console version = %q, want 0.2.9 over discovered 0.3.1", s.Version)
+		}
+		if s.Component.Name == "swiss" && s.Version != "0.7.1" {
+			t.Fatalf("explicit BOM swiss version = %q, want 0.7.1 over discovered 0.7.4", s.Version)
+		}
+		if s.Component.Name == "model-store" && s.Version != "0.3.0" {
+			t.Fatalf("unpinned BOM model-store version = %q, want discovered 0.3.0", s.Version)
+		}
+	}
 }
 
 func TestExportGitOpsWritesPluginCRsWithoutFrontendSpec(t *testing.T) {

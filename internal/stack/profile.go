@@ -218,8 +218,8 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		ver := firstNonEmpty(
 			ov.Version,
 			LookupVersion(comp, opts.Versions),
-			opts.ChartVersions[comp.Chart],
 			comp.Version,
+			opts.ChartVersions[comp.Chart],
 		)
 		if ver == "" {
 			if !opts.DeferVersionResolution {
