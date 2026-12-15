@@ -169,8 +169,8 @@ if [ -n "$CLI_BIN" ]; then
 else
   warn "modelsphere CLI binary not available; falling back to direct Helm install for Console"
   CHART_REF="oci://ghcr.io/modelsphere/charts/console"
-  if [ "$MIRROR" = "cn" ]; then
-    CHART_REF="oci://swr.cn-east-3.myhuaweicloud.com/risecloud/console"
+  if [ "$MIRROR" = "cn" ] && [ -z "$REGISTRY" ]; then
+    REGISTRY="modelsphere.tencentcloudcr.com/4pdosc"
   fi
   if [ -n "$OFFLINE_DIR" ]; then
     CHART_REF=$(ls "$OFFLINE_DIR"/charts/console-*.tgz 2>/dev/null | tail -n 1 || true)

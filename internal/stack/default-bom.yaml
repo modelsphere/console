@@ -9,8 +9,8 @@ mirrors:
     registry: 4pdosc
   cn:
     chartRepo: https://modelsphere.github.io/helm-charts
-    ociRepo: oci://swr.cn-east-3.myhuaweicloud.com/risecloud
-    registry: swr.cn-east-3.myhuaweicloud.com/risecloud
+    ociRepo: oci://ghcr.io/modelsphere/charts
+    registry: modelsphere.tencentcloudcr.com/4pdosc
 
 defaultStack:
   - console
@@ -39,10 +39,6 @@ components:
     imageMappings:
       - repoPath: image.repository
         image: console
-      - repoPath: chartmuseum.image.repository
-        tagPath: chartmuseum.image.tag
-        image: chartmuseum
-        tag: "v0.16.2"
 
   - group: modelsphere.dev
     name: swiss

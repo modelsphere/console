@@ -93,7 +93,7 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
 		text := out.String()
-		if !strings.Contains(text, "swr.cn-east-3.myhuaweicloud.com/risecloud") || !strings.Contains(text, "0.5.2") {
+		if !strings.Contains(text, "modelsphere.tencentcloudcr.com/4pdosc") || !strings.Contains(text, "0.5.2") {
 			t.Fatalf("expected CNZONE=cn registry and ChartMuseum version 0.5.2:\n%s", text)
 		}
 

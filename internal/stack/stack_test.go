@@ -141,8 +141,16 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	if cnPlan.Steps[0].Repository != "https://modelsphere.github.io/helm-charts" {
 		t.Fatalf("expected unified helm-charts repo for console, got %s", cnPlan.Steps[0].Repository)
 	}
-	if cnPlan.Registry != "swr.cn-east-3.myhuaweicloud.com/risecloud" {
+	if cnPlan.Registry != "modelsphere.tencentcloudcr.com/4pdosc" {
 		t.Fatalf("unexpected CN registry: %s", cnPlan.Registry)
+	}
+	if img, ok := cnPlan.Steps[0].Values["image"].(map[string]any); !ok || img["repository"] != "modelsphere.tencentcloudcr.com/4pdosc/console" {
+		t.Fatalf("expected console image rewritten to TCR mirror, got %#v", cnPlan.Steps[0].Values["image"])
+	}
+	if cm, ok := cnPlan.Steps[0].Values["chartmuseum"].(map[string]any); ok {
+		if _, hasImg := cm["image"]; hasImg {
+			t.Fatalf("third-party chartmuseum image must not be rewritten into 4pdosc mirror: %#v", cm["image"])
+		}
 	}
 
 	// Offline bundle resolves local .tgz files via auto-discovered versions.
