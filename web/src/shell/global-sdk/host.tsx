@@ -1,4 +1,5 @@
 import * as React from "react";
+import * as ReactDOM from "react-dom";
 import * as ReactJSXRuntime from "react/jsx-runtime";
 import * as ReactJSXDevRuntime from "react/jsx-dev-runtime";
 import * as Router from "react-router";
@@ -11,11 +12,21 @@ import * as CodeMirrorCommands from "@codemirror/commands";
 import * as CodeMirrorLanguage from "@codemirror/language";
 import * as CodeMirrorLangYaml from "@codemirror/lang-yaml";
 import * as LezerHighlight from "@lezer/highlight";
+import * as Recharts from "recharts";
+import * as YAML from "yaml";
+import * as TailwindMerge from "tailwind-merge";
+import * as Clsx from "clsx";
 import { YamlEditor } from "@/components/YamlEditor";
-import { apiFetch, type Me } from "@/shell/api";
+import { apiFetch, request, ApiError, type Me } from "@/shell/api";
 import { useAuth } from "@/shell/auth";
-import { usePermissions } from "@/shell/permissions";
-import { i18n, registerI18n, getLocale, getT, setLocale, useLocale, subscribeLocale as subscribeHostLocale, formatNumber, type Locale } from "@/shell/i18n";
+import { usePermissions, PermissionGuard } from "@/shell/permissions";
+import { i18n, registerI18n, getLocale, getT, setLocale, useLocale, subscribeLocale as subscribeHostLocale, formatNumber, formatDateTime, useT, tNodes, type Locale } from "@/shell/i18n";
+import { useModulePath } from "@/shell/module";
+import { CopyButton } from "@/shell/CopyButton";
+import { evaluateResourceAction } from "@/extensions/registry";
+import { useResourceActions, useResourceExtensionData } from "@/extensions/queries";
+import { ResourceExtensionSurface, useResourcePresentations } from "@/extensions/surface";
+import type { ConsoleRuntime } from "../../../packages/plugin-sdk/src/console";
 import { apiClient } from "./api";
 import { createRegistration } from "./runtime";
 
@@ -52,8 +63,12 @@ export function createGlobalHost() {
     lezerHighlight: LezerHighlight,
   };
   const host = {
-    VERSION: "1.0.1", React, ReactJSXRuntime, ReactJSXDevRuntime, ...registration.sdk, apiClient, navigate, ui,
-    business: { console: { Router, Query, i18n, apiFetch, useAuth, usePermissions, CodeMirror, YamlEditor } },
+    VERSION: "1.0.1", React, ReactDOM, ReactJSXRuntime, ReactJSXDevRuntime, ...registration.sdk, apiClient, navigate, ui, Recharts, YAML, TailwindMerge, Clsx,
+    business: { console: { Router, Query, i18n, CodeMirror, YamlEditor, ...({
+      apiFetch, request, ApiError, useAuth, usePermissions, useModulePath, PermissionGuard,
+      CopyButton, formatDateTime, registerI18n, useT, getT, useLocale, tNodes, formatNumber,
+      useResourceExtensionData, useResourceActions, evaluateResourceAction, useResourcePresentations, ResourceExtensionSurface,
+    } satisfies ConsoleRuntime) } },
     get ScopeContext() { const context = getScope(); return { scope: context.scope, cluster: context.scope === "cluster" ? context.value : "", workspace: "", project: "" }; },
     get scope() { return getScope().scope; },
     get scopeValue() { return getScope().value; },

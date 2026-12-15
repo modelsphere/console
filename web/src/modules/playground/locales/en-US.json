@@ -10,7 +10,7 @@
     "newChat": "New chat",
     "params": "Parameters",
     "model": "Model",
-    "modelsSource": "Published model services; ones not ready yet are greyed out with why.",
+    "modelsSource": "Available models; unavailable models are greyed out.",
     "sessionHint": "A conversation keeps one X-Session-Id: the gateway pins the whole conversation to one inference instance, so the prefix cache stays warm.",
     "transcript": "Conversation",
     "emptyTitle": "Pick a model to start chatting.",
@@ -57,21 +57,17 @@
     "stopped": "Stopped"
   },
   "modelSelect": {
-    "placeholder": "Select a model service",
-    "fleetBadge": "Service",
+    "placeholder": "Select a model",
     "requestedNotReady": "Requested \"{model}\" is not ready or unavailable; switched to an available service.",
-    "none": "No model deployed yet",
-    "noneReady": "No deployment is ready",
+    "none": "No models available",
+    "noneReady": "No models are ready",
     "noneForCredential": "This credential has no callable models.",
-    "noneHint": "No model is deployed yet. Deploy one under Model Serving; it shows up here once ready.",
-    "deploy": "Deploy a model",
-    "noneReadyHint": "There are deployments, but none can chat yet:",
+    "noneReadyHint": "There are models, but none can chat yet:",
     "reason": {
-      "noRoute": "no gateway route, cannot be called from here",
-      "notPublished": "route {route} is not on the gateway yet",
-      "notServing": "route {route} has no ready instance yet",
-      "stopped": "service is stopped"
-    }
+      "unavailable": "model is unavailable"
+    },
+    "noTargetsHint": "No callable models are available.",
+    "manage": "Manage models"
   },
   "params": {
     "system": "System prompt",
@@ -86,7 +82,8 @@
   },
   "viewCode": {
     "title": "View code",
-    "description": "Calls the OpenAI-compatible API with the current model, parameters and conversation. First set the environment variable {env} to an API key issued by your administrator."
+    "description": "Calls the OpenAI-compatible API with the current model, parameters and conversation. First set the environment variable {env} to an API key issued by your administrator.",
+    "samplePrompt": "Hello, please briefly introduce yourself."
   },
   "stats": {
     "ttft": "TTFT {ms} ms",

@@ -3,6 +3,8 @@
 // Design doc: _bmad-output/design-plugin-sdk-api.md
 // ============================================================
 
+import type { ComponentType, ReactNode } from 'react'
+
 // ── Scope (Resource Scope) ──────────────────────────────────
 
 /**
@@ -76,6 +78,8 @@ export interface PluginMenu {
   /** Sidebar group title——中文真源,同时是跨插件分组合并 key(多插件注入同一侧边栏须逐字一致)。
    *  英文态按值查 {ns}:group.{中文值},缺则回落原串(ADR-0011)。如 '算力服务' */
   group?: string
+  section?: string
+  i18nKey?: string
   /** Sort order (lower = higher). Default 999. */
   order?: number
   /** Permission key for RBAC filtering */
@@ -327,6 +331,48 @@ export interface PluginNavigationComposition {
   launcher?: boolean
 }
 
+export interface PluginTopbarItem {
+  id: string
+  label: string
+  i18nKey?: string
+  to: string
+  icon?: string
+  permission?: string
+  order?: number
+}
+
+export interface ModuleOverviewProps {
+  session?: ReactNode
+}
+
+export interface PluginOverviewWidget {
+  id: string
+  component: ComponentType<ModuleOverviewProps>
+  permission?: string
+  order?: number
+}
+
+export interface PlaygroundExternalTarget {
+  id: string
+  modelName: string
+  label: string
+  status: 'ready' | 'unavailable'
+  route?: string
+  detailPath?: string
+  groupLabel?: string
+  badge?: string
+  meta?: Record<string, unknown>
+}
+
+export interface PlaygroundTargetProvider {
+  id: string
+  order?: number
+  permission?: string
+  catalogPath?: string
+  managePath?: string
+  load: (context: { signal?: AbortSignal }) => Promise<PlaygroundExternalTarget[]>
+}
+
 // ── Plugin Definition (createPlugin input) ──────────────────
 
 /** Input to `createPlugin()`. */
@@ -349,6 +395,10 @@ export interface PluginDefinition {
 
   /** Menu items to register */
   menus?: PluginMenu[]
+  topbarItems?: PluginTopbarItem[]
+  overviewWidgets?: PluginOverviewWidget[]
+  translations?: Record<string, Record<string, string>>
+  playgroundTargets?: PlaygroundTargetProvider[]
 
   /** Business pages that can be referenced by a navigation composition. */
   entries?: PluginMenu[]
@@ -526,6 +576,7 @@ export interface UseScopeFilterResult {
  */
 export interface RiseHostSDK {
   React: unknown
+  ReactDOM?: unknown
   ReactJSXRuntime?: unknown
   ReactJSXDevRuntime?: unknown
   VERSION?: string
@@ -557,6 +608,11 @@ export interface RiseHostSDK {
   navigate: (url: string) => void
   /** 宿主注入面：`@theriseunion/ui` 的全部运行时导出。插件经 `getUi()` 取用。 */
   ui: UiSurface
+  /** Shared library namespaces supplied by Console for plugin import rewriting. */
+  Recharts: Record<string, any>
+  YAML: Record<string, any>
+  TailwindMerge: Record<string, any>
+  Clsx: Record<string, any>
   /** 宿主注入面：`@theriseunion/business` 的全部运行时导出。插件经 `getBusiness()` 取用。 */
   business: BusinessSurface
   /** 宿主能力：权限判定 hook（React hook，只能在组件内调用）。插件经本包导出的 `usePermissions()` 调用。 */

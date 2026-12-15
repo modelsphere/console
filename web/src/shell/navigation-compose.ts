@@ -11,24 +11,32 @@ export interface Placement {
   ns?: string;
   icon?: LucideIcon;
   explicit: boolean;
+  rank?: number;
 }
 
 export function compositionPlacements(groups: CompositionGroup[], entries: RegisteredEntry[], application: string, ns?: string, scope?: string): Placement[] {
-  return groups.flatMap(group => group.menus.flatMap(reference => {
+  return groups.flatMap(group => group.menus.flatMap((reference, index) => {
     if (scope && reference.scope && reference.scope !== scope) return [];
     const entry = entries.find(candidate => candidate.provider === reference.provider && candidate.name === reference.entry);
     const context = reference.scope ?? scope;
     return entry && (!context || (entry.menu.scope ?? "platform") === context)
-      ? [{ entry, application, group: group.name, title: group.title, ns: ns ?? group.ns, icon: group.icon, explicit: true }] : [];
+      ? [{ entry, application, group: group.name, title: group.title, ns: ns ?? group.ns, icon: group.icon, explicit: true, rank: entry.menu.section ? entry.menu.order ?? index : index }] : [];
   }));
 }
 
 export function defaultPlacements(modules: ConsoleModule[], entries: RegisteredEntry[], host: HostNavigation): Placement[] {
   const groups = new Map(modules.map(module => [module.id, module]));
-  return entries.filter(entry => entry.legacy).flatMap(entry => {
-    const owner = groups.get(entry.menu.parent ?? entry.module.id);
-    const group = host.groups.find(candidate => candidate.name === owner?.id);
-    return owner ? [{ entry, application: "console", group: owner.id, title: group?.title ?? owner.title, ns: owner.id, explicit: false }] : [];
+  return entries.filter(entry => entry.legacy || entry.menu.section).flatMap<Placement>(entry => {
+    if (entry.menu.section) {
+      const section = host.groups.find(candidate => candidate.name === entry.menu.section);
+      if (!section) throw new Error(`Unknown navigation section "${entry.menu.section}" for "${entry.id}"`);
+      return [{ entry, application: "console", group: section.name, title: section.title, ns: section.ns, icon: section.icon, explicit: false }];
+    }
+    const target = entry.menu.parent ?? entry.module.id;
+    const owner = groups.get(target);
+    const group = host.groups.find(candidate => candidate.name === target);
+    if (owner) return [{ entry, application: "console", group: owner.id, title: group?.title ?? owner.title, ns: owner.id, icon: group?.icon, explicit: false }];
+    return group ? [{ entry, application: "console", group: group.name, title: group.title, ns: group.ns, icon: group.icon, explicit: false }] : [];
   });
 }
 
@@ -37,8 +45,7 @@ function orderedItems(items: NavItem[], explicit: Map<string, number>): NavItem[
   const order = (left: NavItem, right: NavItem) => {
     const leftIndex = explicit.get(left.to);
     const rightIndex = explicit.get(right.to);
-    if (leftIndex !== undefined || rightIndex !== undefined) return (leftIndex ?? Infinity) - (rightIndex ?? Infinity);
-    return (left.order ?? 999) - (right.order ?? 999);
+    return (leftIndex ?? left.order ?? 999) - (rightIndex ?? right.order ?? 999);
   };
   for (const item of [...items].sort(order)) {
     const group = item.group ?? "";
@@ -58,7 +65,7 @@ function groupItems(placements: Placement[]): NavItem[] {
     if (parent) (items.get(parent.entry.id)!.children ??= []).push(item);
     else roots.push(item);
   }
-  const explicit = new Map(placements.flatMap((placement, index) => placement.explicit ? [[placement.entry.path, index] as const] : []));
+  const explicit = new Map(placements.flatMap((placement, index) => placement.explicit ? [[placement.entry.path, placement.rank ?? index] as const] : []));
   return orderedItems(roots, explicit);
 }
 

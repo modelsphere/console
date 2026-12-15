@@ -82,7 +82,7 @@ function validateMenu(pluginName: string, path: string, menu: unknown): void {
   validateRequiredString(pluginName, `${path}.path`, menu.path)
   validateRequiredString(pluginName, `${path}.scope`, menu.scope)
 
-  for (const field of ['title', 'icon', 'parent', 'group', 'authKey'] as const) {
+  for (const field of ['title', 'icon', 'parent', 'group', 'section', 'i18nKey', 'authKey'] as const) {
     validateOptionalString(pluginName, `${path}.${field}`, menu[field])
   }
 
@@ -418,7 +418,9 @@ function registerDefinition(sdk: RiseHostSDK, def: PluginDefinition): void {
     scope: m.scope,
     parent: m.parent,
     group: m.group || '',
-    order: m.order ?? 999,
+    section: m.section,
+    i18nKey: m.i18nKey,
+    order: m.order,
     authKey: m.authKey || '',
     requiredScope: m.requiredScope,
     hidden: m.hidden || false,
@@ -433,6 +435,10 @@ function registerDefinition(sdk: RiseHostSDK, def: PluginDefinition): void {
     scope: '', // plugin-level scope left empty for child plugins
     scopes: def.scopes || undefined,
     menus: bridgedMenus,
+    ...(def.topbarItems === undefined ? {} : { topbarItems: def.topbarItems }),
+    ...(def.overviewWidgets === undefined ? {} : { overviewWidgets: def.overviewWidgets }),
+    ...(def.translations === undefined ? {} : { translations: def.translations }),
+    ...(def.playgroundTargets === undefined ? {} : { playgroundTargets: def.playgroundTargets }),
     ...(def.entries === undefined ? {} : { entries: def.entries }),
     ...(def.navigationComposition === undefined ? {} : { navigationComposition: def.navigationComposition }),
     ...(def.userMenu === undefined ? {} : { userMenu: def.userMenu }),

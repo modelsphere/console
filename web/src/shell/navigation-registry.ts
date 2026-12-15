@@ -46,7 +46,7 @@ export function entryVisible(entry: RegisteredEntry, entries: RegisteredEntry[],
 export function entryItem(entry: RegisteredEntry): NavItem {
   return {
     to: entry.path, label: entry.menu.label, ns: entry.module.id, key: entry.menu.key ?? pageKey(entry.page.path),
-    icon: entry.menu.icon, end: entry.page.path === "", group: entry.menu.group, order: entry.menu.order,
+    i18nKey: entry.menu.i18nKey, icon: entry.menu.icon, end: entry.page.path === "", group: entry.menu.group, order: entry.menu.order,
   };
 }
 

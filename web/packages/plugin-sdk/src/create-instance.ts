@@ -1,43 +1,50 @@
-// 「从镜像仓库进入实例创建」的 URL 契约。
+// URL contract for launching instance creation from the image registry.
 //
-// 镜像页与三类创建表单分属不同插件（registry / model-x / custom-service，
-// 容器实例在框架 Console），插件之间不能 import 源码，所以只经 URL 交接：
+// The registry page and the two creation forms live in separate plugins
+// (registry / custom-service, while container instances live in the host
+// Console). Plugins cannot import each other's source, so handoff goes purely
+// through URL query parameters:
 //
 //   <create-route>?create=1&imageRef=<host/path:tag>&imageTag=<tag>
 //                  &imageSource=public|hosted|external
 //                  &namespace=<project>&clusterId=<cluster>
 //
-// 规则（两侧都按这一份实现，单测锁死）：
-//   - `create=1` 是开关；缺席时创建表单的行为与没有这套契约时完全一致。
-//   - `imageRef` 是完整引用（含 tag），`imageTag` 必须与引用末尾的 tag 逐字相同。
-//     任一缺失、为空、或两者不一致，整份预设作废 —— 宁可没有预选，也不塞半截引用。
-//   - `imageSource` 只用于说明来源（public / hosted / external），不改变任何取数或
-//     版本规则；缺失或未知按空串处理，预设仍然有效。
-//   - `namespace` / `clusterId` 是可选的目标上下文。调用方只能把它们当「建议」：
-//     创建页仍须按自己当前的集群与项目清单校验，不能把预设值直接当成已存在。
-//   - 参数用 URLSearchParams 编码；读取方消费一次后从地址栏擦掉，避免刷新重开。
+// Rules (shared by both sides and locked by unit tests):
+//   - `create=1` is the feature switch; when absent, creation forms behave
+//     identically to having no preset contract.
+//   - `imageRef` must be a complete reference (including tag), and `imageTag`
+//     must match the trailing tag verbatim. If either is missing, empty, or
+//     mismatched, the whole preset is discarded rather than prefilling a
+//     partial reference.
+//   - `imageSource` only records provenance (public / hosted / external) and
+//     does not alter fetch or versioning rules; missing or unknown values map
+//     to an empty string while keeping the preset valid.
+//   - `namespace` and `clusterId` are optional target hints. Callers must treat
+//     them as suggestions and validate them against the live cluster/project
+//     lists instead of assuming they exist.
+//   - Parameters are encoded with URLSearchParams; consumers strip the
+//     contract-only parameters once read so page reloads do not re-trigger it.
 
-export type CreateInstanceTarget = 'container' | 'inference' | 'application'
+export type CreateInstanceTarget = 'container' | 'application'
 
 export type CreateInstanceImageSource = 'public' | 'hosted' | 'external'
 
 export interface CreateInstancePreset {
-  /** 完整镜像引用：`host/path:tag` */
+  /** Complete image reference: `host/path:tag`. */
   imageRef: string
-  /** 引用末尾的 tag */
+  /** Trailing tag of the image reference. */
   tag: string
-  /** 来源说明；缺失或未知为空串 */
+  /** Provenance hint; empty string when absent or unknown. */
   source: CreateInstanceImageSource | ''
-  /** 目标项目（建议值，创建页须自行校验） */
+  /** Suggested target namespace/project (must be validated by the creation page). */
   namespace: string
-  /** 目标集群（建议值，创建页须自行校验） */
+  /** Suggested target cluster ID (must be validated by the creation page). */
   clusterId: string
 }
 
-/** 三类创建表单各自的落点。路径由宿主 navigate 自动补当前 scope 前缀。 */
+/** Destination routes for the two creation forms; the host navigate helper prepends the active scope prefix. */
 export const CREATE_INSTANCE_ROUTES: Readonly<Record<CreateInstanceTarget, string>> = {
   container: '/core.rise.io/v1/tenant/deployments',
-  inference: '/rise.io/v1/model-x/inferences',
   application: '/rise.io/v1/custom-service/services',
 }
 
@@ -55,8 +62,9 @@ function text(value: unknown): string {
 }
 
 /**
- * 拆开 `host[:port]/path:tag`。必须同时有主机、路径与 tag：任何一个空缺都返回 null，
- * 调用方据此判定「这还不是一个真能 pull 的引用」。
+ * Splits `host[:port]/path:tag`. All three parts (host, path, tag) are
+ * required; any missing component returns null so callers can treat the value
+ * as not pullable.
  */
 export function splitImageRef(ref: string): { registry: string; repository: string; tag: string } | null {
   const value = text(ref)
@@ -73,7 +81,7 @@ export function splitImageRef(ref: string): { registry: string; repository: stri
   return { registry, repository, tag }
 }
 
-/** 预设是否自洽：完整引用，且 `imageTag` 与引用末尾的 tag 一致。 */
+/** Returns true when the preset carries a complete image reference whose trailing tag matches `tag`. */
 export function isValidCreateInstancePreset(preset: Pick<CreateInstancePreset, 'imageRef' | 'tag'>): boolean {
   const parts = splitImageRef(preset.imageRef)
   const tag = text(preset.tag)
@@ -85,8 +93,9 @@ function sourceOf(value: string): CreateInstanceImageSource | '' {
 }
 
 /**
- * 三类入口的目标地址。预设不完整时返回空串：调用方据此禁用入口，而不是跳到
- * 一个没有预选的创建页。
+ * Builds the target URL for either creation entry point. Returns an empty
+ * string when the preset is incomplete so callers disable the action instead of
+ * navigating to an unprefilled form.
  */
 export function buildCreateInstanceUrl(target: CreateInstanceTarget, preset: CreateInstancePreset): string {
   const route = CREATE_INSTANCE_ROUTES[target]
@@ -106,8 +115,8 @@ export function buildCreateInstanceUrl(target: CreateInstanceTarget, preset: Cre
 }
 
 /**
- * 创建页读取预设。缺席或残缺一律 null —— 这与「没有这套契约」是同一条路径，
- * 调用方不需要额外的开关。
+ * Reads a preset on the creation page. Absent or malformed parameters return
+ * null, matching the normal non-preset code path without extra feature flags.
  */
 export function parseCreateInstancePreset(search: string): CreateInstancePreset | null {
   const params = new URLSearchParams(search || '')
@@ -125,12 +134,15 @@ export function parseCreateInstancePreset(search: string): CreateInstancePreset 
 }
 
 /**
- * 消费一次后擦掉契约参数（保留页面自己的其它查询参数与历史记录语义）。
- * 返回是否真的擦掉了东西，调用方可据此决定要不要 replaceState。
+ * Removes the contract-specific query parameters after a single consumption
+ * while preserving the page's own query parameters and history semantics.
+ * Returns true when anything was removed so callers know whether to call
+ * replaceState.
  */
 export function clearCreateInstanceParams(url: URL): boolean {
-  // `namespace` / `clusterId` 也是页面自己的查询参数，擦掉会改变页面的筛选状态；
-  // 只擦这条契约独占的四个参数。开关不在时什么都不做 —— 页面原有的查询串不受影响。
+  // `namespace` and `clusterId` are also used as page filters, so only clear
+  // the four parameters owned exclusively by this contract. When `create=1` is
+  // absent, leave existing query strings untouched.
   if (url.searchParams.get(CREATE_INSTANCE_PARAM) !== '1') return false
   for (const name of [
     CREATE_INSTANCE_PARAM,

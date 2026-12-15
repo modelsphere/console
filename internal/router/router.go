@@ -52,9 +52,10 @@ const RouteHeader = "X-ModelSphere-Route"
 type SessionAuth func(r *http.Request) (key Key, status int, code, message string)
 
 var (
-	ErrUnknownModel = errors.New("model not served")
-	ErrNoModel      = errors.New("request names no model")
-	ErrUnknownRoute = errors.New("route not served")
+	ErrUnknownModel  = errors.New("model not served")
+	ErrModelNotReady = errors.New("model not ready")
+	ErrNoModel       = errors.New("request names no model")
+	ErrUnknownRoute  = errors.New("route not served")
 )
 
 // Router serves /v1: the caller's API key (or an authorized Console session
@@ -189,6 +190,9 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, ErrUnknownModel):
 		rt.reject(w, "unknown_model", http.StatusNotFound, "invalid_request_error", "model_not_found", fmt.Sprintf("The model %q does not exist", model))
+		return
+	case errors.Is(err, ErrModelNotReady):
+		rt.reject(w, "model_not_ready", http.StatusServiceUnavailable, "server_error", "model_not_ready", fmt.Sprintf("The model %q exists but has no ready instances yet", model))
 		return
 	case errors.Is(err, ErrNoModel):
 		rt.reject(w, "no_model", http.StatusBadRequest, "invalid_request_error", "", "The request names no model")

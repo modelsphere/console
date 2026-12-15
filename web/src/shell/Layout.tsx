@@ -88,7 +88,7 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
     ? groups.flatMap(group => {
         const item = flattenNavItems(group.items).find(item => !/[:*]/.test(item.to));
         return item ? [{ to: item.to, icon: item.icon, active: group === selectedGroup,
-          label: group.title ? navLabel(t, group.ns, "group", group.title, group.title) : navLabel(t, item.ns, "menu", item.key, item.label) }] : [];
+          label: group.title ? navLabel(t, group.ns, "group", group.title, group.title) : navLabel(t, item.ns, "menu", item.key, item.label, item.i18nKey) }] : [];
       })
     : applications.length ? applications.map(app => ({ ...app, active: app.id === activeID, label: t(`${app.ns}:scope.${app.scope}`, { defaultValue: app.label }) }))
     : [{ to: "/", icon: Boxes, active: true, label: "ModelSphere" }];
@@ -213,7 +213,7 @@ function TopBar({
       <div className="ml-auto flex items-center gap-1">
         {links.map((item) => {
           const Icon = item.icon;
-          const label = navLabel(tr, item.ns, "menu", item.key, item.label);
+          const label = navLabel(tr, item.ns, "menu", item.key, item.label, item.i18nKey);
           return (
             <NavLink key={item.to} to={item.to} aria-label={label} title={label} className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] transition-colors ${t.icon}`}>
               <Icon className="h-4 w-4 shrink-0" />

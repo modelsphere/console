@@ -1,10 +1,10 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import type { UserMenuItemDefinition } from "../../packages/plugin-sdk/src/types";
+import type { PluginOverviewWidget, PluginTopbarItem, UserMenuItemDefinition } from "../../packages/plugin-sdk/src/types";
 import type { ModuleNavigation } from "./navigation-types";
 export { activeGroupKey, activeGroupTitle, activeNavItem, flattenNavItems, navGroups, routeSpecificity, topbarItems } from "./module-navigation";
 
-// A module is one feature area of the console (iam, swiss, …). It declares its
+// A module is one feature area of the console (iam, router, …). It declares its
 // pages; the shell owns everything around them: login, layout, sidebar, route
 // guards, the query client and the session on every request.
 //
@@ -18,11 +18,13 @@ export interface ConsoleModule {
   id: string;
   // Default navigation title; compositions may place entries under other groups.
   title: string;
-  // Every page mounts below this path, e.g. "/swiss". No trailing slash.
+  // Every page mounts below this path, e.g. "/example". No trailing slash.
   basePath: string;
   pages: ModulePage[];
   navigation?: ModuleNavigation;
   userMenu?: readonly UserMenuItemDefinition[];
+  topbarItems?: readonly PluginTopbarItem[];
+  overviewWidgets?: readonly PluginOverviewWidget[];
   capability?: string;
   // "flush": pages draw Rise Global's skeleton themselves -- a PageBanner edge to
   // edge, then their own p-4 body. Default "padded": the shell insets the page.
@@ -42,7 +44,7 @@ export interface ModulePage {
   permission?: string;
   requiresWrite?: boolean;
   // Hidden entries retain route/ownership metadata without appearing in navigation.
-  menu?: { label: string; icon: LucideIcon; key?: string; scope?: string; parent?: string; treeParent?: string; group?: string; order?: number; hidden?: boolean };
+  menu?: { section?: string; i18nKey?: string; label: string; icon: LucideIcon; key?: string; scope?: string; parent?: string; treeParent?: string; group?: string; order?: number; hidden?: boolean };
   // Also link the page from the top bar; an object overrides its menu label.
   topbar?: boolean | { label: string };
 }
@@ -53,7 +55,7 @@ export function ModuleProvider({ module, basePath, children }: { module: Console
   return <ModuleContext.Provider value={basePath ? { ...module, basePath } : module}>{children}</ModuleContext.Provider>;
 }
 
-// joinPath("/swiss", "catalog/x") === "/swiss/catalog/x"; joinPath("/swiss", "") === "/swiss".
+// joinPath("/example", "catalog/x") === "/example/catalog/x"; joinPath("/example", "") === "/example".
 export function joinPath(basePath: string, path: string): string {
   const rel = path.replace(/^\/+/, "");
   return rel ? `${basePath}/${rel}` : basePath || "/";
@@ -114,6 +116,7 @@ export interface NavItem {
   label: string;
   ns: string;
   key: string;
+  i18nKey?: string;
   icon: LucideIcon;
   end: boolean;
   group?: string;

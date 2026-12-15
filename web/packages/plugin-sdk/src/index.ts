@@ -1,11 +1,17 @@
 // @modelsphere/plugin-sdk — Main entry point
 
+
 // Re-export all types
 export type {
   ScopeType,
   Scope,
   ViewMode,
   PluginMenu,
+  PluginTopbarItem,
+  PluginOverviewWidget,
+  ModuleOverviewProps,
+  PlaygroundExternalTarget,
+  PlaygroundTargetProvider,
   ScopeDeclaration,
   PluginNavigationComposition,
   PluginContext,
@@ -91,3 +97,5 @@ export type {
 
 
 export type { RiseHostSDK as PluginHostSDK } from "./types";
+
+export * from './console'

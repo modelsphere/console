@@ -5,6 +5,10 @@ export const HOST_SURFACES = {
   "react-router": "business.console.Router",
   "@tanstack/react-query": "business.console.Query",
   "@modelsphere/ui": "ui",
+  recharts: "Recharts",
+  yaml: "YAML",
+  "tailwind-merge": "TailwindMerge",
+  clsx: "Clsx",
   codemirror: "business.console.CodeMirror.codemirror",
   "@codemirror/state": "business.console.CodeMirror.state",
   "@codemirror/view": "business.console.CodeMirror.view",
@@ -36,7 +40,9 @@ export function sharedNames(source: string, typescript: typeof import("typescrip
       if (!typescript.isImportDeclaration(statement) || !names[(statement.moduleSpecifier as import("typescript").StringLiteral).text]) continue;
       const clause = statement.importClause;
       if (!clause || clause.isTypeOnly) continue;
-      if (!clause.namedBindings || !typescript.isNamedImports(clause.namedBindings) || clause.name) throw new Error(`Shared modules require named imports: ${file}`);
+      if (clause.name) names[(statement.moduleSpecifier as import("typescript").StringLiteral).text].add("default");
+      if (!clause.namedBindings) continue;
+      if (!typescript.isNamedImports(clause.namedBindings)) throw new Error(`Shared modules require named imports: ${file}`);
       for (const item of clause.namedBindings.elements) if (!item.isTypeOnly) names[(statement.moduleSpecifier as import("typescript").StringLiteral).text].add(item.propertyName?.text ?? item.name.text);
     }
   }
@@ -52,7 +58,7 @@ export function sharedImports(source: string, typescript: typeof import("typescr
       build.onLoad({ filter: /.*/, namespace: "modelsphere-shared-host" }, ({ path: name }) => ({
         contents:
           `const shared=(window.__MODELSPHERE_SDK__ || window.__GLOBAL_SDK__ || window.__RISE_SDK__).${HOST_SURFACES[name as keyof typeof HOST_SURFACES]};\n` +
-          [...names[name]].sort().map((key) => `export const ${key}=shared.${key};`).join("\n"),
+          [...names[name]].sort().map((key) => (key === "default" ? "export default shared.default;" : `export const ${key}=shared.${key};`)).join("\n"),
         loader: "js",
       }));
     },

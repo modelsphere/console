@@ -10,12 +10,9 @@ export const consoleNavigation: HostNavigation = {
     {
       name: "inferences",
       ns: "shell",
-      title: "模型服务",
+      title: "模型与推理",
       icon: Layers,
-      menus: [
-        ...pluginReference("modelsphere.dev/inference-fleets", "inference-fleets"),
-        ...reference("inferences", "catalog", "index", "runs"),
-      ],
+      menus: [],
     },
     {
       name: "playground",
@@ -36,7 +33,7 @@ export const consoleNavigation: HostNavigation = {
       ns: "shell",
       title: "资源",
       icon: HardDrive,
-      menus: reference("inferences", "nodes", "gpus"),
+      menus: [],
     },
     {
       name: "accessControl",
@@ -50,10 +47,7 @@ export const consoleNavigation: HostNavigation = {
       ns: "shell",
       title: "系统管理",
       icon: Settings,
-      menus: [
-        ...reference("iam", "users", "roles", "loginHistory"),
-        ...reference("inferences", "siteProfile"),
-      ],
+      menus: reference("iam", "users", "roles", "loginHistory"),
     },
     {
       name: "docs",

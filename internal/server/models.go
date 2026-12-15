@@ -203,6 +203,13 @@ func (c *catalog) serves(model string) bool {
 	return ok
 }
 
+func routeMatchesModel(route, model string) bool {
+	if route == "" || model == "" {
+		return false
+	}
+	return route == model || strings.HasPrefix(route, model+"-") || route == "fleet-"+model
+}
+
 // routeFor picks the route serving model. A request naming no model can only go
 // where there is a single route to go to.
 func (c *catalog) routeFor(model string, t *backendTarget) (string, error) {
@@ -214,6 +221,11 @@ func (c *catalog) routeFor(model string, t *backendTarget) (string, error) {
 	}
 	route, ok := c.route[model]
 	if !ok {
+		for _, rm := range c.routes {
+			if rm.Error != "" && routeMatchesModel(rm.Route, model) {
+				return "", router.ErrModelNotReady
+			}
+		}
 		return "", router.ErrUnknownModel
 	}
 	return route, nil

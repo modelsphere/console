@@ -11,7 +11,7 @@
     "console": "ModelSphere"
   },
   "group": {
-    "模型服务": "Model Service",
+    "模型与推理": "Models & Inference",
     "Playground": "Playground",
     "北极星": "Polaris",
     "资源": "Resources",
@@ -45,6 +45,7 @@
     "noLogin": "Sign-in off — acting as the administrator"
   },
   "home": {
+    "widgetError": "Overview widget failed to load",
     "title": "Inference Overview",
     "session": "Current session",
     "user": "User: ",

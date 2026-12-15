@@ -255,4 +255,19 @@ describe("configured SDK plugins", () => {
     expect(style?.textContent).toContain(".bg-primary\\/10");
     expect(style?.textContent).toContain(".lg\\:block");
   });
+  it("deduplicates installed plugins by id and loads only the highest version", async () => {
+    const installed: InstalledPlugin[] = [
+      { id: "model-files", version: "0.1.0", entry: "/plugins/model-files-0.1.0/index.umd.js" },
+      { id: "model-files", version: "0.2.1", entry: "/plugins/model-files-0.2.1/index.umd.js" },
+      { id: "model-files", version: "0.2.0", entry: "/plugins/model-files-0.2.0/index.umd.js" },
+    ];
+    const assets = browser(installed, (asset) => {
+      register("model-files", "/model-files");
+      asset.onload?.();
+    });
+    const result = await loadPlugins([builtin]);
+    expect(result.errors).toEqual([]);
+    expect(assets.map((asset) => asset.src)).toEqual(["/plugins/model-files-0.2.1/index.umd.js"]);
+    expect(result.modules.map((module) => module.id)).toEqual(["core", "model-files"]);
+  });
 });

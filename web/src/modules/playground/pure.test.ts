@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPayload } from "@/modules/playground/api";
-import { fenced, py, snippet } from "@/modules/playground/code";
+import { fenced, normalizeSnippetPayload, py, snippet } from "@/modules/playground/code";
 import { DEFAULT_FORM, toChatParams } from "@/modules/playground/params";
 import { cacheHitRate, statsParts } from "@/modules/playground/stats";
 import { splitThink } from "@/modules/playground/think";
@@ -97,6 +97,21 @@ describe("code snippets", () => {
     const text = snippet("python", "https://c/v1", payload);
     expect(text).toContain("    stream=True,");
     expect(text).toContain('    model="m",');
+  });
+
+  it("adds a sample user message when conversation history is empty or system-only", () => {
+    expect(normalizeSnippetPayload({ model: "m", messages: [] }, "Hi")).toEqual({
+      model: "m",
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    expect(normalizeSnippetPayload({ model: "m", messages: [{ role: "system", content: "be concise" }] }, "Hi")).toEqual({
+      model: "m",
+      messages: [
+        { role: "system", content: "be concise" },
+        { role: "user", content: "Hi" },
+      ],
+    });
+    expect(normalizeSnippetPayload(payload, "Hi")).toBe(payload);
   });
 });
 

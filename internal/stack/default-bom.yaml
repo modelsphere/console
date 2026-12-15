@@ -142,7 +142,7 @@ components:
   - group: modelsphere.dev
     name: model-store
     chart: model-store
-    version: 0.2.0
+    version: 0.2.1
     repository: oci://ghcr.io/modelsphere/charts
     plugin: true
     selfRegisters: true
@@ -154,11 +154,11 @@ components:
       - repoPath: agent.image.repository
         tagPath: agent.image.tag
         image: model-store-agent
-        tag: "0.1.2"
+        tag: "0.2.1"
       - repoPath: server.image.repository
         tagPath: server.image.tag
         image: model-stored
-        tag: "0.1.3"
+        tag: "0.2.1"
 
   - group: modelsphere.dev
     name: inference-fleets

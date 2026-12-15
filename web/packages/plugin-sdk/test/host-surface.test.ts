@@ -5,9 +5,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import * as SDK from '../src/index'
-import { getBusiness, getUi, usePermissions } from '../src/host'
+import { getBusiness, getHostSDK, getUi, usePermissions } from '../src/host'
+import type { RiseHostSDK } from '../src/index'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '../src')
 const host = globalThis as { __RISE_SDK__?: unknown }
@@ -15,6 +16,25 @@ const host = globalThis as { __RISE_SDK__?: unknown }
 afterEach(() => { delete host.__RISE_SDK__ })
 
 describe('访问器', () => {
+  it('exposes shared library namespaces through the host accessor', () => {
+    const shared = {
+      Recharts: { Area: () => null, ComposedChart: () => null },
+      YAML: { parse: () => ({}), stringify: () => '' },
+      TailwindMerge: { twMerge: () => '' },
+      Clsx: { default: () => '', clsx: () => '' },
+    } satisfies Pick<RiseHostSDK, 'Recharts' | 'YAML' | 'TailwindMerge' | 'Clsx'>
+    host.__RISE_SDK__ = shared
+    for (const name of ['Recharts', 'YAML', 'TailwindMerge', 'Clsx'] as const) {
+      expect(getHostSDK()![name]).toBe(shared[name])
+    }
+  })
+
+  it('host SDK has no inference business capability', () => {
+    host.__RISE_SDK__ = { ui: {}, business: {} }
+    expect(getHostSDK()).not.toHaveProperty('inference')
+    expectTypeOf<Extract<keyof RiseHostSDK, 'inference'>>().toEqualTypeOf<never>()
+  })
+
   it('getUi / getBusiness 返回宿主注入的对应面（同一引用）', () => {
     const ui = { Button: () => null }
     const business = { SpecSelect: () => null }

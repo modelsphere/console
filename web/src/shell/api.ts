@@ -29,7 +29,7 @@ export class ApiError extends Error {
 }
 
 // apiFetch is `fetch` with the session attached. Modules whose client was written
-// against plain fetch (swiss's) swap it in and change nothing else.
+// against plain fetch swap it in and change nothing else.
 export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = getToken();

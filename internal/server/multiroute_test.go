@@ -254,4 +254,7 @@ func TestPlaygroundByRoute(t *testing.T) {
 	if rec := byRoute("elsewhere"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown route: %d %s", rec.Code, rec.Body.String())
 	}
+	if rec := do(h, "POST", "/v1/chat/completions", admin, `{"model":"broken"}`); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "model_not_ready") {
+		t.Fatalf("unready model route: %d %s, want 503 model_not_ready", rec.Code, rec.Body.String())
+	}
 }

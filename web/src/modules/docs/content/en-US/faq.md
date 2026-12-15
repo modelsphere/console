@@ -4,30 +4,13 @@
 
 The sidebar shows only pages your account may open. Ask an administrator to grant the page permission on your role; see [Access control](/help/docs/access-control).
 
-## The Playground says no model is deployed
+## No models are available in Playground
 
-[Inference Instances](/inferences) has no deployment yet; [deploy](/help/docs/deploy) one.
+Check that the router reports models or that an installed provider publishes targets. Use the provider's catalog or management link when available; see [Deploying models](/help/docs/deploy).
 
-## A model in the Playground is greyed out
+## A target is unavailable
 
-The deployment exists but cannot be called yet; the reason is under the greyed-out entry:
-
-- **no gateway route**: "Publish route" was off when it was deployed, so the model is reachable only inside the cluster. Upgrade the service with the route on.
-- **route not on the gateway yet**: the route was just created and the gateway has not picked it up; wait a moment.
-- **route has no ready instance yet**: the model is still loading or its instances are failing; see the next question.
-
-## An inference instance stays in Loading
-
-A cold start of a large model takes 20–40 minutes; that is normal. After an hour it turns Not ready. Look at the **Instances**, **Events** and **Logs** tabs of the service. Common causes:
-
-- not enough GPUs, so the pod cannot be scheduled — check free GPUs on [Nodes](/inferences/nodes);
-- the image or weights failed to download — see events and logs.
-
-## Deploy and upgrade buttons are greyed out
-
-"This swissd is read-only": swissd on the cluster may not deploy. An operator has to turn on `allowDeploy` in Swiss's configuration.
-
-"A release without a plan cannot be upgraded here": the service was not deployed by Swiss and can only be viewed.
+The provider reports that the target is not ready. Open its detail link when available and follow the provider's troubleshooting documentation.
 
 ## The Playground reports a gateway error
 

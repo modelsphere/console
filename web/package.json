@@ -6,10 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "dev:swiss": "vite --mode swiss",
-    "build:swiss": "tsc -p tsconfig.swiss.json && vite build --mode swiss",
     "preview": "vite preview",
-    "typecheck": "tsc -b --noEmit && tsc -p tsconfig.swiss.json",
+    "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "ui:check": "node packages/ui/scripts/rise-sync.mjs --check"
   },

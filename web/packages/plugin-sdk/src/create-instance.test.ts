@@ -1,5 +1,6 @@
-// 「从镜像仓库进入实例创建」URL 契约的单测：三类落点、完整引用与 tag 的
-// 一致性、来源/上下文参数的可选性，以及「没有预设参数时不存在任何副作用」。
+// Unit tests for the image-registry-to-instance-creation URL contract: target
+// routes, consistency between full image reference and tag, optional
+// provenance/context parameters, and zero side effects when absent.
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -40,7 +41,7 @@ describe('buildCreateInstanceUrl', () => {
   }
 
   it('builds every target route with the complete reference and tag', () => {
-    for (const target of ['container', 'inference', 'application'] as const) {
+    for (const target of ['container', 'application'] as const) {
       const url = buildCreateInstanceUrl(target, preset)
       expect(url.startsWith(`${CREATE_INSTANCE_ROUTES[target]}?`)).toBe(true)
       const query = new URLSearchParams(url.slice(url.indexOf('?') + 1))
@@ -71,7 +72,7 @@ describe('buildCreateInstanceUrl', () => {
 
 describe('parseCreateInstancePreset', () => {
   it('round-trips a built URL', () => {
-    const url = buildCreateInstanceUrl('inference', {
+    const url = buildCreateInstanceUrl('application', {
       imageRef: REF, tag: 'v2', source: 'hosted', namespace: 'team', clusterId: '',
     })
     expect(parseCreateInstancePreset(url.slice(url.indexOf('?')))).toEqual({

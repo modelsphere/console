@@ -34,7 +34,7 @@ function ChatPage({ managed }: { managed: boolean }) {
   // model is the selected target id; target is that service/deployment while it
   // is still listed and ready.
   const target = credential.key === "" ? undefined : visibleModels?.find((m) => m.id === model && m.ready);
-  const route = managed ? undefined : target?.route ?? target?.id;
+  const route = managed ? undefined : target?.route;
   const params = useMemo(
     () => toChatParams(target?.model ?? "", form, route),
     [target?.model, form, route],
@@ -65,7 +65,7 @@ function ChatPage({ managed }: { managed: boolean }) {
       }
     }
 
-    if (!model || !visibleModels.some((m) => m.id === model)) {
+    if (!model || !visibleModels.some((m) => m.id === model && m.ready)) {
       const first = visibleModels.find((m) => m.ready)?.id;
       if (first) setModel(first);
     }
