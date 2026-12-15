@@ -1,9 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { useAuth } from "@/shell";
-import { api as keys } from "@/modules/router/api";
-import type { InferenceCredential } from "@/modules/playground/api";
-import { useEffect, useState } from "react";
+import { MANUAL, type useManagedAccess } from "../managedAccess";
+import { useState } from "react";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@modelsphere/ui";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { loadSavedApiKeys, maskApiKey, removeSavedApiKey, saveApiKey, type SavedApiKey } from "@/modules/playground/apiKeys";
@@ -145,39 +141,35 @@ export function AuthKeySelect({
   );
 }
 
-export function ManagedKeySelect({ id, onChange }: {
-  id?: string; onChange: (credential: InferenceCredential | undefined) => void;
+export function ManagedKeySelect({ id, state, disabled, onChange }: {
+  id: string; state: ReturnType<typeof useManagedAccess>; disabled: boolean; onChange: () => void;
 }) {
   const t = useT();
-  const { me } = useAuth();
-  const options = useQuery({ queryKey: ["router", "apikeys", true, me?.uid], queryFn: () => keys.listKeys(true),
-    enabled: !!me?.uid, retry: false });
-  const [mode, setMode] = useState("");
-  const [value, setValue] = useState("");
-  const owned = (options.data?.items ?? []).filter((k) => !k.expired && k.state === "active");
-  const missing = mode !== "" && mode !== PASTE_MODE && options.isSuccess && !owned.some((k) => k.id === mode);
-  useEffect(() => {
-    if (missing) { setMode(""); onChange(undefined); }
-  }, [missing, onChange]);
-
+  const { keys, mode, manual, access, input, status } = state;
   const items = [
-    ...owned.map(({ id, name, maskedValue }) => ({ value: id, label: `${name} (${maskedValue})` })),
-    { value: PASTE_MODE, label: t("auth.paste") },
+    ...keys.map(({ id, name, masked }) => ({ value: id, label: `${name} (${masked})` })),
+    { value: MANUAL, label: t("auth.paste") },
   ];
+  const checking = manual && !!input.trim() && !status;
+  const hint = disabled ? t("auth.chooseModel") : manual
+    ? checking ? t("auth.checking") : status === "denied" ? t("auth.denied") : status === "error" ? t("auth.invalid") : t("auth.managedKeyHint")
+    : access.isFetching ? t("common:status.loading") : access.isError ? t("auth.loadFailed")
+    : !keys.length ? t("auth.noKeys") : mode ? "" : t("auth.chooseHint");
   return <div className="space-y-2">
-    <Select<string> items={items} value={mode || null} onValueChange={(next) => {
-      setMode(next ?? "");
-      onChange(next === PASTE_MODE ? value.trim() : next ? { keyID: next } : undefined);
+    <Select<string> items={items} disabled={disabled} value={mode || null} onValueChange={(next) => {
+      if (!next || next === mode) return;
+      onChange();
+      state.choose(next);
+      state.setInput("");
     }}>
-      <SelectTrigger id={id} className="w-full"><SelectValue placeholder={t("auth.choose")} /></SelectTrigger>
+      <SelectTrigger id={id} className="w-full"><SelectValue placeholder={disabled ? t("auth.chooseModel") : access.isLoading ? t("common:status.loading") : t("auth.choose")} /></SelectTrigger>
       <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
     </Select>
-    {mode === PASTE_MODE && <Input type="password" autoComplete="off" value={value} placeholder={t("auth.keyPlaceholder")}
-      onChange={(event) => { setValue(event.target.value); onChange(event.target.value.trim()); }} />}
-    {options.error && <Button variant="outline" size="sm" onClick={() => void options.refetch()}>{t("auth.retryKeys")}</Button>}
-    <p className="text-xs text-muted-foreground">{mode === PASTE_MODE ? t("auth.managedKeyHint") :
-      options.isSuccess && !owned.length ? t("auth.noKeys") : t("auth.chooseHint")}{" "}
-      <Link to="/router/api-keys" className="text-primary underline">{t("auth.manage")}</Link>
-    </p>
+    {manual && <Input type="password" autoComplete="off" disabled={disabled} value={input} placeholder={t("auth.keyPlaceholder")}
+      onChange={(event) => { onChange(); state.setInput(event.target.value); }} />}
+    {hint && <p aria-live="polite" className={manual && (status === "denied" || status === "error") ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+      {hint}
+    </p>}
+    {!disabled && !manual && access.isError && <Button variant="outline" size="sm" onClick={() => void access.refetch()}>{t("auth.retryKeys")}</Button>}
   </div>;
 }

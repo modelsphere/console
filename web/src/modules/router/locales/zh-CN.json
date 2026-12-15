@@ -1,7 +1,6 @@
 {
   "apiKeys": {
     "title": "API 密钥",
-    "legacyTitle": "旧 API Key",
     "selfTitle": "我的 API Key",
     "signInAgain": "请重新登录后管理本人的 API Key。",
     "edit": "修改授权范围",
@@ -38,6 +37,7 @@
         "never": "永不过期"
       },
       "scope": "授权模型",
+      "selectAll": "全选",
       "scopeAll": "全部模型",
       "scopeSome": "指定模型",
       "loadingModels": "正在加载模型列表…",

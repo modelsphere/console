@@ -1,3 +1,4 @@
+import { managedTargets } from "../managedAccess";
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -10,17 +11,18 @@ import { usePermissions } from "@/shell/permissions";
 
 // Only the local selection revision enters the query cache. Model results
 // from a previous key are discarded and pending requests can be cancelled.
-export function useModels(managed = false, key?: InferenceCredential, revision = 0) {
+export function useModels(managed: boolean | "fleets" = false, key?: InferenceCredential, revision = 0) {
   const picker = useId();
   const providers = usePlaygroundTargetProviders();
   const { has, username } = usePermissions();
   const scoped = managed || key !== undefined;
   const providerKey = providers.map((provider) => [provider.registration, !provider.permission || has(provider.permission)]);
   return useQuery({
-    queryKey: scoped
+    queryKey: managed === "fleets" ? ["playground", "fleets", username, picker] : scoped
       ? ["playground", "credential-targets", picker, revision, username, providerKey]
       : ["playground", "targets", username, providerKey],
     queryFn: async ({ signal }) => {
+      if (managed === "fleets") return managedTargets();
       if (!scoped) return api.targets({ providers, hasPermission: has, signal });
       if (managed) {
         const models = await api.models(key, signal);
@@ -33,7 +35,7 @@ export function useModels(managed = false, key?: InferenceCredential, revision =
       const allowed = new Set(models.map(({ id }) => id));
       return targets.filter((target) => target.ready && allowed.has(target.model));
     },
-    enabled: managed ? Boolean(key) : key !== "",
+    enabled: managed === "fleets" || (managed ? Boolean(key) : key !== ""),
     gcTime: scoped ? 0 : undefined,
     retry: false,
   });

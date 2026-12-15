@@ -18,10 +18,10 @@
     "generating": "Generating…",
     "messages": "{n, plural, one {# message} other {# messages}}",
     "emptyWithModel": "Type a message below to start chatting with {model}.",
-    "managedHint": "Model discovery and inference both use the selected API key."
+    "managedHint": "Choose a model and an API key authorized for it."
   },
   "auth": {
-    "label": "Credential (/v1)",
+    "label": "Credential",
     "session": "Current login session (default)",
     "paste": "Paste API key…",
     "keyPlaceholder": "Paste API key (e.g. ms_...)",
@@ -29,13 +29,17 @@
     "save": "Save",
     "remove": "Remove from this browser",
     "sessionHint": "Calls /v1 with your active login session — no API key required.",
-    "managedKeyHint": "Discovery and chat use this API key. The key stays in memory for this page.",
+    "managedKeyHint": "Pasted keys stay in memory on this page only.",
     "customHint": "Calls /v1 with the selected API key to verify its model scope and metrics; saved only in this browser.",
     "choose": "Choose an API key",
     "retryKeys": "Retry loading keys",
-    "noKeys": "You have no active API keys.",
-    "manage": "My API Keys",
-    "chooseHint": "Choose a key to load its available models."
+    "noKeys": "No key is available for this model. Paste a key, create one, or update an existing key’s scope.",
+    "chooseHint": "Select a key authorized for this model.",
+    "chooseModel": "Select a model first",
+    "checking": "Checking API key…",
+    "denied": "This key cannot access the selected model.",
+    "invalid": "Could not verify the key. Check the key or your connection.",
+    "loadFailed": "Could not load keys for this model."
   },
   "composer": {
     "placeholderUser": "Enter to send, Shift+Enter for a new line",

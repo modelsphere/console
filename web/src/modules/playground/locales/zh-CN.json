@@ -12,10 +12,10 @@
     "generating": "生成中…",
     "messages": "{n, plural, other {# 条消息}}",
     "emptyWithModel": "在下方输入消息，开始与 {model} 对话。",
-    "managedHint": "模型列表和推理请求均使用所选的 API Key。"
+    "managedHint": "先选择模型，再选择有权调用该模型的 API Key。"
   },
   "auth": {
-    "label": "调用凭据（/v1）",
+    "label": "调用凭据",
     "session": "当前登录会话（默认）",
     "paste": "手动粘贴 API Key…",
     "keyPlaceholder": "粘贴 API Key（如 ms_...）",
@@ -23,13 +23,17 @@
     "save": "保存",
     "remove": "从本浏览器移除",
     "sessionHint": "使用当前登录会话直接调用 /v1，免手动配置 Key。",
-    "managedKeyHint": "模型列表和对话使用此 API Key。Key 仅保留在当前页面的内存中。",
+    "managedKeyHint": "手动输入的 Key 仅保留在当前页面。",
     "customHint": "使用所选 API Key 调用 /v1，可验证该 Key 的模型白名单与用量指标；仅保存在当前浏览器。",
     "choose": "选择 API Key",
     "retryKeys": "重新加载 Key",
-    "noKeys": "当前没有有效的 API Key。",
-    "manage": "我的 API Key",
-    "chooseHint": "请选择一把 Key 查看其可调用的模型。"
+    "noKeys": "当前模型暂无可用的 API Key。请手动输入，或在密钥管理中创建密钥、修改授权范围。",
+    "chooseHint": "请选择有权调用当前模型的 API Key。",
+    "chooseModel": "请先选择模型",
+    "checking": "正在校验 API Key…",
+    "denied": "此 API Key 无法调用当前模型。",
+    "invalid": "校验失败，请检查 API Key 或网络连接。",
+    "loadFailed": "无法加载当前模型的 API Key。"
   },
   "composer": {
     "placeholderUser": "Enter 发送，Shift+Enter 换行",

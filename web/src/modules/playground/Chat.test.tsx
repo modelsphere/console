@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
@@ -41,8 +42,9 @@ async function mount(query = "") {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  const render = () => root.render(<MemoryRouter initialEntries={[`/playground${query}`]}><Chat /></MemoryRouter>);
-  cleanup = () => { act(() => root.unmount()); host.remove(); };
+  const client = new QueryClient();
+  const render = () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/playground${query}`]}><Chat /></MemoryRouter></QueryClientProvider>);
+  cleanup = () => { act(() => root.unmount()); client.clear(); host.remove(); };
   await act(async () => { render(); });
   return { host, render };
 }

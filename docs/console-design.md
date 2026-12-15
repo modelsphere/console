@@ -715,8 +715,8 @@ After retiring, check that each Console
 replica returns 401 for the original test keys and still admits the new
 keys. Then use the existing admin endpoint to delete the legacy records
 (including expired ones) and verify that the list is empty. After the phase
-changes, reload Console to refresh the Key management view. A platform
-administrator can switch from My API Keys to Legacy API Keys for cleanup. Any rollback
+changes, reload Console to refresh the Key management view. After cutover, My API Keys shows only personal keys. Platform administrators
+can still clean up legacy records through the admin API. Any rollback
 must preserve the Secret and use a migration-aware build. The legacy path
 continues to use its original privileges during the overlap.
 
@@ -827,9 +827,11 @@ hidden name. Inference returns 403 for a missing or revoked binding and
 503 while controller publication or Fleet readiness is pending. A missing,
 disabled, expired or revoked credential returns 401.
 
-Playground sends an explicit Bearer key or an authenticated Console session
-with `X-ModelSphere-Key-ID` selecting one of the current user's keys.
-Discovery and requests use that same credential. An invalid Bearer credential
+Playground lists eligible models from `/me/apikeys/scope-options` and uses
+`/me/model-access` to find serving keys for the selected Fleet UID. It sends
+the chosen key ID in `X-ModelSphere-Key-ID` with the authenticated session.
+For a pasted Bearer key, Playground checks the selected model against
+`/v1/models` and sends the same key for inference. An invalid Bearer credential
 takes precedence over a valid session. Console strips incoming routing
 headers, adds the verified key for Higress, and preserves the default model
 name in the forwarded request.

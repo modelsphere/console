@@ -7,7 +7,6 @@
   },
   "apiKeys": {
     "title": "API Keys",
-    "legacyTitle": "Legacy API Keys",
     "selfTitle": "My API Keys",
     "signInAgain": "Sign in again to manage your API keys.",
     "edit": "Modify authorized scope",
@@ -44,6 +43,7 @@
         "never": "Never"
       },
       "scope": "Authorized models",
+      "selectAll": "Select all",
       "scopeAll": "All models",
       "scopeSome": "Selected models",
       "loadingModels": "Loading models…",
