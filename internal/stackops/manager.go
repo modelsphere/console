@@ -213,46 +213,30 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 	if chartRepo == "" {
 		chartRepo = m.cfg.ChartMuseumURL
 	}
-	var chartVersions map[string]string
-	if strings.TrimSpace(req.BOMYAML) == "" && chartRepo != "" && chartRepo == m.cfg.ChartMuseumURL {
-		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		discovered, fetchErr := stack.FetchChartMuseumVersions(fetchCtx, chartRepo, m.httpClient)
-		cancel()
-		if fetchErr == nil {
-			chartVersions = discovered
-		}
-	}
-	plan, err := stack.ResolvePlan(bom, stack.PlanOptions{
+	planOpts := stack.PlanOptions{
 		Mirror:             req.Mirror,
 		ChartRepo:          chartRepo,
 		Registry:           req.Registry,
 		Namespace:          m.cfg.Namespace,
 		InferenceNamespace: infNS,
 		Versions:           versions,
-		ChartVersions:      chartVersions,
 		Cluster:            env,
 		Site:               req.Site,
-	})
+	}
+
+	// Defer version resolution into runInstallJob when relying on an HTTP chart
+	// repository / ChartMuseum so we wait for ChartMuseum seeding before freezing versions.
+	deferDiscovery := chartRepo != "" && !strings.HasPrefix(chartRepo, "oci://") && strings.TrimSpace(req.BOMYAML) == ""
+	if deferDiscovery {
+		planOpts.DeferVersionResolution = true
+	}
+	plan, err := stack.ResolvePlan(bom, planOpts)
 	if err != nil {
 		return JobStatus{}, false, err
 	}
 
 	// Console itself is already running; filter it out so only L2 stack components execute.
-	var l2Steps []stack.InstallStep
-	var stepStatuses []StepStatus
-	for _, s := range plan.Steps {
-		if s.Component.Name == "console" {
-			continue
-		}
-		l2Steps = append(l2Steps, s)
-		stepStatuses = append(stepStatuses, StepStatus{
-			Component: s.Component.Name,
-			Chart:     s.Component.Chart,
-			Version:   s.Version,
-			Namespace: s.Namespace,
-			Phase:     "pending",
-		})
-	}
+	l2Steps, stepStatuses := splitL2Steps(plan.Steps)
 	plan.Steps = l2Steps
 
 	now := time.Now().UTC()
@@ -275,11 +259,30 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		return claimed, false, nil
 	}
 
-	go m.runInstallJob(plan, chartRepo)
+	go m.runInstallJob(bom, planOpts, plan, chartRepo, deferDiscovery)
 	return claimed, true, nil
 }
 
-func (m *Manager) runInstallJob(plan *stack.InstallPlan, chartRepo string) {
+func splitL2Steps(steps []stack.InstallStep) ([]stack.InstallStep, []StepStatus) {
+	var l2Steps []stack.InstallStep
+	var stepStatuses []StepStatus
+	for _, s := range steps {
+		if s.Component.Name == "console" {
+			continue
+		}
+		l2Steps = append(l2Steps, s)
+		stepStatuses = append(stepStatuses, StepStatus{
+			Component: s.Component.Name,
+			Chart:     s.Component.Chart,
+			Version:   s.Version,
+			Namespace: s.Namespace,
+			Phase:     "pending",
+		})
+	}
+	return l2Steps, stepStatuses
+}
+
+func (m *Manager) runInstallJob(bom *stack.BOM, planOpts stack.PlanOptions, plan *stack.InstallPlan, chartRepo string, deferDiscovery bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
@@ -329,6 +332,34 @@ func (m *Manager) runInstallJob(plan *stack.InstallPlan, chartRepo string) {
 		if err := m.waitForChartMuseum(ctx, chartRepo, 60*time.Second); err != nil {
 			finish("failed", err.Error())
 			return
+		}
+	}
+
+	if deferDiscovery {
+		discovered, err := stack.FetchRepoChartVersions(ctx, chartRepo, m.httpClient)
+		if err != nil {
+			finish("failed", fmt.Sprintf("discover chart versions from %s: %v", chartRepo, err))
+			return
+		}
+		planOpts.ChartVersions = discovered
+		planOpts.DeferVersionResolution = false
+		resolved, err := stack.ResolvePlan(bom, planOpts)
+		if err != nil {
+			finish("failed", err.Error())
+			return
+		}
+		l2Steps, stepStatuses := splitL2Steps(resolved.Steps)
+		resolved.Steps = l2Steps
+		plan = resolved
+		m.mu.Lock()
+		if m.job != nil {
+			m.job.Steps = stepStatuses
+			m.job.UpdatedAt = time.Now().UTC()
+			snap := cloneJob(*m.job)
+			m.mu.Unlock()
+			m.persistJob(ctx, snap)
+		} else {
+			m.mu.Unlock()
 		}
 	}
 

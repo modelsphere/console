@@ -258,6 +258,12 @@ func TestHelmSwissSubchartIsWiredIn(t *testing.T) {
 	if !strings.Contains(rpDisabled, "name: console-swiss-auth") {
 		t.Fatalf("swiss.reverseProxy.enabled=false must still render console-swiss-auth Secret:\n%s", rpDisabled)
 	}
+
+	// swiss.auth.create=true on a fresh install (no live Secret and no explicit proxyKey) must fail clearly.
+	outCreate, err := helmTemplate(t, append(on, "--set", "swiss.auth.create=true")...)
+	if err == nil || !strings.Contains(outCreate, "swiss.auth.create=true cannot share a newly generated proxyKey") {
+		t.Fatalf("expected clear refusal for swiss.auth.create=true without shared key, got err=%v\n%s", err, outCreate)
+	}
 }
 
 func helmTemplate(t *testing.T, args ...string) (string, error) {

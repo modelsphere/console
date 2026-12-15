@@ -157,6 +157,59 @@ func LookupVersion(comp Component, versions map[string]string) string {
 	return ""
 }
 
+// FetchRepoChartVersions resolves the highest stable SemVer for every chart in an
+// HTTP chart repository: tries ChartMuseum's /api/charts JSON endpoint first and
+// falls back to a standard Helm repository's index.yaml.
+func FetchRepoChartVersions(ctx context.Context, baseURL string, client *http.Client) (map[string]string, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		return nil, nil
+	}
+	if versions, err := FetchChartMuseumVersions(ctx, baseURL, client); err == nil {
+		return versions, nil
+	}
+	return fetchHelmIndexVersions(ctx, baseURL, client)
+}
+
+func fetchHelmIndexVersions(ctx context.Context, baseURL string, client *http.Client) (map[string]string, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/index.yaml", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("helm repo index.yaml returned HTTP %d", resp.StatusCode)
+	}
+	var idx struct {
+		Entries map[string][]struct {
+			Version string `yaml:"version"`
+		} `yaml:"entries"`
+	}
+	if err := yaml.NewDecoder(resp.Body).Decode(&idx); err != nil {
+		return nil, fmt.Errorf("decode helm index.yaml: %w", err)
+	}
+	out := make(map[string]string, len(idx.Entries))
+	for chartName, entries := range idx.Entries {
+		converted := make([]struct {
+			Version string `json:"version"`
+		}, len(entries))
+		for i, e := range entries {
+			converted[i].Version = e.Version
+		}
+		if best := pickHighestVersion(converted); best != "" {
+			out[chartName] = best
+		}
+	}
+	return out, nil
+}
+
 // FetchChartMuseumVersions queries ChartMuseum's /api/charts endpoint and returns
 // the highest stable SemVer version available for each chart name.
 func FetchChartMuseumVersions(ctx context.Context, baseURL string, client *http.Client) (map[string]string, error) {
@@ -287,8 +340,10 @@ func (b *BOM) Validate() error {
 		if c.Chart == "" {
 			return fmt.Errorf("component %q: chart is required", c.Name)
 		}
-		if _, err := semver.StrictNewVersion(c.Version); err != nil {
-			return fmt.Errorf("component %q: version %q is not strict SemVer: %w", c.Name, c.Version, err)
+		if c.Version != "" {
+			if _, err := semver.StrictNewVersion(c.Version); err != nil {
+				return fmt.Errorf("component %q: version %q is not strict SemVer: %w", c.Name, c.Version, err)
+			}
 		}
 		byName[c.Name] = c
 	}

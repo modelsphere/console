@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,10 +70,13 @@ type PlanOptions struct {
 	InferenceNamespace string
 	// Versions holds explicit overrides parsed from modelsphere's environments/default.yaml (`versions:`).
 	Versions map[string]string
-	// ChartVersions holds versions discovered dynamically from ChartMuseum or an offline bundle.
+	// ChartVersions holds versions discovered dynamically from ChartMuseum, Helm repo index.yaml, or an offline bundle.
 	ChartVersions map[string]string
-	Cluster       ClusterEnv
-	Site          *SiteConfig
+	// DeferVersionResolution allows empty versions only when an async worker will
+	// wait for in-cluster ChartMuseum and resolve concrete versions before installing.
+	DeferVersionResolution bool
+	Cluster                ClusterEnv
+	Site                   *SiteConfig
 }
 
 // InstallPlan is the deterministic, topologically ordered deployment plan.
@@ -143,7 +147,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	chartRepo := firstNonEmpty(opts.ChartRepo, site.ChartRepo)
 	registry := firstNonEmpty(opts.Registry, site.Registry, mirror.Registry)
 	seedImage := firstNonEmpty(opts.SeedImage, site.SeedImage, mirror.SeedImage)
-	if seedImage == "" && registry != "" {
+	if seedImage == "" && registry != "" && bom.BOMVersion != "" && bom.BOMVersion != "dynamic" {
 		seedImage = strings.TrimRight(registry, "/") + "/modelsphere-charts:" + bom.BOMVersion
 	}
 	if seedImage == "" {
@@ -217,6 +221,13 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 			opts.ChartVersions[comp.Chart],
 			comp.Version,
 		)
+		if ver == "" {
+			if !opts.DeferVersionResolution {
+				return nil, fmt.Errorf("component %q (%s) has no version: specify --versions <modelsphere/environments/default.yaml>, --chart-repo <chartmuseum>, --offline <dir>, or --bom <file>", comp.Name, comp.Chart)
+			}
+		} else if _, err := semver.StrictNewVersion(ver); err != nil {
+			return nil, fmt.Errorf("component %q version %q is not strict SemVer: %w", comp.Name, ver, err)
+		}
 		ns := firstNonEmpty(ov.Namespace, comp.Namespace, namespace)
 		repo, chartRef, err := resolveChartLocation(comp, ver, mirror, chartRepo, offlineDir)
 		if err != nil {

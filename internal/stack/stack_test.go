@@ -19,7 +19,21 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
-func TestLoadDefaultBOMAndDefaultStack(t *testing.T) {
+func sampleDefaultVersions() map[string]string {
+	return map[string]string{
+		"console":                "0.3.0",
+		"swiss":                  "0.7.4",
+		"openresty":              "0.1.28",
+		"autoconfig":             "0.5.1",
+		"llmOperator":            "0.5.1",
+		"llmslo":                 "0.3.1",
+		"modelStore":             "0.3.0",
+		"consoleInferenceFleets": "0.3.0",
+		"canary":                 "0.4.2",
+	}
+}
+
+func TestLoadDefaultBOMHasNoHardcodedComponentVersions(t *testing.T) {
 	bom, err := LoadDefaultBOM()
 	if err != nil {
 		t.Fatalf("LoadDefaultBOM() error = %v", err)
@@ -27,30 +41,33 @@ func TestLoadDefaultBOMAndDefaultStack(t *testing.T) {
 	if bom.DefaultNamespace != DefaultNamespace {
 		t.Fatalf("DefaultNamespace = %q, want %q", bom.DefaultNamespace, DefaultNamespace)
 	}
-	plan, err := ResolvePlan(bom, PlanOptions{})
+	for _, comp := range bom.Components {
+		if comp.Version != "" {
+			t.Fatalf("embedded default-bom.yaml must not hardcode component %s version %q", comp.Name, comp.Version)
+		}
+		for _, m := range comp.ImageMappings {
+			if strings.Contains(m.Tag, "-dev.") || strings.Contains(m.Tag, "-latest") {
+				t.Fatalf("component %s imageMapping %s must not embed dev/latest tag %q", comp.Name, m.Image, m.Tag)
+			}
+		}
+	}
+
+	// Resolving without any external version source must fail explicitly (no binary fallback).
+	if _, err := ResolvePlan(bom, PlanOptions{}); err == nil || !strings.Contains(err.Error(), "has no version") {
+		t.Fatalf("expected missing version error without external source, got %v", err)
+	}
+
+	// Resolving with external versions (modelsphere environments/default.yaml) succeeds.
+	plan, err := ResolvePlan(bom, PlanOptions{Versions: sampleDefaultVersions()})
 	if err != nil {
 		t.Fatalf("ResolvePlan() error = %v", err)
 	}
 	if len(plan.Steps) == 0 {
 		t.Fatal("default stack produced 0 steps")
 	}
-	if plan.SeedImage == "" {
-		t.Fatal("expected default no-mirror plan to populate global seedImage for built-in ChartMuseum")
-	}
-	cmVals, _ := plan.Steps[0].Values["chartmuseum"].(map[string]any)
-	if cmVals["seedImage"] != plan.SeedImage {
-		t.Fatalf("console chartmuseum.seedImage = %v, want %q", cmVals["seedImage"], plan.SeedImage)
-	}
 	smVals, _ := plan.Steps[0].Values["stackManager"].(map[string]any)
 	if enabled, _ := smVals["enabled"].(bool); !enabled {
 		t.Fatalf("modelsphere install must enable stackManager.enabled=true on L1 console, got %v", smVals)
-	}
-	for _, comp := range bom.Components {
-		for _, m := range comp.ImageMappings {
-			if strings.Contains(m.Tag, "-dev.") || strings.Contains(m.Tag, "-latest") {
-				t.Fatalf("component %s imageMapping %s must not embed dev/latest tag %q", comp.Name, m.Image, m.Tag)
-			}
-		}
 	}
 	// console must always precede swiss and downstream plugins
 	pos := map[string]int{}
@@ -80,6 +97,7 @@ func TestResolvePlanTransitiveDepsAndDisablingRequiredDepFails(t *testing.T) {
 	enableFalse := false
 	// Enable canary on default stack: swiss is already included, succeeds.
 	plan, err := ResolvePlan(bom, PlanOptions{
+		Versions: sampleDefaultVersions(),
 		Site: &SiteConfig{Spec: SiteSpec{
 			Extensions: map[string]ExtensionOverride{
 				"canary": {Enabled: &enableTrue},
@@ -99,6 +117,7 @@ func TestResolvePlanTransitiveDepsAndDisablingRequiredDepFails(t *testing.T) {
 
 	// Disabling swiss while inference-fleets is enabled must fail cleanly.
 	_, err = ResolvePlan(bom, PlanOptions{
+		Versions: sampleDefaultVersions(),
 		Site: &SiteConfig{Spec: SiteSpec{
 			Extensions: map[string]ExtensionOverride{
 				"swiss": {Enabled: &enableFalse},
@@ -115,7 +134,7 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cnPlan, err := ResolvePlan(bom, PlanOptions{Mirror: "cn"})
+	cnPlan, err := ResolvePlan(bom, PlanOptions{Mirror: "cn", Versions: sampleDefaultVersions()})
 	if err != nil {
 		t.Fatalf("cn mirror error = %v", err)
 	}
@@ -126,7 +145,7 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 		t.Fatalf("unexpected CN registry: %s", cnPlan.Registry)
 	}
 
-	// Offline bundle resolves local .tgz files (including auto-discovered newer versions).
+	// Offline bundle resolves local .tgz files via auto-discovered versions.
 	bundle := t.TempDir()
 	chartsDir := filepath.Join(bundle, "charts")
 	if err := os.MkdirAll(chartsDir, 0755); err != nil {
@@ -159,7 +178,10 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	}
 
 	// Unified ChartMuseum HTTP repository overrides all upstream sources.
-	cmPlan, err := ResolvePlan(bom, PlanOptions{ChartRepo: "http://console-chartmuseum.modelsphere-system.svc:8080/"})
+	cmPlan, err := ResolvePlan(bom, PlanOptions{
+		ChartRepo:     "http://console-chartmuseum.modelsphere-system.svc:8080/",
+		ChartVersions: discovered,
+	})
 	if err != nil {
 		t.Fatalf("chartmuseum plan error = %v", err)
 	}
@@ -175,7 +197,7 @@ func TestExportGitOpsWritesPluginCRsWithoutFrontendSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := ResolvePlan(bom, PlanOptions{})
+	plan, err := ResolvePlan(bom, PlanOptions{Versions: sampleDefaultVersions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +259,7 @@ func TestRunPreflight(t *testing.T) {
 	}
 }
 
-func TestVersionsYAMLAndChartMuseumDiscoveryPrecedence(t *testing.T) {
+func TestVersionsYAMLAndChartMuseumOrIndexDiscoveryPrecedence(t *testing.T) {
 	bom, err := LoadDefaultBOM()
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +270,7 @@ func TestVersionsYAMLAndChartMuseumDiscoveryPrecedence(t *testing.T) {
 registry: 4pdosc
 versions:
   console: "0.3.2"
-  swiss: "0.7.5"
+  swiss: "0.7.4"
   modelStore: "0.3.1"
   consoleInferenceFleets: "0.3.2"
 `))
@@ -257,25 +279,48 @@ versions:
 	}
 
 	// Simulate ChartMuseum /api/charts returning multiple versions including prereleases.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/charts" {
 			http.NotFound(w, r)
 			return
 		}
 		_, _ = w.Write([]byte(`{
+			"console": [{"version":"0.3.0"}],
+			"swiss": [{"version":"0.7.4"}],
+			"openresty": [{"version":"0.1.28"}],
+			"autoconfig": [{"version":"0.5.2"}],
+			"llmscaleoperator": [{"version":"0.5.1"}],
+			"llm-slo-decision-gen": [{"version":"0.3.1"}],
 			"model-store": [{"version":"0.3.0"},{"version":"0.3.5-rc1"},{"version":"0.3.4"}],
-			"console-inference-fleets": [{"version":"0.3.3"}],
-			"autoconfig": [{"version":"0.5.2"}]
+			"console-inference-fleets": [{"version":"0.3.3"}]
 		}`))
 	}))
-	defer srv.Close()
+	defer cmSrv.Close()
 
-	cmVersions, err := FetchChartMuseumVersions(context.Background(), srv.URL, srv.Client())
+	cmVersions, err := FetchRepoChartVersions(context.Background(), cmSrv.URL, cmSrv.Client())
 	if err != nil {
-		t.Fatalf("FetchChartMuseumVersions error = %v", err)
+		t.Fatalf("FetchRepoChartVersions(ChartMuseum) error = %v", err)
 	}
 	if cmVersions["model-store"] != "0.3.4" {
 		t.Fatalf("expected highest stable model-store 0.3.4, got %q", cmVersions["model-store"])
+	}
+
+	// Also verify fallback to standard Helm repo index.yaml when /api/charts returns 404.
+	idxSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.yaml" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("apiVersion: v1\nentries:\n  autoconfig:\n    - version: 0.5.2\n    - version: 0.5.3-rc1\n"))
+	}))
+	defer idxSrv.Close()
+
+	idxVersions, err := FetchRepoChartVersions(context.Background(), idxSrv.URL, idxSrv.Client())
+	if err != nil {
+		t.Fatalf("FetchRepoChartVersions(index.yaml) error = %v", err)
+	}
+	if idxVersions["autoconfig"] != "0.5.2" {
+		t.Fatalf("index.yaml autoconfig = %q, want 0.5.2", idxVersions["autoconfig"])
 	}
 
 	plan, err := ResolvePlan(bom, PlanOptions{
@@ -294,7 +339,7 @@ versions:
 	for _, s := range plan.Steps {
 		got[s.Component.Name] = s.Version
 	}
-	// Precedence: site.yaml > --versions (default.yaml) > ChartMuseum > fallback
+	// Precedence: site.yaml > --versions (default.yaml) > ChartMuseum
 	if got["inference-fleets"] != "0.3.9" {
 		t.Fatalf("inference-fleets version = %q, want site override 0.3.9", got["inference-fleets"])
 	}
@@ -305,6 +350,6 @@ versions:
 		t.Fatalf("autoconfig version = %q, want ChartMuseum discovered 0.5.2", got["autoconfig"])
 	}
 	if got["openresty"] != "0.1.28" {
-		t.Fatalf("openresty version = %q, want fallback 0.1.28", got["openresty"])
+		t.Fatalf("openresty version = %q, want ChartMuseum discovered 0.1.28", got["openresty"])
 	}
 }

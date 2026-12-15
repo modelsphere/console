@@ -10,49 +10,102 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelsphere/console/internal/stack"
 )
 
+func writeSampleDefaultVersionsFile(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "default.yaml")
+	body := `versions:
+  console: "0.3.1"
+  swiss: "0.7.4"
+  openresty: "0.1.28"
+  autoconfig: "0.5.1"
+  llmOperator: "0.5.1"
+  llmslo: "0.3.1"
+  modelStore: "0.3.2"
+  consoleInferenceFleets: "0.3.3"
+`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
-	t.Run("install --dry-run prints full open-source stack plan", func(t *testing.T) {
+	t.Run("install --dry-run without any version source fails explicitly", func(t *testing.T) {
 		var out bytes.Buffer
 		cmd := New()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"install", "--mirror", "cn", "--dry-run"})
+		cmd.SetArgs([]string{"install", "--dry-run"})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "has no version") {
+			t.Fatalf("expected missing version error when no external source is given, got err=%v\noutput:\n%s", err, out.String())
+		}
+	})
+
+	t.Run("install --versions --dry-run prints full open-source stack plan", func(t *testing.T) {
+		versionsFile := writeSampleDefaultVersionsFile(t)
+		var out bytes.Buffer
+		cmd := New()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{"install", "--mirror", "cn", "--versions", versionsFile, "--dry-run"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
 		text := out.String()
-		for _, want := range []string{"modelsphere-system", "console", "swiss", "openresty", "autoconfig", "llmscaleoperator", "model-store", "inference-fleets", "modelsphere.dev--swiss"} {
+		for _, want := range []string{"modelsphere-system", "console", "0.3.1", "swiss", "0.7.4", "openresty", "autoconfig", "llmscaleoperator", "model-store", "0.3.2", "inference-fleets", "0.3.3", "modelsphere.dev--swiss"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("dry-run output missing %q:\n%s", want, text)
 			}
 		}
 	})
 
-	t.Run("CNZONE=cn enables CN mirror without flags", func(t *testing.T) {
+	t.Run("CNZONE=cn with --chart-repo resolves versions from ChartMuseum", func(t *testing.T) {
 		t.Setenv("CNZONE", "cn")
+		cmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/charts" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"console": [{"version":"0.3.1"}],
+				"swiss": [{"version":"0.7.4"}],
+				"openresty": [{"version":"0.1.28"}],
+				"autoconfig": [{"version":"0.5.2"}],
+				"llmscaleoperator": [{"version":"0.5.1"}],
+				"llm-slo-decision-gen": [{"version":"0.3.1"}],
+				"model-store": [{"version":"0.3.0"}],
+				"console-inference-fleets": [{"version":"0.3.0"}]
+			}`))
+		}))
+		defer cmSrv.Close()
+
 		var out bytes.Buffer
 		cmd := New()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"install", "--dry-run"})
+		cmd.SetArgs([]string{"install", "--chart-repo", cmSrv.URL, "--dry-run"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
 		text := out.String()
-		if !strings.Contains(text, "swr.cn-east-3.myhuaweicloud.com/risecloud") {
-			t.Fatalf("expected CNZONE=cn to select CN registry:\n%s", text)
+		if !strings.Contains(text, "swr.cn-east-3.myhuaweicloud.com/risecloud") || !strings.Contains(text, "0.5.2") {
+			t.Fatalf("expected CNZONE=cn registry and ChartMuseum version 0.5.2:\n%s", text)
 		}
 	})
 
 	t.Run("export-gitops writes declarative Plugin CRs", func(t *testing.T) {
+		versionsFile := writeSampleDefaultVersionsFile(t)
 		outDir := filepath.Join(t.TempDir(), "gitops")
 		var out bytes.Buffer
 		cmd := New()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"export-gitops", "-o", outDir})
+		cmd.SetArgs([]string{"export-gitops", "--versions", versionsFile, "-o", outDir})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
 		}
@@ -84,28 +137,40 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 		}
 	})
 
-	t.Run("install --versions applies modelsphere environments/default.yaml versions", func(t *testing.T) {
-		versionsFile := filepath.Join(t.TempDir(), "default.yaml")
-		if err := os.WriteFile(versionsFile, []byte("versions:\n  console: \"0.3.1\"\n  modelStore: \"0.3.2\"\n  consoleInferenceFleets: \"0.3.3\"\n"), 0o600); err != nil {
+	t.Run("bootstrapConsoleL1 honors Console version override instead of embedded chart", func(t *testing.T) {
+		argsLog := filepath.Join(t.TempDir(), "helm-args.txt")
+		fakeHelm := filepath.Join(t.TempDir(), "helm")
+		script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsLog + "\n"
+		if err := os.WriteFile(fakeHelm, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		var out bytes.Buffer
-		cmd := New()
-		cmd.SetOut(&out)
-		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"install", "--versions", versionsFile, "--dry-run"})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("Execute() error = %v\noutput:\n%s", err, out.String())
+		runner := Runner{HelmPath: fakeHelm, CommandTimeout: 10 * time.Second}
+		plan := &stack.InstallPlan{
+			Namespace: "modelsphere-system",
+			Steps: []stack.InstallStep{{
+				Component:   stack.Component{Name: "console", Chart: "console"},
+				ReleaseName: "console",
+				Namespace:   "modelsphere-system",
+				ChartRef:    "console",
+				Repository:  "https://modelsphere.github.io/helm-charts",
+				Version:     "0.9.9",
+			}},
 		}
-		text := out.String()
-		for _, want := range []string{"0.3.1", "0.3.2", "0.3.3"} {
-			if !strings.Contains(text, want) {
-				t.Fatalf("dry-run output missing overridden version %q:\n%s", want, text)
-			}
+		var out bytes.Buffer
+		if err := bootstrapConsoleL1(context.Background(), &out, runner, &Options{Timeout: 10 * time.Second}, plan); err != nil {
+			t.Fatalf("bootstrapConsoleL1 error = %v", err)
+		}
+		logged, err := os.ReadFile(argsLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(logged)
+		if !strings.Contains(text, "--version\n0.9.9") || !strings.Contains(text, "--repo\nhttps://modelsphere.github.io/helm-charts") {
+			t.Fatalf("expected bootstrapConsoleL1 to honor overridden Console version 0.9.9, got args:\n%s", text)
 		}
 	})
 
-	t.Run("plugin install shorthand resolution and isolated repo pull", func(t *testing.T) {
+	t.Run("plugin install shorthand resolution and relative --helm path in isolated PullRepoChart", func(t *testing.T) {
 		if chart, key := resolvePluginShorthand("model-files"); chart != "model-store" || key != "modelStore" {
 			t.Fatalf("resolvePluginShorthand(model-files) = (%q, %q)", chart, key)
 		}
@@ -119,9 +184,13 @@ func TestStackInstallDryRunAndExportGitOpsCommands(t *testing.T) {
 			t.Fatal("expected oci:// and local paths not to be treated as bare plugin names")
 		}
 
-		// Verify PullRepoChart runs from an isolated directory and returns the pulled .tgz.
-		dest := t.TempDir()
-		fakeHelm := filepath.Join(t.TempDir(), "helm")
+		// Verify PullRepoChart works with a relative --helm executable path (./bin/helm).
+		workspace := t.TempDir()
+		binDir := filepath.Join(workspace, "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fakeHelm := filepath.Join(binDir, "helm")
 		script := `#!/bin/sh
 set -eu
 dest=""
@@ -138,10 +207,20 @@ touch "$dest/${chart}-0.3.0.tgz"
 		if err := os.WriteFile(fakeHelm, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		runner := Runner{HelmPath: fakeHelm, CommandTimeout: 10 * time.Second}
+		origWD, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(workspace); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+		dest := t.TempDir()
+		runner := Runner{HelmPath: "./bin/helm", CommandTimeout: 10 * time.Second}
 		pulled, err := runner.PullRepoChart(context.Background(), "https://modelsphere.github.io/helm-charts", "model-store", "0.3.0", dest)
 		if err != nil {
-			t.Fatalf("PullRepoChart error = %v", err)
+			t.Fatalf("PullRepoChart with relative ./bin/helm error = %v", err)
 		}
 		if filepath.Base(pulled) != "model-store-0.3.0.tgz" {
 			t.Fatalf("pulled = %q, want model-store-0.3.0.tgz", pulled)

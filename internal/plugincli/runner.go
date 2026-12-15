@@ -257,16 +257,30 @@ func (r Runner) PullRepoChart(ctx context.Context, repoURL, chartName, version, 
 	if version != "" {
 		args = append(args, "--version", version)
 	}
-	runner := r
-	if runner.Kubeconfig != "" && !filepath.IsAbs(runner.Kubeconfig) {
-		if abs, absErr := filepath.Abs(runner.Kubeconfig); absErr == nil {
-			runner.Kubeconfig = abs
-		}
-	}
+	runner := normalizeRunnerPaths(r)
 	if _, err := runner.helmInDir(ctx, tmpDir, args...); err != nil {
 		return "", fmt.Errorf("pull plugin %s from %s: %w", chartName, repoURL, err)
 	}
 	return findPulledArchive(absDest, chartName)
+}
+
+func normalizeRunnerPaths(r Runner) Runner {
+	if r.Kubeconfig != "" && !filepath.IsAbs(r.Kubeconfig) {
+		if abs, err := filepath.Abs(r.Kubeconfig); err == nil {
+			r.Kubeconfig = abs
+		}
+	}
+	if strings.ContainsAny(r.HelmPath, `/\`) && !filepath.IsAbs(r.HelmPath) {
+		if abs, err := filepath.Abs(r.HelmPath); err == nil {
+			r.HelmPath = abs
+		}
+	}
+	if strings.ContainsAny(r.KubectlPath, `/\`) && !filepath.IsAbs(r.KubectlPath) {
+		if abs, err := filepath.Abs(r.KubectlPath); err == nil {
+			r.KubectlPath = abs
+		}
+	}
+	return r
 }
 
 func findPulledArchive(destination, label string) (string, error) {
@@ -302,11 +316,7 @@ func (r Runner) UpgradeStackChart(ctx context.Context, release, chartRef, repo, 
 		}
 		defer os.RemoveAll(tmpDir)
 		isolatedDir = tmpDir
-		if runner.Kubeconfig != "" && !filepath.IsAbs(runner.Kubeconfig) {
-			if abs, err := filepath.Abs(runner.Kubeconfig); err == nil {
-				runner.Kubeconfig = abs
-			}
-		}
+		runner = normalizeRunnerPaths(runner)
 		absValues := make([]string, len(values))
 		for i, v := range values {
 			if abs, err := filepath.Abs(v); err == nil {

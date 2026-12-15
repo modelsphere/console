@@ -98,7 +98,7 @@ func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
 	}
 }
 
-func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.InstallPlan, *stack.SiteConfig, string, error) {
+func resolveStackPlan(ctx context.Context, f *stackInstallFlags, env stack.ClusterEnv) (*stack.InstallPlan, *stack.SiteConfig, string, error) {
 	var (
 		bom *stack.BOM
 		err error
@@ -120,9 +120,17 @@ func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.Instal
 	}
 	var chartVersions map[string]string
 	if f.offlineDir != "" {
-		if discovered, discErr := stack.DiscoverOfflineVersions(f.offlineDir); discErr == nil {
-			chartVersions = discovered
+		discovered, discErr := stack.DiscoverOfflineVersions(f.offlineDir)
+		if discErr != nil {
+			return nil, nil, "", discErr
 		}
+		chartVersions = discovered
+	} else if f.chartRepo != "" && !strings.HasPrefix(f.chartRepo, "oci://") {
+		discovered, fetchErr := stack.FetchRepoChartVersions(ctx, f.chartRepo, nil)
+		if fetchErr != nil {
+			return nil, nil, "", fmt.Errorf("discover chart versions from %s: %w", f.chartRepo, fetchErr)
+		}
+		chartVersions = discovered
 	}
 	var site *stack.SiteConfig
 	if f.siteFile != "" {
@@ -173,7 +181,7 @@ func stackInstallCommand(options *Options) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if flags.dryRun {
-				plan, _, _, err := resolveStackPlan(flags, stack.ClusterEnv{})
+				plan, _, _, err := resolveStackPlan(cmd.Context(), flags, stack.ClusterEnv{})
 				if err != nil {
 					return err
 				}
@@ -211,7 +219,7 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				env, nodeIP = detectClusterEnv(cmd.Context(), client)
 			}
 
-			plan, site, mirror, err := resolveStackPlan(flags, env)
+			plan, site, mirror, err := resolveStackPlan(cmd.Context(), flags, env)
 			if err != nil {
 				return err
 			}
@@ -311,7 +319,7 @@ func bootstrapConsoleL1(ctx context.Context, out io.Writer, runner Runner, optio
 	repo := consoleStep.Repository
 	version := consoleStep.Version
 
-	if plan.OfflineDir == "" && plan.ChartRepo == "" {
+	if plan.OfflineDir == "" && plan.ChartRepo == "" && consoleStep.Version == embeddedConsoleChartVersion() {
 		extracted, err := extractEmbeddedConsoleChart()
 		if err != nil {
 			return fmt.Errorf("extract embedded console chart: %w", err)
@@ -399,7 +407,7 @@ func exportGitOpsCommand() *cobra.Command {
 		Short: "Export declarative Plugin CR manifests for GitOps (ArgoCD / Flux)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			plan, _, _, err := resolveStackPlan(flags, stack.ClusterEnv{})
+			plan, _, _, err := resolveStackPlan(cmd.Context(), flags, stack.ClusterEnv{})
 			if err != nil {
 				return err
 			}
@@ -544,6 +552,20 @@ func detectClusterEnv(ctx context.Context, client kubernetes.Interface) (stack.C
 		env.HasStorageClass = len(scs.Items) > 0
 	}
 	return env, nodeIP
+}
+
+func embeddedConsoleChartVersion() string {
+	data, err := helmassets.ConsoleChart.ReadFile("console/Chart.yaml")
+	if err != nil {
+		return ""
+	}
+	var meta struct {
+		Version string `yaml:"version"`
+	}
+	if err := yaml.Unmarshal(data, &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.Version)
 }
 
 func extractEmbeddedConsoleChart() (string, error) {

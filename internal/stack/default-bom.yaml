@@ -1,5 +1,5 @@
 apiVersion: modelsphere.dev/v1alpha1
-bomVersion: v0.3.0
+bomVersion: dynamic
 defaultNamespace: modelsphere-system
 
 mirrors:
@@ -7,12 +7,10 @@ mirrors:
     chartRepo: https://modelsphere.github.io/helm-charts
     ociRepo: oci://ghcr.io/modelsphere/charts
     registry: 4pdosc
-    seedImage: ghcr.io/modelsphere/modelsphere-charts:v0.3.0
   cn:
     chartRepo: https://modelsphere.github.io/helm-charts
     ociRepo: oci://swr.cn-east-3.myhuaweicloud.com/risecloud
     registry: swr.cn-east-3.myhuaweicloud.com/risecloud
-    seedImage: swr.cn-east-3.myhuaweicloud.com/risecloud/modelsphere-charts:v0.3.0
 
 defaultStack:
   - console
@@ -24,17 +22,15 @@ defaultStack:
   - model-store
   - inference-fleets
 
-# Component topology and fallback versions aligned with
-# modelsphere/modelsphere environments/default.yaml (`versions:`).
-# At install time, versions are overridden in order by:
-#   site.yaml > --versions (default.yaml) > ChartMuseum / offline bundle > fallback below.
-# Business image tags are intentionally omitted so charts follow their own Chart.appVersion.
+# Component topology, dependency order, and modelsphere `environments/default.yaml`
+# (`versions:`) key mappings. Component chart versions are NEVER hardcoded here:
+# they must be supplied at install time via ChartMuseum (--chart-repo),
+# --versions (e.g. modelsphere environments/default.yaml), --offline, or --bom.
 components:
   - group: modelsphere.dev
     name: console
     chart: console
     versionsKey: console
-    version: 0.3.0
     repository: https://modelsphere.github.io/helm-charts
     core: true
     provides:
@@ -52,7 +48,6 @@ components:
     name: swiss
     chart: swiss
     versionsKey: swiss
-    version: 0.7.4
     repository: https://modelsphere.github.io/helm-charts
     plugin: true
     dependsOn:
@@ -75,7 +70,6 @@ components:
     name: openresty
     chart: openresty
     versionsKey: openresty
-    version: 0.1.28
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - console
@@ -96,7 +90,6 @@ components:
     name: autoconfig
     chart: autoconfig
     versionsKey: autoconfig
-    version: 0.5.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - openresty
@@ -114,7 +107,6 @@ components:
     name: llmscaleoperator
     chart: llmscaleoperator
     versionsKey: llmOperator
-    version: 0.5.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - openresty
@@ -126,7 +118,6 @@ components:
     name: llm-slo
     chart: llm-slo-decision-gen
     versionsKey: llmslo
-    version: 0.3.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - llmscaleoperator
@@ -134,15 +125,12 @@ components:
       - repoPath: decisionGen.image.repository
         image: llm-scaler-decision-gen
       - repoPath: sloApi.image.repository
-        tagPath: sloApi.image.tag
         image: llm-slo-api
-        tag: "0.2.1"
 
   - group: modelsphere.dev
     name: model-store
     chart: model-store
     versionsKey: modelStore
-    version: 0.3.0
     repository: https://modelsphere.github.io/helm-charts
     plugin: true
     selfRegisters: true
@@ -160,7 +148,6 @@ components:
     name: inference-fleets
     chart: console-inference-fleets
     versionsKey: consoleInferenceFleets
-    version: 0.3.0
     repository: https://modelsphere.github.io/helm-charts
     plugin: true
     selfRegisters: true
@@ -180,7 +167,6 @@ components:
     name: canary
     chart: canaryd
     versionsKey: canary
-    version: 0.4.2
     repository: oci://ghcr.io/modelsphere/charts
     plugin: true
     dependsOn:
@@ -195,7 +181,6 @@ components:
     name: llm-autotune
     chart: llm-autotune
     versionsKey: llmAutotune
-    version: 0.4.0
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - console
@@ -204,7 +189,6 @@ components:
     name: llm-bench
     chart: llm-bench
     versionsKey: llmBench
-    version: 0.4.0
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - console
@@ -213,7 +197,6 @@ components:
     name: bodylog
     chart: bodylog
     versionsKey: bodylog
-    version: 0.1.19
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - openresty

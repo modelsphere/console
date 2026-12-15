@@ -28,6 +28,9 @@
 {{- if and (not $proxyKey) $renderSecret -}}
 {{- $proxyKey = randAlphaNum 48 -}}
 {{- end -}}
+{{- if and $rpEnabled (not $proxyKey) $auth.create (not $auth.existingSecret) -}}
+{{- fail "swiss.enabled with swiss.auth.create=true cannot share a newly generated proxyKey with the Console ReverseProxy on a fresh install; leave swiss.auth.create=false (default), pass swiss.reverseProxy.proxyKey, or set swiss.reverseProxy.enabled=false" -}}
+{{- end -}}
 {{- end -}}
 {{- if $renderSecret }}
 apiVersion: v1
