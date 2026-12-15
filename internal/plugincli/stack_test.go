@@ -257,7 +257,7 @@ touch "$dest/${chart}-0.3.0.tgz"
 
 		var uploaded int
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/charts") {
+			if r.Method == http.MethodPost && r.URL.Path == "/oapis/console.modelsphere.dev/v1alpha1/plugins/upload" {
 				uploaded++
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"chartMuseumURL":"http://console-chartmuseum.modelsphere-system.svc:8080"}`))
