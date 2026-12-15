@@ -125,6 +125,7 @@ export interface NavGroup {
   id?: string;
   title?: string;
   ns?: string;
+  icon?: LucideIcon;
   // The module's mount point: every page below it belongs to this group, menu
   // entry or not (a detail page has none).
   basePath?: string;

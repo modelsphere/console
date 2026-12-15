@@ -1,0 +1,220 @@
+apiVersion: modelsphere.dev/v1alpha1
+bomVersion: v0.3.0
+defaultNamespace: modelsphere-system
+
+mirrors:
+  global:
+    chartRepo: https://modelsphere.github.io/helm-charts
+    ociRepo: oci://ghcr.io/modelsphere/charts
+    registry: ghcr.io/modelsphere
+    seedImage: ghcr.io/modelsphere/modelsphere-charts:v0.3.0
+  cn:
+    chartRepo: https://modelsphere.github.io/helm-charts
+    ociRepo: oci://swr.cn-east-3.myhuaweicloud.com/risecloud
+    registry: swr.cn-east-3.myhuaweicloud.com/risecloud
+    seedImage: swr.cn-east-3.myhuaweicloud.com/risecloud/modelsphere-charts:v0.3.0
+
+defaultStack:
+  - console
+  - swiss
+  - openresty
+  - autoconfig
+  - llmscaleoperator
+  - llm-slo
+  - model-store
+  - inference-fleets
+
+components:
+  - group: modelsphere.dev
+    name: console
+    chart: console
+    version: 0.3.0
+    repository: oci://ghcr.io/modelsphere/charts
+    core: true
+    provides:
+      - platform.modelsphere.dev/image-pull-secrets
+      - platform.modelsphere.dev/inference-namespaces
+    imageMappings:
+      - repoPath: image.repository
+        tagPath: image.tag
+        image: console
+        tag: "0.3.0-dev.stackops"
+      - repoPath: chartmuseum.image.repository
+        tagPath: chartmuseum.image.tag
+        image: chartmuseum
+        tag: "v0.16.3"
+
+  - group: modelsphere.dev
+    name: swiss
+    chart: swiss
+    version: 0.7.5
+    repository: oci://ghcr.io/modelsphere/charts
+    plugin: true
+    dependsOn:
+      - console
+    provides:
+      - swiss.modelsphere.dev/gateway
+    imageMappings:
+      - repoPath: image.repository
+        tagPath: image.tag
+        image: swissd
+        tag: "0.7.5"
+    defaultValues:
+      fullnameOverride: swissd
+      auth:
+        proxyKey: true
+      rbac:
+        scope: namespaced
+        namespaces:
+          - llm-route
+
+  - group: modelsphere.dev
+    name: openresty
+    chart: openresty
+    version: 0.1.28
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+      - swiss
+    provides:
+      - gateway.modelsphere.dev/router
+    imageMappings:
+      - repoPath: image.repository
+        tagPath: image.tag
+        image: llm-openresty
+        tag: "0.1.28"
+      - combinedPath: ha.image
+        image: autoconfig-hagate
+        tag: "0.4.3"
+      - combinedPath: reload.image
+        image: autoconfig-reload
+        tag: "0.4.3"
+
+  - group: modelsphere.dev
+    name: autoconfig
+    chart: autoconfig
+    version: 0.5.1
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - openresty
+    imageMappings:
+      - repoPath: image.repository
+        tagPath: image.tag
+        image: autoconfig
+        tag: "0.5.1"
+    defaultValues:
+      image:
+        pullPolicy: IfNotPresent
+      metrics:
+        serviceMonitor:
+          enabled: false
+
+  - group: modelsphere.dev
+    name: llmscaleoperator
+    chart: llmscaleoperator
+    version: 0.5.1
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - openresty
+    imageMappings:
+      - repoPath: manager.image.repository
+        tagPath: manager.image.tag
+        image: llm-operator
+        tag: "0.5.1"
+
+  - group: modelsphere.dev
+    name: llm-slo
+    chart: llm-slo-decision-gen
+    version: 0.4.0
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - llmscaleoperator
+    imageMappings:
+      - repoPath: decisionGen.image.repository
+        tagPath: decisionGen.image.tag
+        image: llm-scaler-decision-gen
+        tag: "0.8.1"
+      - repoPath: sloApi.image.repository
+        tagPath: sloApi.image.tag
+        image: llm-slo-api
+        tag: "0.3.0"
+
+  - group: modelsphere.dev
+    name: model-store
+    chart: model-store
+    version: 0.2.0
+    repository: oci://ghcr.io/modelsphere/charts
+    plugin: true
+    selfRegisters: true
+    dependsOn:
+      - console
+    provides:
+      - model-store.modelsphere.dev/weights
+    imageMappings:
+      - repoPath: agent.image.repository
+        tagPath: agent.image.tag
+        image: model-store-agent
+        tag: "0.1.2"
+      - repoPath: server.image.repository
+        tagPath: server.image.tag
+        image: model-stored
+        tag: "0.1.3"
+
+  - group: modelsphere.dev
+    name: inference-fleets
+    chart: console-inference-fleets
+    version: 0.2.0
+    repository: oci://ghcr.io/modelsphere/charts
+    plugin: true
+    selfRegisters: true
+    dependsOn:
+      - console
+      - swiss
+    consumes:
+      - swiss.modelsphere.dev/gateway
+    imageMappings:
+      - repoPath: image.repository
+        tagPath: image.tag
+        image: fleetd
+        tag: "0.2.0-latest"
+    defaultValues:
+      inferenceFleets:
+        namespace: llm-route
+
+  - group: modelsphere.dev
+    name: canary
+    chart: canaryd
+    version: 0.4.2
+    repository: oci://ghcr.io/modelsphere/charts
+    plugin: true
+    dependsOn:
+      - console
+      - swiss
+    consumes:
+      - swiss.modelsphere.dev/gateway
+      - platform.modelsphere.dev/image-pull-secrets
+      - platform.modelsphere.dev/inference-namespaces
+
+  - group: modelsphere.dev
+    name: llm-autotune
+    chart: llm-autotune
+    version: 0.3.1
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+
+  - group: modelsphere.dev
+    name: llm-bench
+    chart: llm-bench
+    version: 0.3.0
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - console
+
+  - group: modelsphere.dev
+    name: bodylog
+    chart: bodylog
+    version: 0.1.19
+    repository: https://modelsphere.github.io/helm-charts
+    dependsOn:
+      - openresty

@@ -35,6 +35,7 @@ import { TuningBadge } from "./components/TuningBadge";
 import { useT } from "@/modules/inferences/i18n";
 import { catalogPath, fitness } from "@/modules/inferences/catalog-lib";
 import { DeploySheet, type DeployTarget } from "@/modules/inferences/components/DeploySheet";
+import { InferenceCreateDialog } from "@/modules/inferences/components/InferenceCreateDialog";
 import { metadataFile } from "@/modules/inferences/catalog-write-api";
 import { FileSheet, type FileTarget } from "@/modules/inferences/components/FileSheet";
 import { useCatalogWrite } from "@/modules/inferences/components/useCatalogWrite";
@@ -94,8 +95,9 @@ export function ModelPage() {
     return () => cancelAnimationFrame(frame);
   }, [tab, requestedVariant, choice.isPending, choice.selected, name, model.data, nodes.data, gpus]);
   const cluster = useQuery({ queryKey: ["cluster"], queryFn: api.cluster });
-  const [deploying, setDeploying] = useState<DeployTarget | null>(null);
-  const onDeploy = cluster.data?.allowDeploy ? (x: { model: string; catalog: string; variant?: string }) => setDeploying({ kind: "deploy", ...x }) : undefined;
+  const [deploying, setDeploying] = useState<{ model: string; catalog: string; variant?: string } | null>(null);
+  const [classicDeploy, setClassicDeploy] = useState<DeployTarget | null>(null);
+  const onDeploy = cluster.data?.allowDeploy ? (x: { model: string; catalog: string; variant?: string }) => setDeploying(x) : undefined;
   const w = useCatalogWrite(choice.selected);
   const writable = w.editable;
   const [editing, setEditing] = useState<VariantEdit | null>(null);
@@ -275,7 +277,15 @@ export function ModelPage() {
           {content}
         </TabsContent>
       ))}
-      <DeploySheet target={deploying} onClose={() => setDeploying(null)} />
+      <InferenceCreateDialog
+        open={Boolean(deploying)}
+        initialCatalog={deploying?.catalog}
+        initialModel={deploying?.model}
+        initialVariant={deploying?.variant}
+        onClose={() => setDeploying(null)}
+        onSwitchClassic={(target) => setClassicDeploy(target)}
+      />
+      <DeploySheet target={classicDeploy} onClose={() => setClassicDeploy(null)} />
       <VariantEditSheet target={editing} onClose={() => setEditing(null)} onSaved={written} />
       <VariantDeleteDialog target={deleting} onClose={() => setDeleting(null)} onDeleted={written} />
       <FileSheet target={editingFile} onClose={() => setEditingFile(null)} onSaved={written} />

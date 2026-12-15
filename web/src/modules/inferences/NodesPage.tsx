@@ -1,70 +1,242 @@
 import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
   AlertDescription,
   Badge,
-  Card,
-  CardContent,
   FilterSelect,
   Input,
   PageBanner,
   PropertyList,
   ResourceTable,
-  StatusIndicator,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   cn,
   type ResourceColumn,
+  type ResourceRowAction,
 } from "@modelsphere/ui";
 import { Server, TriangleAlert } from "lucide-react";
-import { api, type Node } from "@swiss/lib/api";
+import { api } from "@swiss/lib/api";
+import { useModulePath } from "@/shell";
 import { useT } from "@/modules/inferences/i18n";
-import { FOCUSES, byInventory, conditionTone, countByFocus, largestFree, matchesFocus, matchesQuery, nodeState, productOf, productsOf, taintTone, totals, type Focus } from "@/modules/inferences/nodes-lib";
+import {
+  FOCUSES,
+  acceleratorsOf,
+  byInventory,
+  conditionTone,
+  countByFocus,
+  formatMemoryMiB,
+  formatTotalMemoryMiB,
+  largestFree,
+  matchesFocus,
+  matchesQuery,
+  nodeMeta,
+  nodeState,
+  nodeTypeBreakdown,
+  taintTone,
+  totalMemorySummary,
+  totals,
+  type ExtendedNode,
+  type Focus,
+} from "@/modules/inferences/nodes-lib";
+import { CardSlotStrip, CopyTextButton, MetricBar, VendorBadge } from "@/modules/inferences/components/ResourceCards";
 
 const BADGE = { success: "success", warning: "warning", error: "destructive", neutral: "secondary" } as const;
 
 export function NodesPage() {
   const t = useT();
+  const p = useModulePath();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, refetchInterval: 30_000 });
   const [focus, setFocus] = useState<Focus>("all");
-  const [product, setProduct] = useState("");
-  const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"" | "ready" | "cordoned" | "notReady">("");
+  const q = params.get("q") ?? "";
+  const setQ = (next: string) =>
+    setParams((prev) => {
+      const copy = new URLSearchParams(prev);
+      if (next) copy.set("q", next);
+      else copy.delete("q");
+      return copy;
+    }, { replace: true });
 
-  const all = nodes.data?.nodes ?? [];
+  const all = (nodes.data?.nodes ?? []) as ExtendedNode[];
   const known = !!nodes.data && !nodes.data.usageError;
   const counts = countByFocus(all, known);
   const sum = totals(all);
   const largest = largestFree(all, known);
-  const products = productsOf(all, known);
-  const shown = all.filter((n) => matchesFocus(n, focus, known) && matchesQuery(n, q.trim()) && (!product || productOf(n).key === product)).sort(byInventory(focus));
+  const types = nodeTypeBreakdown(all);
+  const mem = totalMemorySummary(all, known);
+  const readyCount = all.filter((n) => n.Ready).length;
+  const cordonedCount = all.filter((n) => !n.Schedulable).length;
+  const notReadyCount = all.filter((n) => !n.Ready).length;
+  const gpuUsedPct = known && sum.gpus > 0 ? Math.round((sum.used / sum.gpus) * 100) : 0;
+  const memUsedPct = known && mem.totalMiB > 0 ? Math.round((mem.usedMiB / mem.totalMiB) * 100) : 0;
 
-  const columns: ResourceColumn<Node>[] = [
+  const shown = all
+    .filter((n) => {
+      if (statusFilter && nodeState(n).key !== statusFilter) return false;
+      return matchesFocus(n, focus, known) && matchesQuery(n, q.trim());
+    })
+    .sort(byInventory(focus));
+
+  const columns: ResourceColumn<ExtendedNode>[] = [
     {
       key: "Name",
       title: t("nodes.columns.name"),
+      width: 186,
+      fixed: "left",
       hideable: false,
-      render: (n) => (
-        <div className="min-w-0">
-          <div className="truncate font-medium">{n.Name}</div>
-          {n.InternalIP && <div className="truncate font-mono text-xs text-muted-foreground">{n.InternalIP}</div>}
-        </div>
-      ),
+      render: (n) => {
+        const meta = nodeMeta(n);
+        return (
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-medium text-primary" title={n.Name}>
+                {n.Name}
+              </span>
+              {meta.rdma && (
+                <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal text-muted-foreground">
+                  RDMA
+                </Badge>
+              )}
+            </div>
+            {n.InternalIP && (
+              <div className="mt-0.5 flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                <span className="truncate">{n.InternalIP}</span>
+                <CopyTextButton value={n.InternalIP} label={t("nodes.copyIP")} />
+              </div>
+            )}
+          </div>
+        );
+      },
     },
-    { key: "GPUProduct", title: t("nodes.columns.gpuType"), render: (n) => (n.GPUs > 0 ? productOf(n).key : "-") },
-    { key: "GPUs", title: t("nodes.columns.gpus"), width: 70, render: (n) => <span className="tabular-nums">{n.GPUs || "-"}</span> },
-    { key: "free", title: t("nodes.columns.free"), width: 70, render: (n) => <span className="tabular-nums">{n.GPUs > 0 && known ? (n.gpusFree ?? 0) : "-"}</span> },
-    { key: "used", title: t("nodes.columns.used"), width: 160, render: (n) => (n.GPUs > 0 && known ? <Usage used={n.gpusUsed ?? 0} total={n.GPUs} /> : "-") },
     {
       key: "state",
       title: t("nodes.columns.state"),
-      width: 110,
+      width: 96,
+      render: (n) => (
+        <div className="space-y-0.5 text-xs">
+          {!n.Schedulable && (
+            <div className="flex items-center gap-1.5 text-warning-text">
+              <span className="size-1.5 shrink-0 rounded-full bg-warning" />
+              <span>{t("nodes.state.cordoned")}</span>
+            </div>
+          )}
+          <div className={cn("flex items-center gap-1.5", n.Ready ? "text-foreground" : "text-destructive-text")}>
+            <span className={cn("size-1.5 shrink-0 rounded-full", n.Ready ? "bg-success" : "bg-destructive")} />
+            <span>{t(n.Ready ? "nodes.state.ready" : "nodes.state.notReady")}</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "accelerators",
+      title: t("nodes.columns.accelerators"),
       render: (n) => {
-        const s = nodeState(n);
-        return <StatusIndicator variant={s.tone} label={t(`nodes.state.${s.key}`)} />;
+        const groups = acceleratorsOf(n, known);
+        if (groups.length === 0) return <span className="text-muted-foreground">-</span>;
+        return (
+          <div className="space-y-2">
+            {groups.map((g) => (
+              <div key={g.id} className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-foreground" title={g.product}>
+                    {g.product}
+                  </span>
+                </div>
+                <CardSlotStrip
+                  total={g.total}
+                  used={g.used}
+                  known={known}
+                  label={t("nodes.wholeCards", { n: g.total })}
+                />
+              </div>
+            ))}
+          </div>
+        );
       },
+    },
+    {
+      key: "allocation",
+      title: t("nodes.columns.allocation"),
+      width: 156,
+      render: (n) => {
+        const groups = acceleratorsOf(n, known);
+        if (groups.length === 0) return <span className="text-muted-foreground">-</span>;
+        return (
+          <div className="space-y-2">
+            {groups.map((g) => {
+              const pct = known && g.used !== undefined ? Math.round((g.used / g.total) * 100) : null;
+              return (
+                <MetricBar
+                  key={g.id}
+                  primary={t("nodes.cardCount", { n: g.total })}
+                  percent={pct}
+                  secondary={known ? t("nodes.freeShort", { n: g.free ?? 0 }) : undefined}
+                  warn={known && (g.free ?? 0) === 0}
+                />
+              );
+            })}
+          </div>
+        );
+      },
+    },
+    {
+      key: "vram",
+      title: t("nodes.columns.vram"),
+      width: 152,
+      render: (n) => {
+        const groups = acceleratorsOf(n, known);
+        if (groups.length === 0) return <span className="text-muted-foreground">-</span>;
+        return (
+          <div className="space-y-2">
+            {groups.map((g) => {
+              const totalLabel = g.memoryMiB ? formatTotalMemoryMiB(g.memoryMiB * g.total) : undefined;
+              if (!totalLabel) return <span key={g.id} className="block text-muted-foreground">-</span>;
+              const pct = known && g.used !== undefined ? Math.round((g.used / g.total) * 100) : null;
+              const perCard = formatMemoryMiB(g.memoryMiB);
+              return (
+                <MetricBar
+                  key={g.id}
+                  primary={totalLabel}
+                  percent={pct}
+                  secondary={perCard ? `${perCard}/${t("nodes.units.card")}` : undefined}
+                  warn={known && (g.free ?? 0) === 0}
+                />
+              );
+            })}
+          </div>
+        );
+      },
+    },
+    {
+      key: "system",
+      title: t("nodes.columns.system"),
+      width: 172,
+      render: (n) => {
+        const meta = nodeMeta(n);
+        const osArch = [meta.os, meta.arch].filter(Boolean).join(" · ");
+        const runtime = [n.Kubelet, meta.runtime].filter(Boolean).join(" · ");
+        return (
+          <div className="min-w-0">
+            <div className="truncate text-sm">{osArch || "-"}</div>
+            {runtime && <div className="truncate font-mono text-xs text-muted-foreground">{runtime}</div>}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const rowActions: ResourceRowAction<ExtendedNode>[] = [
+    {
+      key: "gpus",
+      label: t("nodes.actions.viewCards"),
+      disabled: (n) => (acceleratorsOf(n, known).length === 0 ? t("nodes.actions.noCards") : false),
+      onClick: (n) => navigate(p(`gpus?node=${encodeURIComponent(n.Name)}`)),
     },
   ];
 
@@ -78,46 +250,66 @@ export function NodesPage() {
             <AlertDescription>{t("nodes.usageError", { error: nodes.data.usageError })}</AlertDescription>
           </Alert>
         )}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi
-            label={t("nodes.kpi.free")}
-            value={known ? sum.free : "-"}
-            hint={!known ? t("nodes.kpi.notMeasured") : sum.placeableFree !== sum.free ? (sum.placeableFree ? t("nodes.kpi.schedulable", { n: sum.placeableFree }) : t("nodes.kpi.noneSchedulable")) : t("nodes.kpi.ofAllocatable", { n: sum.gpus })}
-            warn={known && sum.free > 0 && sum.placeableFree === 0}
-          />
-          <Kpi
-            label={t("nodes.kpi.largest")}
-            value={known ? largest.free : "-"}
-            hint={!known || !sum.gpuNodes ? undefined : largest.free === 0 ? t("nodes.kpi.noRoom") : largest.names.length === 1 ? largest.names[0] : t("nodes.kpi.onNodes", { n: largest.names.length })}
-          />
-          <Kpi label={t("nodes.kpi.gpuNodes")} value={counts.gpu} hint={counts.unavailable ? t("nodes.kpi.unavailable", { n: counts.unavailable }) : undefined} warn={counts.unavailable > 0} />
-          <Kpi label={t("nodes.kpi.used")} value={known ? sum.used : "-"} hint={known ? t("nodes.kpi.ofAllocatable", { n: sum.gpus }) : t("nodes.kpi.notMeasured")} />
+
+        {/* Unified horizontal KPI strip matching Rise Global BOSS compute-core/nodes */}
+        <div className="grid grid-cols-2 gap-4 rounded-lg border border-border bg-card px-5 py-4 lg:grid-cols-5">
+          <SummaryCell label={t("nodes.kpi.totalNodes")} value={all.length} unit={t("nodes.units.node")}>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <span className="size-1.5 rounded-full bg-success" />
+                {t("nodes.state.ready")} {readyCount}
+              </span>
+              {cordonedCount > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-1.5 rounded-full bg-warning" />
+                  {t("nodes.state.cordoned")} {cordonedCount}
+                </span>
+              )}
+              {notReadyCount > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-1.5 rounded-full bg-destructive" />
+                  {t("nodes.state.notReady")} {notReadyCount}
+                </span>
+              )}
+            </div>
+          </SummaryCell>
+
+          <SummaryCell label={t("nodes.kpi.nodeTypes")} value={types.length} unit={t("nodes.units.kind")}>
+            <div className="truncate text-xs text-muted-foreground">
+              {types.map((x) => `${x.label} ${x.count}`).join(" · ") || "-"}
+            </div>
+          </SummaryCell>
+
+          <SummaryCell label={t("nodes.kpi.totalCards")} value={sum.gpus} unit={t("nodes.units.card")}>
+            <div className="truncate text-xs text-muted-foreground">
+              {known ? t("nodes.kpi.allocatedSummary", { used: sum.used, pct: gpuUsedPct }) : t("nodes.kpi.notMeasured")}
+            </div>
+          </SummaryCell>
+
+          <SummaryCell
+            label={t("nodes.kpi.totalVram")}
+            value={mem.totalMiB > 0 ? formatTotalMemoryMiB(mem.totalMiB)!.split(" ")[0]! : "-"}
+            unit={mem.totalMiB > 0 ? formatTotalMemoryMiB(mem.totalMiB)!.split(" ")[1] : undefined}
+          >
+            <div className="truncate text-xs text-muted-foreground">
+              {mem.totalMiB > 0 && known
+                ? t("nodes.kpi.vramUsedSummary", { used: formatTotalMemoryMiB(mem.usedMiB) ?? "0 GiB", pct: memUsedPct })
+                : t("nodes.kpi.notMeasured")}
+            </div>
+          </SummaryCell>
+
+          <SummaryCell label={t("nodes.kpi.free")} value={known ? sum.free : "-"} unit={known ? t("nodes.units.card") : undefined}>
+            <div className={cn("truncate text-xs", known && sum.free > 0 && sum.placeableFree === 0 ? "text-warning" : "text-muted-foreground")}>
+              {!known
+                ? t("nodes.kpi.notMeasured")
+                : largest.free > 0
+                  ? t("nodes.kpi.largestInline", { n: largest.free })
+                  : t("nodes.kpi.noRoom")}
+            </div>
+          </SummaryCell>
         </div>
 
-        {products.length > 0 && (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {products.map((pr) => (
-              <button
-                key={pr.key}
-                type="button"
-                aria-pressed={product === pr.key}
-                onClick={() => setProduct(product === pr.key ? "" : pr.key)}
-                className={cn("rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/40", product === pr.key && "border-primary ring-1 ring-primary/30")}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate font-medium">{pr.unlabelled ? `${pr.key}` : pr.key}</span>
-                  <span className="text-sm tabular-nums text-muted-foreground">{known ? `${pr.free} / ${pr.gpus}` : pr.gpus}</span>
-                </div>
-                {known && <Usage used={pr.used} total={pr.gpus} className="mt-2" />}
-                <div className="mt-2 text-xs text-muted-foreground">
-                  {[t("nodes.product.nodes", { n: pr.nodes }), known && pr.largest > 0 ? t("nodes.product.largest", { n: pr.largest }) : known ? t("nodes.kpi.noRoom") : "", pr.unavailable ? t("nodes.kpi.unavailable", { n: pr.unavailable }) : ""].filter(Boolean).join(" · ")}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <ResourceTable<Node>
+        <ResourceTable<ExtendedNode>
           toolbarLayout="inline"
           data={shown}
           loading={nodes.isFetching}
@@ -125,24 +317,37 @@ export function NodesPage() {
           onRetry={() => void nodes.refetch()}
           rowKey="Name"
           columns={columns}
+          rowActions={rowActions}
           showRefresh
           onRefresh={() => void nodes.refetch()}
           filters={
             <>
-              <div className="w-64 shrink-0">
+              <div className="w-60 shrink-0">
                 <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("nodes.search")} className="w-full" />
               </div>
               <FilterSelect
                 title={t("nodes.columns.state")}
-                options={FOCUSES.filter((f) => f !== "all").map((f) => ({ value: f, label: t(`nodes.focus.${f}`), description: String(counts[f as Exclude<Focus, "all">]) }))}
+                options={[
+                  { value: "ready", label: t("nodes.state.ready"), description: String(all.filter((n) => nodeState(n).key === "ready").length) },
+                  { value: "cordoned", label: t("nodes.state.cordoned"), description: String(all.filter((n) => nodeState(n).key === "cordoned").length) },
+                  { value: "notReady", label: t("nodes.state.notReady"), description: String(all.filter((n) => nodeState(n).key === "notReady").length) },
+                ]}
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as "" | "ready" | "cordoned" | "notReady")}
+              />
+              <FilterSelect
+                title={t("nodes.kpi.nodeTypes")}
+                options={FOCUSES.filter((f) => f !== "all").map((f) => ({
+                  value: f,
+                  label: t(`nodes.focus.${f}`),
+                  description: String(counts[f as Exclude<Focus, "all">]),
+                }))}
                 value={focus === "all" ? "" : focus}
                 onValueChange={(v) => setFocus((v || "all") as Focus)}
               />
             </>
           }
-          activeFilters={product ? [{ key: "product", label: t("nodes.columns.gpuType"), display: product }] : []}
-          onRemoveFilter={() => setProduct("")}
-          expandable={{ render: (n) => <NodeDetail n={n} /> }}
+          expandable={{ render: (n) => <NodeDetail n={n} known={known} /> }}
           emptyTitle={t("nodes.empty")}
         />
       </div>
@@ -150,74 +355,121 @@ export function NodesPage() {
   );
 }
 
-function Kpi({ label, value, hint, warn }: { label: string; value: number | string; hint?: string; warn?: boolean }) {
+function SummaryCell({
+  label,
+  value,
+  unit,
+  children,
+}: {
+  label: string;
+  value: number | string;
+  unit?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <Card className="py-4">
-      <CardContent className="space-y-1">
-        <div className="text-sm text-muted-foreground">{label}</div>
-        <div className="text-2xl font-semibold tabular-nums">{value}</div>
-        <div className={cn("truncate text-xs", warn ? "text-warning" : "text-muted-foreground")}>{hint ?? " "}</div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Usage({ used, total, className }: { used: number; total: number; className?: string }) {
-  const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
-  return (
-    <div className={cn("flex items-center gap-2", className)} role="img" aria-label={`${used}/${total}`}>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", used >= total && total > 0 ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
+    <div className="min-w-0 space-y-1.5">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="flex items-baseline gap-1">
+        <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
+        {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       </div>
-      <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">
-        {used}/{total}
-      </span>
+      {children}
     </div>
   );
 }
 
-function NodeDetail({ n }: { n: Node }) {
+function NodeDetail({ n, known }: { n: ExtendedNode; known: boolean }) {
   const t = useT();
+  const groups = acceleratorsOf(n, known);
+  const meta = nodeMeta(n);
+  const defaultTab = groups.length > 0 ? "cards" : "node";
+
   return (
-    <Tabs defaultValue="pods" className="gap-3">
+    <Tabs defaultValue={defaultTab} className="gap-3 p-4">
       <TabsList>
+        {groups.length > 0 && (
+          <TabsTrigger value="cards">
+            {t("nodes.detail.cards")} <span className="text-xs text-muted-foreground">{groups.length}</span>
+          </TabsTrigger>
+        )}
         <TabsTrigger value="pods">
           {t("nodes.detail.pods")} {n.gpuPods?.length ? <span className="text-xs text-muted-foreground">{n.gpuPods.length}</span> : null}
         </TabsTrigger>
         <TabsTrigger value="node">{t("nodes.detail.node")}</TabsTrigger>
       </TabsList>
+
+      {groups.length > 0 && (
+        <TabsContent value="cards">
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead className="border-b border-border bg-surface-toolbar text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.model")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.vendor")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.resource")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.vram")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.total")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.free")}</th>
+                  <th className="px-3 py-2 font-medium">{t("gpus.columns.driver")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((g) => (
+                  <tr key={g.id} className="border-t border-border/60 first:border-t-0">
+                    <td className="px-3 py-2 font-medium">{g.product}</td>
+                    <td className="px-3 py-2"><VendorBadge vendor={g.vendor} /></td>
+                    <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{g.resource || "-"}</td>
+                    <td className="px-3 py-2 tabular-nums">{formatMemoryMiB(g.memoryMiB) ?? "-"}</td>
+                    <td className="px-3 py-2 tabular-nums">{g.total}</td>
+                    <td className="px-3 py-2 tabular-nums">{known ? (g.free ?? 0) : "-"}</td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">
+                      {[g.driver, g.runtime].filter(Boolean).join(" · ") || "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TabsContent>
+      )}
+
       <TabsContent value="pods">
         {n.gpuPods?.length ? (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="py-1 font-normal">{t("nodes.detail.pod")}</th>
-                <th className="py-1 font-normal">{t("nodes.detail.namespace")}</th>
-                <th className="py-1 text-right font-normal">GPU</th>
-              </tr>
-            </thead>
-            <tbody>
-              {n.gpuPods.map((p) => (
-                <tr key={`${p.namespace}/${p.name}`} className="border-t">
-                  <td className="py-1.5 font-mono text-xs">{p.name}</td>
-                  <td className="py-1.5">{p.namespace}</td>
-                  <td className="py-1.5 text-right tabular-nums">{p.gpus}</td>
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead className="border-b border-border bg-surface-toolbar text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">{t("nodes.detail.pod")}</th>
+                  <th className="px-3 py-2 font-medium">{t("nodes.detail.namespace")}</th>
+                  <th className="w-20 px-3 py-2 text-right font-medium">GPU</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {n.gpuPods.map((pod) => (
+                  <tr key={`${pod.namespace}/${pod.name}`} className="border-t border-border/60 first:border-t-0">
+                    <td className="px-3 py-2 font-mono text-xs">{pod.name}</td>
+                    <td className="px-3 py-2">{pod.namespace}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{pod.gpus}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t("nodes.detail.noPods")}</p>
         )}
       </TabsContent>
+
       <TabsContent value="node" className="space-y-3">
         <PropertyList
           columns={2}
           items={[
             { label: t("nodes.detail.kubelet"), value: n.Kubelet || "-" },
+            { label: t("nodes.detail.system"), value: [meta.os, meta.arch].filter(Boolean).join(" · ") || "-" },
             { label: t("nodes.detail.internalIP"), value: n.InternalIP || "-" },
             { label: t("nodes.detail.externalIP"), value: n.ExternalIP || "-" },
-            { label: t("nodes.detail.resource"), value: n.GPUResource || "-" },
+            { label: t("gpus.columns.driver"), value: [meta.driver, meta.runtime].filter(Boolean).join(" · ") || "-" },
+            { label: "RDMA", value: meta.rdma ? t("nodes.detail.rdmaReady") : "-" },
           ]}
         />
         {!!n.Taints?.length && (
@@ -234,7 +486,12 @@ function NodeDetail({ n }: { n: Node }) {
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="text-muted-foreground">{t("nodes.detail.conditions")}:</span>
             {n.Conditions.map((c) => (
-              <Badge key={c.Type} variant={BADGE[conditionTone(c)]} title={[c.Reason, c.Message].filter(Boolean).join(" — ") || undefined} className="font-normal">
+              <Badge
+                key={c.Type}
+                variant={BADGE[conditionTone(c)]}
+                title={[c.Reason, c.Message].filter(Boolean).join(" — ") || undefined}
+                className="font-normal"
+              >
                 {c.Type}={c.Status}
               </Badge>
             ))}

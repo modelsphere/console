@@ -194,6 +194,7 @@ func (s *Server) sessionInferenceRouter() *router.Router {
 		}
 		rt := router.New(nil, routerBackend{s: s, name: backendName, resolve: resolve}, maxBody, s.log, s.registry)
 		rt.SetSessionAuth(s.v1SessionAuth)
+		rt.SetTransport(s.gatewayTransport)
 		s.sessionRouter = rt
 	})
 	return s.sessionRouter

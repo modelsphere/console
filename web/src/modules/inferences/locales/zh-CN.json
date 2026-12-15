@@ -69,6 +69,7 @@
     "otherStates": "其他状态",
     "title": "推理实例",
     "description": "swiss 部署的模型推理实例，对外提供 OpenAI 兼容端点。在模型库里选模型部署；升级、回滚和卸载在每个服务上操作。",
+    "createWizard": "创建推理服务",
     "deploy": "部署模型",
     "empty": "还没有推理实例",
     "columns": {
@@ -267,7 +268,10 @@
     "failed": "失败",
     "changed": "已变更",
     "unchanged": "无变化",
-    "output": "输出",
+    "output": "执行输出",
+    "viewOutput": "查看输出",
+    "copyOutput": "复制输出",
+    "emptyOutput": "本次操作没有输出日志",
     "empty": "还没有操作记录"
   },
   "plan": {
@@ -787,7 +791,7 @@
   },
   "runsPage": {
     "title": "操作记录",
-    "description": "swissd 对推理实例执行过的每一次部署、升级、回滚和卸载。展开一行可以看完整输出。",
+    "description": "swissd 对推理实例执行过的每一次部署、升级、回滚和卸载。点击记录可在右侧查看完整输出与变更差异。",
     "action": "操作",
     "service": "服务",
     "took": "耗时",
@@ -801,17 +805,38 @@
     }
   },
   "nodes": {
-    "title": "节点",
-    "description": "集群节点和 GPU 库存：哪些型号有空位、能装下多大的部署、哪些节点不可用。",
+    "title": "节点管理",
+    "description": "查看集群节点状态、算力卡分布、卡分配与显存容量；单节点支持展示多种卡型号。",
+    "cpuOnly": "仅 CPU",
+    "freeShort": "空 {n}",
+    "wholeCards": "整卡 {n}",
+    "cardCount": "{n} 张",
+    "copyIP": "复制 IP",
+    "units": {
+      "node": "台",
+      "kind": "种",
+      "card": "张"
+    },
     "kpi": {
-      "free": "空闲 GPU",
+      "totalNodes": "节点总数",
+      "nodeTypes": "节点类型",
+      "nodeBreakdown": "{gpu} 个算力卡节点 · {cpu} 个 CPU 节点",
+      "readyNodes": "就绪可调度",
+      "allSchedulable": "全部节点状态正常",
+      "totalCards": "算力卡",
+      "totalVram": "总显存",
+      "allocatedSummary": "已分配 {used} 张 · {pct}%",
+      "vramUsedSummary": "已分配 {used} · {pct}%",
+      "modelTypes": "共 {n} 种型号",
+      "free": "空闲算力卡",
       "largest": "单节点最大空位",
+      "largestInline": "单节点最大空位 {n} 张",
       "gpuNodes": "GPU 节点",
       "used": "使用中 GPU",
       "notMeasured": "未统计",
       "ofAllocatable": "共 {n} 张可分配",
       "schedulable": "其中 {n} 张可调度",
-      "noneSchedulable": "没有可调度的空闲 GPU",
+      "noneSchedulable": "没有可调度的空闲卡",
       "noRoom": "没有可调度的空位",
       "onNodes": "分布在 {n} 个节点",
       "unavailable": "{n} 个不可用"
@@ -819,45 +844,121 @@
     "usageError": "无法统计 GPU 使用情况（集群级 Pod 列表被拒绝）：{error}",
     "focus": {
       "all": "全部",
-      "gpu": "GPU 节点",
+      "gpu": "算力卡节点",
       "room": "有空位",
       "full": "已满",
       "unavailable": "不可用",
       "cpu": "CPU 节点"
     },
-    "search": "搜索节点、IP、污点或 Pod",
+    "search": "节点名 / IP / 卡型号 / Pod",
     "product": {
       "nodes": "{n} 个节点",
       "largest": "最大空位 {n}",
       "unlabelled": "未打标签"
     },
     "columns": {
-      "name": "节点",
+      "name": "节点名",
+      "system": "系统 / 运行时",
+      "accelerators": "算力卡",
+      "allocation": "卡分配",
+      "vram": "显存",
       "gpuType": "GPU 型号",
       "gpus": "GPU",
       "free": "空闲",
       "used": "使用",
       "state": "状态"
     },
+    "actions": {
+      "viewCards": "查看算力卡",
+      "noCards": "该节点未挂载算力卡"
+    },
     "state": {
       "ready": "就绪",
-      "cordoned": "不可调度",
+      "cordoned": "已封锁",
       "notReady": "未就绪"
     },
     "detail": {
-      "pods": "占用 GPU 的 Pod",
+      "cards": "算力卡分布",
+      "pods": "占用卡的 Pod",
       "node": "节点信息",
-      "noPods": "没有占用 GPU 的 Pod",
+      "noPods": "没有占用算力卡的 Pod",
       "kubelet": "Kubelet",
+      "system": "系统 / 架构",
       "internalIP": "内网 IP",
       "externalIP": "外网 IP",
-      "resource": "GPU 资源",
+      "resource": "算力卡资源",
+      "rdmaReady": "已就绪",
       "taints": "污点",
       "conditions": "Conditions",
       "namespace": "命名空间",
       "pod": "Pod"
     },
     "empty": "没有符合条件的节点"
+  },
+  "gpus": {
+    "title": "算力卡",
+    "description": "选择型号查看算力卡规格、容量分配、节点分布与占用工作负载。",
+    "modelSearch": "搜索型号 / 厂商 / 架构",
+    "search": "搜索节点、IP 或 Pod",
+    "basicInfo": "基本信息",
+    "deviceDetails": "设备明细",
+    "expandModels": "展开型号列表",
+    "collapseModels": "收起型号列表",
+    "scope": {
+      "all": "全量",
+      "available": "可用"
+    },
+    "caps": {
+      "wholeCard": "整卡调度"
+    },
+    "summary": {
+      "usage": "用量",
+      "used": "占用",
+      "free": "空闲",
+      "capacity": "分布",
+      "nodes": "节点",
+      "largest": "最大空位",
+      "state": "状态",
+      "abnormal": "异常",
+      "workloads": "负载",
+      "driver": "驱动"
+    },
+    "state": {
+      "hasFree": "有空位",
+      "full": "已占满"
+    },
+    "tabs": {
+      "byNode": "按节点分布",
+      "workloads": "占用工作负载"
+    },
+    "kpi": {
+      "total": "总算力卡",
+      "acrossNodes": "分布于 {n} 个节点",
+      "free": "空闲算力卡",
+      "used": "已分配",
+      "utilization": "分配率 {pct}%",
+      "models": "卡型号",
+      "largestInline": "单节点最大空位 {n} 张"
+    },
+    "columns": {
+      "model": "型号",
+      "vendor": "厂商",
+      "node": "所属节点",
+      "deviceState": "设备状态",
+      "modelMode": "型号 / 整卡分布",
+      "resource": "资源名",
+      "vram": "单卡显存",
+      "total": "卡数",
+      "free": "空闲",
+      "allocation": "卡分配",
+      "allocatedCards": "占用卡数",
+      "driver": "驱动 / 运行时"
+    },
+    "detail": {
+      "specs": "硬件规格",
+      "family": "架构家族"
+    },
+    "empty": "没有符合条件的算力卡"
   },
   "profile": {
     "token": {
@@ -874,6 +975,23 @@
     "title": "站点配置",
     "description": "这个集群的部署规则：模型从哪来、chart 和镜像从哪拉、路由和伸缩接到哪里。部署表单里不必重复填写这些。",
     "edit": "编辑",
+    "editYaml": "编辑 YAML",
+    "settings": "设置",
+    "categoriesTitle": "配置分类",
+    "tabAll": "全部",
+    "searchPlaceholder": "搜索配置项或值...",
+    "clearSearch": "清除搜索",
+    "count": "共 {count} 项",
+    "noResults": "没有匹配的配置项",
+    "categories": {
+      "placement": "调度与资源",
+      "catalog": "目录与模型",
+      "deploy": "部署参数",
+      "defaults": "功能默认值",
+      "routing": "路由与鉴权",
+      "scaling": "缓存与伸缩",
+      "other": "其他"
+    },
     "editTitle": "编辑站点配置",
     "editDescription": "保存前服务端会先校验，解析失败不会写入。",
     "source": "来源：{source}",
@@ -1133,5 +1251,197 @@
     "standalone": "独立服务",
     "referenced": "被实验引用",
     "owned": "实验所属服务"
+  },
+  "wizard": {
+    "title": "创建推理服务",
+    "description": "按步骤配置模型、运行资源、KV 缓存、弹性 SLO 与路由保障，并支持实时编辑 Helm YAML。",
+    "editYaml": "编辑 YAML",
+    "stepperLabel": "创建推理服务步骤",
+    "stripSubtitle": "Swiss Helm 部署参数",
+    "switchClassic": "使用原版部署表单",
+    "overrideCount": "{n} 项修改",
+    "prev": "上一步",
+    "next": "下一步",
+    "submit": "创建推理服务",
+    "steps": {
+      "basics": "选择模型与配方",
+      "runtime": "运行与资源",
+      "cache": "KV 缓存加速",
+      "scale": "弹性与 SLO",
+      "operations": "访问与运行保障",
+      "review": "检查并创建"
+    },
+    "basics": {
+      "sectionIdentity": "部署基本信息",
+      "serviceName": "服务名称",
+      "serviceNameHint": "同时用作 Helm Release 名称。",
+      "sectionModel": "选择模型",
+      "changeModel": "更换模型",
+      "searchModels": "搜索模型名称、系列或仓库...",
+      "loadingModels": "正在加载模型库...",
+      "noModels": "没有匹配的模型，请更换关键词。",
+      "variantCount": "{n} 个配方",
+      "sectionLoading": "模型加载"
+    },
+    "recipes": {
+      "title": "部署配方",
+      "search": "搜索配方、引擎或 GPU 型号",
+      "count": "{shown} / {total} 个配方",
+      "selected": "已选择配方",
+      "current": "当前",
+      "changeVersion": "切换版本",
+      "empty": "请先在左侧选择模型，查看该模型的可用配方。",
+      "fit": "匹配节点：{matching} / 需要 {needed}"
+    },
+    "detail": {
+      "title": "配方详情",
+      "empty": "在左侧选择模型与配方后，在此查看详情与版本信息。",
+      "sectionVersion": "版本选择"
+    },
+    "topology": {
+      "single": "单机实例",
+      "multi_node": "跨节点实例",
+      "pd_distributed": "PD 分离",
+      "pd_colocated": "PD 同机"
+    },
+    "topologyDesc": {
+      "single": "单个 Pod 加载完整模型，可使用多张加速卡。",
+      "multi_node": "一组 Pod 通过 LeaderWorkerSet 协同运行一个模型实例。",
+      "pd_distributed": "Prefill 与 Decode 分组部署，按完整切片独立扩容。",
+      "pd_colocated": "Prefill、Decode 与 Router 在同一 Pod 内混布运行。"
+    },
+    "runtime": {
+      "sectionTopology": "资源与拓扑",
+      "replicasByScaler": "已开启自动扩缩容，实例上下限在「弹性与 SLO」中设置。",
+      "sectionEngine": "运行时与引擎",
+      "engineImage": "运行镜像",
+      "doneEdit": "完成",
+      "sectionScheduling": "调度、容忍与安装选项",
+      "chartDefault": "跟随 Chart 默认",
+      "priorityClassHint": "Kubernetes 优先级类（PriorityClass），决定资源紧张时的调度排队与抢占权重。",
+      "schedulerHint": "负责将推理服务 Pod 分配到 GPU 节点的 Kubernetes 调度器（如 volcano 或 default-scheduler）。"
+    },
+    "cache": {
+      "sectionTitle": "KV 缓存层级",
+      "description": "选择请求 KV 数据保留层级；本机内存与共享存储为互斥卸载模式。",
+      "tiers": {
+        "gpu": {
+          "label": "仅显存",
+          "desc": "不启用主机内存或共享存储 KV 卸载。"
+        },
+        "host": {
+          "label": "本机内存",
+          "desc": "扩展到当前节点的主机内存作为二级 KV 缓存。"
+        },
+        "shared": {
+          "label": "共享存储",
+          "desc": "在主机内存基础上接入共享 KV 存储后端。"
+        }
+      },
+      "hostBudgetGb": "主机内存缓存预算（GB）",
+      "hostBudgetHint": "不填时由 SGLang 按 GPU 显存池的 2.0 倍自动分配（且不超过主机可用内存的 80%）；填入正整数则固定容量。",
+      "hostBudgetAuto": "自动（默认 2× GPU 显存池，≤ 80% 主机内存）",
+      "hostBudgetAutoShort": "自动（2× 显存池）",
+      "vllmSegmentSize": "每引擎主机缓存预算",
+      "vllmSegmentHint": "MooncakeStore 节点内存预算，例如 64GB。",
+      "storageBackend": "共享存储后端",
+      "storageBackendHint": "仅展示当前站点配置或配方已接入的共享 KV 存储后端。",
+      "mooncakeMaster": "Mooncake Master 地址",
+      "mooncakeMasterHint": "留空沿用站点或配方配置的 Mooncake Master 地址。",
+      "unconfiguredBadge": "未配置",
+      "unconfiguredDesc": "当前站点与配方未配置共享 KV 存储服务，请先在「站点配置」中接入，或使用仅显存 / 本机内存。",
+      "vllmUnsupportedBadge": "暂不支持",
+      "vllmUnsupportedDesc": "vLLM 引擎暂不支持共享存储 KV 卸载，请使用仅显存或本机内存。",
+      "pdColocateBadge": "不支持",
+      "pdColocateDesc": "PD 混部形态暂不支持共享存储 KV 卸载。"
+    },
+    "scale": {
+      "sectionElasticity": "弹性策略",
+      "fixedTitle": "固定实例数",
+      "fixedDesc": "按明确副本数保持固定规模，适合基准对照或独占场景。",
+      "autoTitle": "自动扩缩容",
+      "autoDesc": "通过 LLMScaler 根据负载在副本上下限间动态扩缩容。",
+      "pdUnsupported": "PD 分离形态由 PD 弹性控制器管理，此处使用固定规模。",
+      "sectionSlo": "服务等级目标 SLO",
+      "ttftMs": "首 Token 延迟目标（ms）",
+      "tpotMs": "输出 Token 间隔目标（ms）",
+      "optionalHint": "留空则不额外写入阈值，部署后仍可在详情页调整。"
+    },
+    "operations": {
+      "sectionAccess": "访问与路由",
+      "sectionGuards": "运行保障",
+      "hangWatcher": "卡死检测与恢复",
+      "hangWatcherHint": "开启后由 Hang Watcher 接管引擎存活检查。",
+      "graceBudget": "优雅退出预算",
+      "preStop": "退出前摘流与排空",
+      "endpointSyncSeconds": "摘流等待（秒）",
+      "drainSeconds": "请求排空（秒）",
+      "shutdownReserveSeconds": "引擎退出预留（秒）",
+      "terminationGraceSeconds": "Pod 退出宽限期（秒）",
+      "minGraceHint": "当前最小退出预算为 {seconds} 秒，宽限期应不小于该值。"
+    },
+    "yaml": {
+      "title": "YAML 配置",
+      "description": "对照 Chart 默认配置编辑自定义覆盖 YAML，右侧实时预览合并后的最终配置。",
+      "defaults": "默认配置",
+      "custom": "自定义配置",
+      "final": "最终配置",
+      "editable": "可编辑",
+      "fixToPreview": "修正 YAML 语法后显示最终配置。",
+      "apply": "应用 YAML 并返回表单"
+    },
+    "preflight": {
+      "title": "本地配置检查",
+      "passed": "检查通过",
+      "blocked": "{n} 项阻断",
+      "identity": "部署上下文",
+      "inputs": "必填输入项",
+      "operations": "路由与恢复设置",
+      "modelMissing": "请先选择模型和部署配方。",
+      "serviceInvalid": "服务名称格式不符合 DNS-1035 规则。",
+      "inputsMissing": "存在未填写的必填变体输入项。",
+      "recoveryInvalid": "生成中断恢复配置不完整，请返回检查。",
+      "routingInvalid": "路由参数或亲和性配置存在格式错误。",
+      "ready": "已就绪",
+      "ok": "查看",
+      "fix": "去修改"
+    },
+    "review": {
+      "notComposed": "尚未生成部署计划，点击右侧按钮生成并预览差异。"
+    },
+    "summary": {
+      "stepTitle": "{step}摘要",
+      "deployTitle": "部署摘要",
+      "unset": "未设置",
+      "namespace": "命名空间",
+      "model": "模型",
+      "variant": "部署配方",
+      "engine": "推理引擎",
+      "chart": "Chart",
+      "method": "安装方式",
+      "topology": "部署形态",
+      "gpu": "加速卡规格",
+      "replicas": "实例规模",
+      "image": "运行镜像",
+      "compileCache": "编译缓存",
+      "kvTier": "KV 缓存层级",
+      "kvHostBudget": "主机缓存预算",
+      "kvBackend": "共享存储后端",
+      "scaler": "自动扩缩容",
+      "slo": "SLO 要求",
+      "ttft": "首 Token 延迟",
+      "tpot": "Token 间隔",
+      "route": "网关路由",
+      "cart": "前缀路由 CART",
+      "recovery": "中断恢复",
+      "hangWatcher": "卡死检测",
+      "grace": "退出宽限期",
+      "overrides": "YAML 覆盖项"
+    },
+    "discard": {
+      "title": "放弃未保存的推理服务配置？",
+      "description": "当前向导中已填写的参数将被清空。",
+      "confirm": "放弃并关闭"
+    }
   }
 }

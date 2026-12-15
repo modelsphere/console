@@ -52,9 +52,9 @@ const (
 	probeTimeout       = 5 * time.Second
 )
 
-func newModelIndex(log *slog.Logger) *modelIndex {
+func newModelIndex(log *slog.Logger, transport http.RoundTripper) *modelIndex {
 	return &modelIndex{
-		client:   &http.Client{Timeout: probeTimeout},
+		client:   &http.Client{Timeout: probeTimeout, Transport: transport},
 		log:      log,
 		now:      time.Now,
 		backends: map[string]*catalog{},

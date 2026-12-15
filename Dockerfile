@@ -62,9 +62,16 @@ RUN set -eu ; \
       -ldflags="-s -w" \
       -o /out/console ./cmd/console
 
+ARG HELM_VERSION=v3.16.3
+RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" \
+      | tar -xz -C /tmp \
+    && mv "/tmp/linux-${TARGETARCH}/helm" /out/helm \
+    && chmod 0755 /out/helm
+
 # --- 3. runtime ------------------------------------------------------------
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/console /console
+COPY --from=build /out/helm /usr/local/bin/helm
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/console"]

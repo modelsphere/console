@@ -45,12 +45,16 @@ func (s *Server) pluginIndex() []pluginManifest {
 	}
 	for _, entry := range s.plugins.Entries() {
 		meta := entry.Plugin.Status.PluginMeta
+		fs := entry.Plugin.Status.FrontendStatus
+		if meta == nil || fs == nil || !fs.Distributed || fs.EntryURL == "" {
+			continue
+		}
 		baseURL := pluginAssetBaseURL(entry)
 		manifest := pluginManifest{
 			ID:      meta.Name,
 			Group:   meta.Group,
 			Version: meta.Version,
-			Entry:   entry.Plugin.Status.FrontendStatus.EntryURL,
+			Entry:   fs.EntryURL,
 		}
 		if _, ok := entry.Files["candidates.json"]; ok {
 			manifest.Candidates = baseURL + "/candidates.json"

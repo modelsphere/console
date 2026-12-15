@@ -37,6 +37,8 @@ export interface PluginBuildOptions {
   entry?: string
   /** 产物目录，默认 frontend（server.js 热加载与 helm package 都读这里） */
   outDir?: string
+  /** Directory containing Chart.yaml; defaults to the current working directory (e.g. "../deploy/helm/<name>"). */
+  chartDir?: string
   /**
    * 类清单的扫描目录，默认 src。**只扫自己**：扫到别的插件 / node_modules 就等于替别人报类。
    * 传 `false` 关掉 —— 只有确实没有一行 JSX 的纯逻辑插件才该这么做。
@@ -127,7 +129,8 @@ const sharedReactOptions: NonNullable<Options['esbuildOptions']> = (options) => 
 export function definePluginConfig(opts: PluginBuildOptions) {
   const outDir = opts.outDir ?? 'frontend'
   const root = process.cwd()
-  const chartVersion = readChartVersion(root, opts.name)
+  const chartRoot = opts.chartDir ? path.resolve(root, opts.chartDir) : root
+  const chartVersion = readChartVersion(chartRoot, opts.name)
   const userOnSuccess = opts.tsup?.onSuccess
   const { define: userDefine, ...restTsupOverrides } = opts.tsup ?? {}
   return defineConfig({

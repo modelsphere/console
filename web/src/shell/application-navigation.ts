@@ -49,7 +49,7 @@ export function applicationNavigation(modules: ConsoleModule[], has: (permission
     return target ? [{ ...application, to: target.to, paths: applicationPaths(modules, entries, placements, application.id) }] : [];
   });
   const applications: ApplicationItem[] = installed.length ? [{
-    id: "console", ns: "shell", scope: "console", label: "Console", icon: Boxes, to: "/", paths: ["/", ...applicationPaths(modules, entries, placements, "console")],
+    id: "console", ns: "shell", scope: "console", label: "ModelSphere", icon: Boxes, to: "/", paths: ["/", ...applicationPaths(modules, entries, placements, "console")],
   }, ...installed] : [];
   const activeID = activeApplication(applications, pathname) ?? "console";
   const groups = navigationGroups(placements.filter(placement => placement.application === activeID), entries, has);

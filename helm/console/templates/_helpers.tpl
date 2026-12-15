@@ -17,9 +17,25 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
+{{- /* Reserved exclusively for the main Console Deployment, Service, PDB, and
+       ServiceMonitor. Auxiliary workloads (such as ChartMuseum) must define their
+       own selector labels so Kubernetes Service subset-matching cannot route
+       Console traffic to them. */ -}}
 {{- define "console.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "console.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{- define "console.chartmuseum.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "console.name" . }}-chartmuseum
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: chartmuseum
+{{- end -}}
+
+{{- define "console.chartmuseum.labels" -}}
+{{ include "console.chartmuseum.selectorLabels" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
 {{- define "console.serviceAccountName" -}}

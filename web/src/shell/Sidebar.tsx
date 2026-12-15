@@ -8,7 +8,7 @@ import { navLabel, useT } from "./i18n";
 
 const ITEM_BASE = "flex items-center gap-3 rounded-lg px-3 text-sm transition-colors";
 const itemSize = (board: boolean) => (board ? "py-2.5 font-medium" : "py-2");
-const ITEM_IDLE = "text-foreground/80 hover:bg-accent hover:text-foreground";
+const ITEM_IDLE = "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
 const ITEM_ACTIVE = "bg-primary/10 text-primary";
 
 // Accordion mode initially opens the group containing the current route.
@@ -74,7 +74,7 @@ function CollapsedGroup({ group, activeItem, showTitle }: { group: NavGroup; act
   const items = flattenNavItems(group.items);
   const first = items[0];
   if (!first) return null;
-  const Icon = first.icon;
+  const Icon = group.icon ?? first.icon;
   const label = group.title ? navLabel(t, group.ns, "group", group.title, group.title) : navLabel(t, first.ns, "menu", first.key, first.label);
   const active = activeItem && items.includes(activeItem);
   return (
@@ -107,16 +107,20 @@ function CollapsedGroup({ group, activeItem, showTitle }: { group: NavGroup; act
 
 function SidebarGroup({ group, board, expanded, activeItem, onToggle }: { group: NavGroup; board: boolean; expanded: boolean; activeItem?: NavItem; onToggle: () => void }) {
   const t = useT("shell");
+  const Icon = group.icon ?? flattenNavItems(group.items)[0]?.icon;
   return (
     <div className="mb-1">
       <button type="button" onClick={onToggle} aria-expanded={expanded}
-        className={`flex w-full items-center justify-between rounded-lg px-3 text-sm transition-colors hover:bg-accent ${itemSize(board)} text-muted-foreground`}>
-        <span>{navLabel(t, group.ns, "group", group.title!, group.title!)}</span>
-        <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />
+        className={`flex w-full items-center justify-between rounded-lg px-3 text-sm transition-colors ${itemSize(board)} ${ITEM_IDLE}`}>
+        <span className="flex min-w-0 items-center gap-3">
+          {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          <span className="truncate">{navLabel(t, group.ns, "group", group.title!, group.title!)}</span>
+        </span>
+        <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />
       </button>
       <div className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} inert={!expanded}>
         <div className="overflow-hidden">
-          <div className="pl-4"><SidebarItems items={group.items} activeItem={activeItem} board={board} /></div>
+          <div className="mt-0.5 space-y-0.5 pl-4"><SidebarItems items={group.items} activeItem={activeItem} board={board} /></div>
         </div>
       </div>
     </div>

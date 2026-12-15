@@ -1,0 +1,131 @@
+{{- if .Values.chartmuseum.enabled }}
+{{- $name := printf "%s-chartmuseum" (include "console.fullname" .) -}}
+{{- $seedImg := .Values.chartmuseum.seedImage -}}
+{{- if .Values.chartmuseum.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ .Values.chartmuseum.persistence.accessMode | default "ReadWriteOnce" }}
+  {{- if .Values.chartmuseum.persistence.storageClass }}
+  storageClassName: {{ .Values.chartmuseum.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.chartmuseum.persistence.size | default "5Gi" }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "console.chartmuseum.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "console.chartmuseum.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        fsGroup: 1000
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $seedImg }}
+      initContainers:
+        # Incrementally copy baked charts missing from storage without overwriting uploaded plugins.
+        - name: seed-charts
+          image: {{ $seedImg | quote }}
+          command:
+            - sh
+            - -c
+            - |
+              added=0
+              if [ -d /charts ]; then
+                for f in /charts/*.tgz; do
+                  [ -e "$f" ] || continue
+                  base=$(basename "$f")
+                  if [ ! -e "/storage/$base" ]; then
+                    cp "$f" "/storage/$base" && added=1 && echo "seeded $base"
+                  fi
+                done
+              fi
+              if [ "$added" = "1" ]; then
+                rm -f /storage/index-cache.yaml
+              fi
+              chown -R 1000:0 /storage && chmod -R g+w /storage
+          volumeMounts:
+            - name: charts-data
+              mountPath: /storage
+      {{- end }}
+      containers:
+        - name: chartmuseum
+          image: "{{ .Values.chartmuseum.image.repository }}:{{ .Values.chartmuseum.image.tag }}"
+          imagePullPolicy: {{ .Values.chartmuseum.image.pullPolicy }}
+          args:
+            - --storage=local
+            - --storage-local-rootdir=/charts
+            - --port=8080
+            - --depth=0
+            - --allow-overwrite
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          {{- with .Values.chartmuseum.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: charts-data
+              mountPath: /charts
+      volumes:
+        - name: charts-data
+          {{- if .Values.chartmuseum.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.chartmuseum.service.type | default "ClusterIP" }}
+  selector:
+    {{- include "console.chartmuseum.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.chartmuseum.service.port | default 8080 }}
+      targetPort: http
+{{- end }}

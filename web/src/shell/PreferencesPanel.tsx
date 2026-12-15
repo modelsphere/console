@@ -248,6 +248,9 @@ function LayoutThumb({ variant }: { variant: LayoutType }) {
   )
 }
 
+// Layout switching is locked to mixed-nav for now; keep the switcher code gated so it can be restored cleanly later.
+const SHOW_LAYOUT_SWITCHER = false
+
 const LAYOUTS: { value: LayoutType; labelKey: string; hintKey: string }[] = [
   { value: 'mixed-nav', labelKey: 'preferences.layoutMixedNav', hintKey: 'preferences.layoutMixedNavTip' },
   { value: 'classic', labelKey: 'preferences.layoutClassic', hintKey: 'preferences.layoutClassicTip' },
@@ -434,6 +437,7 @@ export function PreferencesPanel({
             </Block>
             </TabsContent>
             <TabsContent value="layout" className="mt-0 flex-1 overflow-auto px-4 py-1">
+            {SHOW_LAYOUT_SWITCHER && (
             <Block title={t('preferences.layout')}>
               <TooltipProvider delay={200}>
               <div className="grid grid-cols-3 justify-items-center gap-x-2 gap-y-3">
@@ -457,7 +461,8 @@ export function PreferencesPanel({
               </div>
               </TooltipProvider>
             </Block>
-            {boardLayout && (
+            )}
+            {SHOW_LAYOUT_SWITCHER && boardLayout && (
             <Block title={t('preferences.palette')}>
               <TooltipProvider delay={200}>
                 <div className="grid grid-cols-3 justify-items-center gap-x-2 gap-y-3">

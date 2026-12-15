@@ -4,6 +4,14 @@ import * as ReactJSXDevRuntime from "react/jsx-dev-runtime";
 import * as Router from "react-router";
 import * as Query from "@tanstack/react-query";
 import * as ui from "@modelsphere/ui";
+import * as CodeMirrorBase from "codemirror";
+import * as CodeMirrorState from "@codemirror/state";
+import * as CodeMirrorView from "@codemirror/view";
+import * as CodeMirrorCommands from "@codemirror/commands";
+import * as CodeMirrorLanguage from "@codemirror/language";
+import * as CodeMirrorLangYaml from "@codemirror/lang-yaml";
+import * as LezerHighlight from "@lezer/highlight";
+import { YamlEditor } from "@/components/YamlEditor";
 import { apiFetch, type Me } from "@/shell/api";
 import { useAuth } from "@/shell/auth";
 import { usePermissions } from "@/shell/permissions";
@@ -34,9 +42,18 @@ function navigate(path: string) {
 export function createGlobalHost() {
   const registration = createRegistration();
   const getScope = () => registration.getScope(window.location.pathname);
+  const CodeMirror = {
+    codemirror: CodeMirrorBase,
+    state: CodeMirrorState,
+    view: CodeMirrorView,
+    commands: CodeMirrorCommands,
+    language: CodeMirrorLanguage,
+    langYaml: CodeMirrorLangYaml,
+    lezerHighlight: LezerHighlight,
+  };
   const host = {
     VERSION: "1.0.1", React, ReactJSXRuntime, ReactJSXDevRuntime, ...registration.sdk, apiClient, navigate, ui,
-    business: { console: { Router, Query, i18n, apiFetch, useAuth, usePermissions } },
+    business: { console: { Router, Query, i18n, apiFetch, useAuth, usePermissions, CodeMirror, YamlEditor } },
     get ScopeContext() { const context = getScope(); return { scope: context.scope, cluster: context.scope === "cluster" ? context.value : "", workspace: "", project: "" }; },
     get scope() { return getScope().scope; },
     get scopeValue() { return getScope().value; },

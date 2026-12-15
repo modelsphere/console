@@ -1,7 +1,24 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const HOST_SURFACES = { "react-router": "business.console.Router", "@tanstack/react-query": "business.console.Query", "@modelsphere/ui": "ui" };
+export const HOST_SURFACES = {
+  "react-router": "business.console.Router",
+  "@tanstack/react-query": "business.console.Query",
+  "@modelsphere/ui": "ui",
+  codemirror: "business.console.CodeMirror.codemirror",
+  "@codemirror/state": "business.console.CodeMirror.state",
+  "@codemirror/view": "business.console.CodeMirror.view",
+  "@codemirror/commands": "business.console.CodeMirror.commands",
+  "@codemirror/language": "business.console.CodeMirror.language",
+  "@codemirror/lang-yaml": "business.console.CodeMirror.langYaml",
+  "@lezer/highlight": "business.console.CodeMirror.lezerHighlight",
+} as const;
+
+const sharedSurfaceFilter = new RegExp(
+  `^(${Object.keys(HOST_SURFACES)
+    .map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|")})$`,
+);
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -28,10 +45,16 @@ export function sharedNames(source: string, typescript: typeof import("typescrip
 
 export function sharedImports(source: string, typescript: typeof import("typescript")): NonNullable<import("tsup").Options["esbuildPlugins"]>[number] {
   const names = sharedNames(source, typescript);
-  return { name: "modelsphere-shared-host", setup(build) {
-    build.onResolve({ filter: /^(react-router|@tanstack\/react-query|@modelsphere\/ui)$/ }, ({ path: name }) => ({ path: name, namespace: "modelsphere-shared-host" }));
-    build.onLoad({ filter: /.*/, namespace: "modelsphere-shared-host" }, ({ path: name }) => ({
-      contents: `const shared=(window.__MODELSPHERE_SDK__ || window.__GLOBAL_SDK__ || window.__RISE_SDK__).${HOST_SURFACES[name as keyof typeof HOST_SURFACES]};\n` + [...names[name]].sort().map((key) => `export const ${key}=shared.${key};`).join("\n"), loader: "js",
-    }));
-  } };
+  return {
+    name: "modelsphere-shared-host",
+    setup(build) {
+      build.onResolve({ filter: sharedSurfaceFilter }, ({ path: name }) => ({ path: name, namespace: "modelsphere-shared-host" }));
+      build.onLoad({ filter: /.*/, namespace: "modelsphere-shared-host" }, ({ path: name }) => ({
+        contents:
+          `const shared=(window.__MODELSPHERE_SDK__ || window.__GLOBAL_SDK__ || window.__RISE_SDK__).${HOST_SURFACES[name as keyof typeof HOST_SURFACES]};\n` +
+          [...names[name]].sort().map((key) => `export const ${key}=shared.${key};`).join("\n"),
+        loader: "js",
+      }));
+    },
+  };
 }

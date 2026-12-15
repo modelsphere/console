@@ -2,13 +2,11 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -17,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/modelsphere/console/internal/cluster"
 	"github.com/modelsphere/console/internal/iam"
@@ -30,13 +27,12 @@ type transportPool struct {
 }
 
 func (p *transportPool) get(upstream iam.ReverseProxyUpstream, kube *cluster.Kube) (http.RoundTripper, error) {
-	svc, ns, isClusterSvc := cluster.ParseClusterServiceHost(upstream.Host)
-	useTunnel := isClusterSvc && kube != nil && !kube.InCluster() && kube.RESTConfig() != nil
+	local := kube != nil && !kube.InCluster() && kube.RESTConfig() != nil
 
-	if !useTunnel && !upstream.InsecureSkipVerify && upstream.CABundle == "" {
-		return http.DefaultTransport, nil
+	if !local && !upstream.InsecureSkipVerify && upstream.CABundle == "" {
+		return cluster.NewServiceTransport(kube, nil), nil
 	}
-	key := fmt.Sprintf("%t:%s/%s:%d:%t:%s", useTunnel, ns, svc, upstream.Port, upstream.InsecureSkipVerify, upstream.CABundle)
+	key := fmt.Sprintf("%t:%s:%d:%t:%s", local, upstream.Host, upstream.Port, upstream.InsecureSkipVerify, upstream.CABundle)
 	p.mu.RLock()
 	if rt, ok := p.cache[key]; ok {
 		p.mu.RUnlock()
@@ -63,29 +59,7 @@ func (p *transportPool) get(upstream iam.ReverseProxyUpstream, kube *cluster.Kub
 		}
 	}
 
-	rt := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     !useTunnel,
-		MaxIdleConns:          100,
-		MaxIdleConnsPerHost:   100,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		TLSClientConfig:       tlsCfg,
-	}
-	if useTunnel {
-		// Dial directly into the cluster Service through K8s SPDY port-forward
-		// without routing 127.0.0.1 through HTTP_PROXY.
-		rt.Proxy = nil
-		targetPort := upstream.Port
-		rt.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return kube.DialClusterService(ctx, ns, svc, targetPort)
-		}
-	}
+	rt := cluster.NewServiceTransport(kube, tlsCfg)
 	p.mu.Lock()
 	if p.cache == nil {
 		p.cache = map[string]http.RoundTripper{}

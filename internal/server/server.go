@@ -37,15 +37,17 @@ type Server struct {
 	store  *iam.Store
 	authz  *iam.Authorizer
 
-	router   *router.Router
-	registry *prometheus.Registry
-	models   *modelIndex
+	router           *router.Router
+	registry         *prometheus.Registry
+	models           *modelIndex
+	gatewayTransport http.RoundTripper
 
 	targetsOnce sync.Once
 	targets     map[string]targetResolver
 
 	draining          atomic.Bool
 	plugins           PluginRegistry
+	stackOps          StackOps
 	proxyTransports   transportPool
 	sessionRouterOnce sync.Once
 	sessionRouter     *router.Router
@@ -63,7 +65,8 @@ type PluginRegistry interface {
 func New(cfg *config.Config, kube *cluster.Kube, log *slog.Logger, version string) *Server {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	return &Server{cfg: cfg, kube: kube, log: log, version: version, registry: reg, models: newModelIndex(log)}
+	gwTransport := cluster.NewServiceTransport(kube, nil)
+	return &Server{cfg: cfg, kube: kube, log: log, version: version, registry: reg, gatewayTransport: gwTransport, models: newModelIndex(log, gwTransport)}
 }
 
 // SetWeb installs the SPA filesystem. Without one, console is API only.
@@ -96,6 +99,7 @@ func (s *Server) EnableRouter(store *router.Store) {
 	}
 	s.router = router.New(store, backend, maxBody, s.log, s.registry)
 	s.router.SetSessionAuth(s.v1SessionAuth)
+	s.router.SetTransport(s.gatewayTransport)
 }
 
 // MetricsHandler serves the Prometheus metrics, on their own listener.
@@ -140,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("DELETE /oapis/iam.theriseunion.io/v1alpha1/iamrolebindings/{name}", s.handleDeleteRoleBinding)
 
 		mux.HandleFunc("GET /oapis/iam.theriseunion.io/v1alpha1/loginrecords", s.handleListLoginRecords)
+		s.mountStackOps(mux)
 
 		// Control-plane backends are served exclusively via ReverseProxy CRs;
 		// inference data plane is unified under /v1/* with router metadata under

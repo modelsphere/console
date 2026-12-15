@@ -40,4 +40,20 @@ describe("SiteProfilePage inputs", () => {
     expect(html).toContain("&quot;8000&quot;");
     expect(html).not.toContain("[object Object]");
   });
+
+  it("renders the category sidebar, search toolbar, inline default switches, and per-row settings actions", () => {
+    const html = renderProfile({
+      name: "prod",
+      namespace: "models",
+      model: { pathTemplate: "/m/{{name}}" },
+    });
+    expect(html).toContain('data-category=""');
+    expect(html).toContain('data-category="placement"');
+    expect(html).toContain('data-category="defaults"');
+    expect(html).toContain('data-config-key="placement"');
+    expect(html).toContain('data-config-key="defaults.cart"');
+    expect(html).toContain('role="switch"');
+    expect(html).toContain("编辑 YAML");
+    expect(html).toContain("设置");
+  });
 });

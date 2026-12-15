@@ -19,15 +19,15 @@ export function Instances({ status: s, onLogs }: { status: ReleaseStatus; onLogs
         </div>
       ),
     },
-    { key: "phase", title: t("instances.columns.phase"), width: 110 },
+    { key: "phase", title: t("instances.columns.phase"), width: 112 },
     {
       key: "ready",
       title: t("instances.columns.ready"),
-      width: 100,
+      width: 96,
       render: (pod) => <Badge variant={pod.ready ? "success" : "secondary"}>{t(pod.ready ? "instances.ready" : "instances.notReady")}</Badge>,
     },
-    { key: "restarts", title: t("instances.columns.restarts"), width: 100, align: "right", render: (pod) => <span className="tabular-nums">{pod.restarts}</span> },
-    { key: "node", title: t("instances.columns.node"), width: 200, render: (pod) => pod.node || "-" },
+    { key: "restarts", title: t("instances.columns.restarts"), width: 96, render: (pod) => <span className="tabular-nums">{pod.restarts}</span> },
+    { key: "node", title: t("instances.columns.node"), width: 180, render: (pod) => pod.node || "-" },
     { key: "ageSeconds", title: t("instances.columns.age"), width: 100, render: (pod) => <span className="tabular-nums">{age(pod.ageSeconds)}</span> },
   ];
 

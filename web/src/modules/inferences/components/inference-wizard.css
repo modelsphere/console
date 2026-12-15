@@ -1,0 +1,283 @@
+@layer components {
+  .ms-wizard-sheet {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--card);
+    color: var(--card-foreground);
+  }
+
+  .ms-wizard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 60px;
+    padding: 0.875rem 3.5rem 0.875rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-yaml-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 9999px;
+    background: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .ms-wizard-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: safe center;
+    gap: 0.125rem;
+    min-height: 52px;
+    padding: 0.5rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.375rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    transition: color 120ms ease, background-color 120ms ease;
+    cursor: pointer;
+  }
+
+  .ms-wizard-step:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+
+  .ms-wizard-step:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .ms-wizard-step[data-state="active"] {
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  .ms-wizard-step[data-state="done"] {
+    color: var(--foreground);
+  }
+
+  .ms-wizard-step-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-step[data-state="active"] .ms-wizard-step-badge {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .ms-wizard-step[data-state="done"] .ms-wizard-step-badge {
+    background: #16a34a;
+    color: #ffffff;
+  }
+
+  .ms-wizard-step-line {
+    width: 1rem;
+    height: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-step-line[data-done="true"] {
+    background: #16a34a;
+  }
+
+  .ms-wizard-body {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--surface-page, var(--muted));
+    padding: 1.25rem 1.5rem;
+  }
+
+  .ms-wizard-body[data-fill="true"] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .ms-wizard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  .ms-wizard-grid[data-fill="true"] {
+    flex: 1 1 0%;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  @media (min-width: 900px) {
+    .ms-wizard-grid {
+      grid-template-columns: minmax(0, 1fr) 310px;
+    }
+  }
+
+  .ms-wizard-grid-3 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    flex: 1 1 0%;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  @media (min-width: 1024px) {
+    .ms-wizard-grid-3 {
+      grid-template-columns: minmax(260px, 1.05fr) minmax(260px, 1fr) minmax(300px, 1.15fr);
+    }
+  }
+
+  .ms-wizard-col {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .ms-wizard-main {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .ms-wizard-aside {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .ms-wizard-choice-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.875rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--card);
+    text-align: left;
+    transition: border-color 120ms ease, background-color 120ms ease;
+    cursor: pointer;
+  }
+
+  .ms-wizard-choice-card:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--primary) 45%, var(--border));
+  }
+
+  .ms-wizard-choice-card[aria-pressed="true"],
+  .ms-wizard-choice-card[data-selected="true"] {
+    border-color: var(--primary);
+    background: color-mix(in oklab, var(--primary) 6%, var(--card));
+  }
+
+  .ms-wizard-choice-card:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .ms-wizard-yaml-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem;
+    height: 100%;
+    min-height: 440px;
+  }
+
+  @media (min-width: 1024px) {
+    .ms-wizard-yaml-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .ms-wizard-yaml-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--card);
+    overflow: hidden;
+  }
+
+  .ms-wizard-yaml-pane[data-editable="true"] {
+    border-color: color-mix(in oklab, var(--primary) 50%, var(--border));
+  }
+
+  .ms-wizard-yaml-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--muted);
+  }
+
+  .ms-wizard-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 68px;
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    flex-shrink: 0;
+  }
+
+  .ms-wizard-footer-group {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .ms-wizard-sheet [data-slot="tooltip-trigger"] {
+    padding: 3px;
+    margin: -3px;
+  }
+}

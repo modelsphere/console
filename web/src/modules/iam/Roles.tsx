@@ -69,7 +69,7 @@ export function Roles() {
   const rows = (data?.items ?? []).filter((r) => !query || r.name.toLowerCase().includes(query));
 
   const columns: ResourceColumn<Role>[] = [
-    { key: "name", title: t("roles.table.name"), width: 220, hideable: false, render: (r) => <span className="font-medium">{r.name}</span> },
+    { key: "name", title: t("roles.table.name"), width: 280, hideable: false, render: (r) => <span className="font-medium">{r.name}</span> },
     { key: "rules", title: t("roles.table.permissions"), render: (r) => <span className="text-muted-foreground">{summarize(t, r.rules)}</span> },
   ];
 
@@ -181,10 +181,10 @@ function CreateRoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
               <Label htmlFor="role-name">{t("roles.form.name")}</Label>
               <Input id="role-name" value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
-            <div className="rounded-lg border">
+            <div className="overflow-hidden rounded-lg border">
               <Table>
                 <TableHeader>
-                  <TableRow>
+                  <TableRow className="bg-surface-toolbar hover:bg-surface-toolbar">
                     <TableHead>{t("roles.form.resource")}</TableHead>
                     {VERBS.map((v) => (
                       <TableHead key={v} className="text-center">
@@ -195,7 +195,7 @@ function CreateRoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 </TableHeader>
                 <TableBody>
                   {RESOURCES.map((res) => (
-                    <TableRow key={res}>
+                    <TableRow key={res} className="[&>td]:h-11 [&>td]:py-2">
                       <TableCell>{t(`roles.resources.${res}`)}</TableCell>
                       {VERBS.map((v) => (
                         <TableCell key={v} className="text-center">

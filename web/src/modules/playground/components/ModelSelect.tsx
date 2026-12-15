@@ -3,22 +3,27 @@ import { Link } from "react-router";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@modelsphere/ui";
 import { api } from "@/modules/playground/api";
 import { useT } from "@/modules/playground/i18n";
-import type { NotReady, Target } from "@/modules/playground/targets";
+import { targetLabel, targetTitle, type NotReady, type Target } from "@/modules/playground/targets";
 
-// useModels lists the deployments, ready ones first; a target's id is its route.
+// useModels lists published model services and standalone deployments, ready ones first.
 export function useModels() {
   return useQuery({ queryKey: ["playground", "targets"], queryFn: api.targets, retry: false });
 }
 
-// useTarget is the deployment an id names, while it is still listed and ready.
+// useTarget is the service or deployment an id names, while it is still listed and ready.
 export function useTarget(id: string): Target | undefined {
   const models = useModels();
   return models.data?.find((m) => m.id === id && m.ready);
 }
 
-function catalogLine(m: Target): string {
-  if (!m.catalogModel) return "";
-  return [m.catalogModel + (m.version ? ` v${m.version}` : ""), m.variant].filter(Boolean).join(" · ");
+function subtitleLine(m: Target): string {
+  if (m.catalogModel) {
+    return [m.catalogModel + (m.version ? ` v${m.version}` : ""), m.variant].filter(Boolean).join(" · ");
+  }
+  if (m.kind === "fleet" && m.ready && m.route) {
+    return `route=${m.route}`;
+  }
+  return "";
 }
 
 export function ModelSelect({ id, value, onChange, className }: { id?: string; value: string; onChange: (model: string) => void; className?: string }) {
@@ -26,7 +31,7 @@ export function ModelSelect({ id, value, onChange, className }: { id?: string; v
   const models = useModels();
   const list = models.data ?? [];
   const anyReady = list.some((m) => m.ready);
-  const items = list.map((m) => ({ value: m.id, label: m.ready ? `${m.release} · ${m.model}` : m.release }));
+  const items = list.map((m) => ({ value: m.id, label: targetLabel(m) }));
   const placeholder = models.isLoading
     ? t("common:status.loading")
     : !list.length
@@ -41,18 +46,24 @@ export function ModelSelect({ id, value, onChange, className }: { id?: string; v
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        {list.map((m) => (
-          <SelectItem key={m.id} value={m.id} disabled={!m.ready}>
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate">
-                {m.release}
-                {m.ready ? <span className="ml-1.5 font-mono text-xs text-muted-foreground">model={m.model}</span> : null}
-              </span>
-              <span className="truncate text-xs text-muted-foreground">{catalogLine(m)}</span>
-              {m.ready ? null : <span className="text-xs text-muted-foreground">{reasonText(t, m.reason)}</span>}
-            </div>
-          </SelectItem>
-        ))}
+        {list.map((m) => {
+          const title = targetTitle(m);
+          const sub = subtitleLine(m);
+          return (
+            <SelectItem key={m.id} value={m.id} disabled={!m.ready}>
+              <div className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{title}</span>
+                  {m.ready && m.model && m.model !== title ? (
+                    <span className="truncate font-mono text-xs text-muted-foreground">model={m.model}</span>
+                  ) : null}
+                </span>
+                {sub ? <span className="truncate text-xs text-muted-foreground">{sub}</span> : null}
+                {m.ready ? null : <span className="text-xs text-muted-foreground">{reasonText(t, m.reason)}</span>}
+              </div>
+            </SelectItem>
+          );
+        })}
       </SelectContent>
     </Select>
   );
@@ -66,6 +77,8 @@ function reasonText(t: ReturnType<typeof useT>, r?: NotReady): string {
       return t("modelSelect.reason.notPublished", { route: r.route });
     case "notServing":
       return t("modelSelect.reason.notServing", { route: r.route });
+    case "stopped":
+      return t("modelSelect.reason.stopped");
     default:
       return "";
   }
@@ -95,7 +108,7 @@ export function NoModels({ className }: { className?: string }) {
         {models.data.map((m) => (
           <li key={m.id}>
             <Link to={detailPath(m)} className="text-primary underline-offset-4 hover:underline">
-              {m.release}
+              {targetTitle(m)}
             </Link>
             {": "}
             {reasonText(t, m.reason)}
@@ -106,7 +119,10 @@ export function NoModels({ className }: { className?: string }) {
   );
 }
 
-// The deployment's page in Model Serving (modules/inferences).
+// Links back to the fleet's or deployment's detail page.
 function detailPath(m: Target): string {
+  if (m.kind === "fleet" && m.fleetName) {
+    return `/inference-fleets/${encodeURIComponent(m.fleetName)}/details?${new URLSearchParams({ namespace: m.namespace })}`;
+  }
   return `/inferences/${encodeURIComponent(m.release)}/details?${new URLSearchParams({ namespace: m.namespace })}`;
 }

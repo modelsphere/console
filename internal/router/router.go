@@ -82,6 +82,14 @@ func (rt *Router) SetSessionAuth(fn SessionAuth) {
 	rt.sessionAuth = fn
 }
 
+// SetTransport sets the RoundTripper used to forward inference requests to the
+// gateway (for example, a cluster service tunnel in local kubeconfig mode).
+func (rt *Router) SetTransport(transport http.RoundTripper) {
+	if transport != nil {
+		rt.proxy.Transport = transport
+	}
+}
+
 // call is what the handler decided, for the proxy to act on.
 type call struct {
 	target *Target

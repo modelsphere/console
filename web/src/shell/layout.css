@@ -1,0 +1,19 @@
+@layer components {
+  .ms-shell-header {
+    position: relative;
+    z-index: 45;
+    display: flex;
+    height: 3.5rem;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.5rem;
+  }
+
+  @media (min-width: 640px) {
+    .ms-shell-header {
+      gap: 0.75rem;
+      padding-inline: 1rem;
+    }
+  }
+}

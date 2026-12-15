@@ -120,7 +120,7 @@ describe("uninstalling wins over the states a disappearing release would otherwi
 
 describe("tabs", () => {
   it("drops the plan when the release has none", () => {
-    expect(visibleTabs({ plan: false })).toEqual(["overview", "instances", "logs", "events", "resources", "check", "versions", "runs"]);
+    expect(visibleTabs({ plan: false })).toEqual(["overview", "instances", "logs", "events", "resources", "check", "versions"]);
   });
   it("falls back to the overview for a tab this release does not have", () => {
     const tabs = visibleTabs({ plan: true });

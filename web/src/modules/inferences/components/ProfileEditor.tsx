@@ -6,15 +6,15 @@ import { api, type ProfileResponse, type SiteProfile } from "@swiss/lib/api";
 import { markSetUp } from "@swiss/components/Session";
 import { useT } from "@/modules/inferences/i18n";
 import { profileErrors } from "@/modules/inferences/profile-lib";
-import { ProfileForm } from "@/modules/inferences/components/ProfileForm";
+import { ProfileForm, type ProfileSectionKey } from "@/modules/inferences/components/ProfileForm";
 import { checkCatalogChanges, listSecrets, syncCatalogTokens } from "@/modules/inferences/catalog-write-api";
 import { catalogChanges, catalogTokenKey, keepsToken } from "@/modules/inferences/catalog-write-lib";
 
 export type Mode = "form" | "yaml";
 
-export function useProfileEditor(profile: SiteProfile, yaml: string, onSaved: (r: ProfileResponse) => void) {
+export function useProfileEditor(profile: SiteProfile, yaml: string, onSaved: (r: ProfileResponse) => void, initialMode: Mode = "form") {
   const qc = useQueryClient();
-  const [mode, setMode] = useState<Mode>("form");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [form, setForm] = useState<SiteProfile>(profile);
   const [text, setText] = useState(yaml);
   const [submitted, setSubmitted] = useState(false);
@@ -87,16 +87,26 @@ export function useProfileEditor(profile: SiteProfile, yaml: string, onSaved: (r
   return { mode, setMode, form, setForm: changeForm, text, setText, submitted, save, submit, token, refused: Object.keys(refused), savedAnyway, dirty };
 }
 
-export function ProfileEditorBody({ editor, collapsible }: { editor: ReturnType<typeof useProfileEditor>; collapsible?: boolean }) {
+export function ProfileEditorBody({
+  editor,
+  collapsible,
+  section,
+}: {
+  editor: ReturnType<typeof useProfileEditor>;
+  collapsible?: boolean;
+  section?: ProfileSectionKey;
+}) {
   const t = useT();
   return (
     <div className="flex flex-col gap-4">
-      <Tabs value={editor.mode} onValueChange={(v) => editor.setMode(v as Mode)}>
-        <TabsList>
-          <TabsTrigger value="form">{t("profile.modes.form")}</TabsTrigger>
-          <TabsTrigger value="yaml">{t("profile.modes.yaml")}</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {!section && (
+        <Tabs value={editor.mode} onValueChange={(v) => editor.setMode(v as Mode)}>
+          <TabsList>
+            <TabsTrigger value="form">{t("profile.modes.form")}</TabsTrigger>
+            <TabsTrigger value="yaml">{t("profile.modes.yaml")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
       {editor.save.error && (
         <Alert variant="destructive">
           <TriangleAlert />
@@ -109,8 +119,8 @@ export function ProfileEditorBody({ editor, collapsible }: { editor: ReturnType<
           <AlertDescription>{t(editor.savedAnyway ? "profile.token.notSaved" : "profile.token.checkFailed", { catalogs: editor.refused.join(", ") })}</AlertDescription>
         </Alert>
       )}
-      {editor.mode === "form" ? (
-        <ProfileForm value={editor.form} onChange={editor.setForm} submitted={editor.submitted} collapsible={collapsible} token={editor.token} />
+      {editor.mode === "form" || section ? (
+        <ProfileForm value={editor.form} onChange={editor.setForm} submitted={editor.submitted} collapsible={collapsible} token={editor.token} section={section} />
       ) : (
         <FloatingField label="profile.yaml" multiline>
           <FieldTextarea value={editor.text} onChange={(e) => editor.setText(e.target.value)} rows={28} spellCheck={false} className="font-mono text-xs" />
