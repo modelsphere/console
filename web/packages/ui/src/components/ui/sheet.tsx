@@ -320,7 +320,7 @@ function SheetBody({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sheet-body"
       // Allow the flex child to shrink so overflow scrolls within the body instead of pushing the footer
       // offscreen.
-      className={cn("min-h-0 flex-1 content-start overflow-y-auto px-4", className)}
+      className={cn("min-h-0 flex-1 content-start overflow-y-auto px-5 py-4", className)}
       {...props}
     />
   )
@@ -330,7 +330,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
+      className={cn("mt-auto flex shrink-0 flex-row flex-wrap justify-end gap-2 border-t border-border p-4", className)}
       {...props}
     />
   )
