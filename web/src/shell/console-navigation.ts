@@ -10,7 +10,7 @@ export const consoleNavigation: HostNavigation = {
     {
       name: "inferences",
       ns: "shell",
-      title: "模型服务",
+      title: "模型与推理",
       icon: Layers,
       menus: [],
     },

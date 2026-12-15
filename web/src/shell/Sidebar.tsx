@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuTrigger } from "@modelsphere/ui";
 import { hasSidebarSub, usePreferences, useShellTheme } from "./theme";
@@ -17,11 +17,21 @@ export function Sidebar({ groups, collapsed, board = false, accordion = true, co
   const activeGroup = activeGroupKey(groups, pathname);
   const activeItem = activeNavItem(groups.flatMap(group => group.items), pathname);
   const firstGroup = groups.find(group => group.title);
-  const [open, setOpen] = useState<string | undefined>(activeGroup ?? firstGroup?.id ?? firstGroup?.title);
+  const firstGroupKey = firstGroup ? (firstGroup.id ?? firstGroup.title) : undefined;
+  const userToggled = useRef(false);
+  const [open, setOpen] = useState<string | undefined>(activeGroup ?? firstGroupKey);
   const shown = open ?? activeGroup;
-  const [openGroups, setOpenGroups] = useState(() => new Set([shown]));
+  const [openGroups, setOpenGroups] = useState(() => new Set(shown ? [shown] : []));
   useEffect(() => { if (activeGroup) setOpenGroups(prev => new Set(prev).add(activeGroup)); }, [activeGroup]);
+  // On routes outside any group (e.g. "/"), follow the first titled group as async
+  // plugins register earlier sections until the user toggles a group manually.
+  useEffect(() => {
+    if (activeGroup || userToggled.current || !firstGroupKey) return;
+    setOpen(firstGroupKey);
+    setOpenGroups(new Set([firstGroupKey]));
+  }, [activeGroup, firstGroupKey]);
   const toggleGroup = (key: string) => {
+    userToggled.current = true;
     if (accordion) setOpen(shown === key ? "" : key);
     else setOpenGroups(prev => {
       const next = new Set(prev);

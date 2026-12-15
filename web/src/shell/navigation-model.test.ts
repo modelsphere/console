@@ -207,7 +207,7 @@ describe("entry registry and navigation compositions", () => {
     ] };
     const result = applicationNavigation([modelFiles], () => true, "/model-files");
     const inferences = result.groups.find(group => group.id === "console/inferences");
-    expect(inferences?.title).toBe("模型服务");
+    expect(inferences?.title).toBe("模型与推理");
     expect(inferences?.ns).toBe("shell");
     expect(inferences?.items.map(item => [item.label, item.to])).toEqual([["模型文件", "/model-files"]]);
   });
