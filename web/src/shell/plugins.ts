@@ -73,6 +73,23 @@ async function loadEntry(plugin: InstalledPlugin, modules: ConsoleModule[], runt
   }
 }
 
+function dedupeInstalledPlugins(list: InstalledPlugin[]): InstalledPlugin[] {
+  const byId = new Map<string, InstalledPlugin>();
+  for (const plugin of list) {
+    const existing = byId.get(plugin.id);
+    if (!existing) {
+      byId.set(plugin.id, plugin);
+      continue;
+    }
+    const nextVersion = plugin.version ?? "";
+    const prevVersion = existing.version ?? "";
+    if (nextVersion.localeCompare(prevVersion, undefined, { numeric: true, sensitivity: "base" }) > 0) {
+      byId.set(plugin.id, plugin);
+    }
+  }
+  return [...byId.values()];
+}
+
 export async function loadPlugins(builtins: ConsoleModule[]): Promise<{ modules: ConsoleModule[]; errors: string[] }> {
   const modules = [...builtins];
   const errors: string[] = [];
@@ -81,7 +98,8 @@ export async function loadPlugins(builtins: ConsoleModule[]): Promise<{ modules:
   try {
     const response = await fetch("/plugins/index.json", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`Plugin discovery failed (HTTP ${response.status})`);
-    const installed: InstalledPlugin[] = await response.json();
+    const rawInstalled: InstalledPlugin[] = await response.json();
+    const installed = dedupeInstalledPlugins(rawInstalled);
     const candidateURLs = installed.map((plugin) => plugin.candidates).filter((url): url is string => Boolean(url));
     if (candidateURLs.length > 0) {
       try {
