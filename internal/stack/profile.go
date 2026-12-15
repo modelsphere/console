@@ -67,8 +67,12 @@ type PlanOptions struct {
 	OfflineDir         string
 	Namespace          string
 	InferenceNamespace string
-	Cluster            ClusterEnv
-	Site               *SiteConfig
+	// Versions holds explicit overrides parsed from modelsphere's environments/default.yaml (`versions:`).
+	Versions map[string]string
+	// ChartVersions holds versions discovered dynamically from ChartMuseum or an offline bundle.
+	ChartVersions map[string]string
+	Cluster       ClusterEnv
+	Site          *SiteConfig
 }
 
 // InstallPlan is the deterministic, topologically ordered deployment plan.
@@ -207,7 +211,12 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	for _, name := range ordered {
 		comp := byName[name]
 		ov := site.Extensions[name]
-		ver := firstNonEmpty(ov.Version, comp.Version)
+		ver := firstNonEmpty(
+			ov.Version,
+			LookupVersion(comp, opts.Versions),
+			opts.ChartVersions[comp.Chart],
+			comp.Version,
+		)
 		ns := firstNonEmpty(ov.Namespace, comp.Namespace, namespace)
 		repo, chartRef, err := resolveChartLocation(comp, ver, mirror, chartRepo, offlineDir)
 		if err != nil {
@@ -258,6 +267,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 	vals := map[string]any{}
 	switch comp.Name {
 	case "console":
+		vals["stackManager"] = map[string]any{"enabled": true}
 		cm := map[string]any{"enabled": true}
 		if seedImage != "" {
 			cm["seedImage"] = seedImage
@@ -278,7 +288,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 		}
 		if hasSwiss {
 			vals["externalSwiss"] = map[string]any{
-				"url":          fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"url":          fmt.Sprintf("http://swissd.%s.svc:80/api", ns),
 				"profile":      fmt.Sprintf("%s/swissd-profile", ns),
 				"reverseProxy": map[string]any{"enabled": true},
 				"proxyKey": map[string]any{
@@ -308,7 +318,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 		vals["inferenceFleets"] = map[string]any{"namespace": inferenceNS}
 		if hasSwiss {
 			vals["swiss"] = map[string]any{
-				"endpoint":  fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"endpoint":  fmt.Sprintf("http://swissd.%s.svc:80/api", ns),
 				"apiKeyRef": "swissd-auth",
 				"apiKeyKey": "proxyKey",
 			}

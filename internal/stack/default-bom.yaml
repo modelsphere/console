@@ -6,7 +6,7 @@ mirrors:
   global:
     chartRepo: https://modelsphere.github.io/helm-charts
     ociRepo: oci://ghcr.io/modelsphere/charts
-    registry: ghcr.io/modelsphere
+    registry: 4pdosc
     seedImage: ghcr.io/modelsphere/modelsphere-charts:v0.3.0
   cn:
     chartRepo: https://modelsphere.github.io/helm-charts
@@ -24,31 +24,36 @@ defaultStack:
   - model-store
   - inference-fleets
 
+# Component topology and fallback versions aligned with
+# modelsphere/modelsphere environments/default.yaml (`versions:`).
+# At install time, versions are overridden in order by:
+#   site.yaml > --versions (default.yaml) > ChartMuseum / offline bundle > fallback below.
+# Business image tags are intentionally omitted so charts follow their own Chart.appVersion.
 components:
   - group: modelsphere.dev
     name: console
     chart: console
+    versionsKey: console
     version: 0.3.0
-    repository: oci://ghcr.io/modelsphere/charts
+    repository: https://modelsphere.github.io/helm-charts
     core: true
     provides:
       - platform.modelsphere.dev/image-pull-secrets
       - platform.modelsphere.dev/inference-namespaces
     imageMappings:
       - repoPath: image.repository
-        tagPath: image.tag
         image: console
-        tag: "0.3.0-dev.stackops"
       - repoPath: chartmuseum.image.repository
         tagPath: chartmuseum.image.tag
         image: chartmuseum
-        tag: "v0.16.3"
+        tag: "v0.16.2"
 
   - group: modelsphere.dev
     name: swiss
     chart: swiss
-    version: 0.7.5
-    repository: oci://ghcr.io/modelsphere/charts
+    versionsKey: swiss
+    version: 0.7.4
+    repository: https://modelsphere.github.io/helm-charts
     plugin: true
     dependsOn:
       - console
@@ -56,9 +61,7 @@ components:
       - swiss.modelsphere.dev/gateway
     imageMappings:
       - repoPath: image.repository
-        tagPath: image.tag
         image: swissd
-        tag: "0.7.5"
     defaultValues:
       fullnameOverride: swissd
       auth:
@@ -71,6 +74,7 @@ components:
   - group: modelsphere.dev
     name: openresty
     chart: openresty
+    versionsKey: openresty
     version: 0.1.28
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
@@ -80,9 +84,7 @@ components:
       - gateway.modelsphere.dev/router
     imageMappings:
       - repoPath: image.repository
-        tagPath: image.tag
         image: llm-openresty
-        tag: "0.1.28"
       - combinedPath: ha.image
         image: autoconfig-hagate
         tag: "0.4.3"
@@ -93,15 +95,14 @@ components:
   - group: modelsphere.dev
     name: autoconfig
     chart: autoconfig
+    versionsKey: autoconfig
     version: 0.5.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - openresty
     imageMappings:
       - repoPath: image.repository
-        tagPath: image.tag
         image: autoconfig
-        tag: "0.5.1"
     defaultValues:
       image:
         pullPolicy: IfNotPresent
@@ -112,38 +113,37 @@ components:
   - group: modelsphere.dev
     name: llmscaleoperator
     chart: llmscaleoperator
+    versionsKey: llmOperator
     version: 0.5.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - openresty
     imageMappings:
       - repoPath: manager.image.repository
-        tagPath: manager.image.tag
         image: llm-operator
-        tag: "0.5.1"
 
   - group: modelsphere.dev
     name: llm-slo
     chart: llm-slo-decision-gen
-    version: 0.4.0
+    versionsKey: llmslo
+    version: 0.3.1
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - llmscaleoperator
     imageMappings:
       - repoPath: decisionGen.image.repository
-        tagPath: decisionGen.image.tag
         image: llm-scaler-decision-gen
-        tag: "0.8.1"
       - repoPath: sloApi.image.repository
         tagPath: sloApi.image.tag
         image: llm-slo-api
-        tag: "0.3.0"
+        tag: "0.2.1"
 
   - group: modelsphere.dev
     name: model-store
     chart: model-store
-    version: 0.2.1
-    repository: oci://ghcr.io/modelsphere/charts
+    versionsKey: modelStore
+    version: 0.3.0
+    repository: https://modelsphere.github.io/helm-charts
     plugin: true
     selfRegisters: true
     dependsOn:
@@ -152,19 +152,16 @@ components:
       - model-store.modelsphere.dev/weights
     imageMappings:
       - repoPath: agent.image.repository
-        tagPath: agent.image.tag
         image: model-store-agent
-        tag: "0.2.1"
       - repoPath: server.image.repository
-        tagPath: server.image.tag
         image: model-stored
-        tag: "0.2.1"
 
   - group: modelsphere.dev
     name: inference-fleets
     chart: console-inference-fleets
-    version: 0.2.0
-    repository: oci://ghcr.io/modelsphere/charts
+    versionsKey: consoleInferenceFleets
+    version: 0.3.0
+    repository: https://modelsphere.github.io/helm-charts
     plugin: true
     selfRegisters: true
     dependsOn:
@@ -174,9 +171,7 @@ components:
       - swiss.modelsphere.dev/gateway
     imageMappings:
       - repoPath: image.repository
-        tagPath: image.tag
         image: fleetd
-        tag: "0.2.0-latest"
     defaultValues:
       inferenceFleets:
         namespace: llm-route
@@ -184,6 +179,7 @@ components:
   - group: modelsphere.dev
     name: canary
     chart: canaryd
+    versionsKey: canary
     version: 0.4.2
     repository: oci://ghcr.io/modelsphere/charts
     plugin: true
@@ -198,7 +194,8 @@ components:
   - group: modelsphere.dev
     name: llm-autotune
     chart: llm-autotune
-    version: 0.3.1
+    versionsKey: llmAutotune
+    version: 0.4.0
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - console
@@ -206,7 +203,8 @@ components:
   - group: modelsphere.dev
     name: llm-bench
     chart: llm-bench
-    version: 0.3.0
+    versionsKey: llmBench
+    version: 0.4.0
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:
       - console
@@ -214,6 +212,7 @@ components:
   - group: modelsphere.dev
     name: bodylog
     chart: bodylog
+    versionsKey: bodylog
     version: 0.1.19
     repository: https://modelsphere.github.io/helm-charts
     dependsOn:

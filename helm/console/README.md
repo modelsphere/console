@@ -37,6 +37,7 @@ Without `--version` the latest release is installed; running the command again u
 | Mode | For | Extra values | What you get |
 |---|---|---|---|
 | Console only | trying the UI, managing users | none | login, users and roles; no models, so Playground and `/v1` are unavailable |
+| Bundled Swiss | fresh install with Swiss managed inside the same release | `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'` | Console + Swiss wired via a `ReverseProxy` CR (`<release>-swiss-auth` proxyKey shared automatically) |
 | Existing Swiss | a cluster already running Swiss and the OpenResty gateway | `--values console-values.yaml`, see [Connecting to an existing Swiss](#connecting-to-an-existing-swiss) | the Model Serving pages; the Playground and `/v1` call the models deployed there |
 
 ## Choosing a version
@@ -132,6 +133,22 @@ helm upgrade --install console oci://ghcr.io/modelsphere/charts/console \
   --wait --timeout 10m
 ```
 
+## Upgrading from 0.2.x to 0.3.x
+
+Helm installs `crds/` on first install only; `helm upgrade` never installs or updates CRDs. Starting with `0.3.0`, Console routes Swiss through a `ReverseProxy` CR (`iam.theriseunion.io/v1alpha1`) and manages plugins via `Plugin` (`modelsphere.dev/v1alpha1`) and `RoleTemplate` (`iam.theriseunion.io/v1alpha1`) CRDs.
+
+Before upgrading an existing `0.2.x` release (especially one using `externalSwiss` or `swiss.enabled=true`), apply the CRDs from the target chart version first:
+
+```bash
+helm pull oci://ghcr.io/modelsphere/charts/console --version 0.3.1 --untar --untardir /tmp/console-chart
+kubectl apply -f /tmp/console-chart/console/crds/
+rm -rf /tmp/console-chart
+```
+
+(If you install from the `modelsphere` Helm repository, replace `oci://ghcr.io/modelsphere/charts/console` with `modelsphere/console` after `helm repo update`.)
+
+Then run `helm upgrade` as usual. Without the CRD apply step, upgrading an `externalSwiss` or bundled-Swiss release fails with `no matches for kind "ReverseProxy"`.
+
 ## Adding models from the Model Library
 
 Read-only catalogs are enough to deploy. **New model**, **Edit model**, **Add variant** and **Catalog settings** need a **writable** catalog: a catalog-server serving schema v2. A static `index.json` catalog stays read-only.
@@ -221,6 +238,7 @@ Every setting is documented in the comments of `values.yaml` (`helm show values 
 | `service.type` | how the UI is exposed; `NodePort` by default |
 | `admin.encryptedPassword` | presets the administrator password as a bcrypt hash |
 | `metrics.serviceMonitor.enabled` | scrapes metrics with the Prometheus Operator |
+| `stackManager.enabled` | grants cluster-admin RBAC for Console's in-cluster stack & plugin lifecycle API; `false` by default (enabled automatically by `modelsphere install`) |
 | `auth.jwtSecret` | a signing key shared with Rise Global; generated on first install when empty |
 | `auth.disabled=true` | turns login off; every request runs as the local administrator, see the next section |
 

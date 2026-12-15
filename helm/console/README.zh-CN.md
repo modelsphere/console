@@ -37,6 +37,7 @@ kubectl -n modelsphere port-forward svc/console-console 8080:8080
 | 装法 | 适用 | 额外 values | 得到什么 |
 |---|---|---|---|
 | 只装 Console | 先看界面、管用户 | 无 | 登录、用户和角色；没有模型，Playground 和 `/v1` 不可用 |
+| 自带 Swiss | 全新安装，在同一 release 中一并管理 Swiss | `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'` | Console + Swiss，自动通过 `ReverseProxy` CR 对接并共享 `<release>-swiss-auth` 中的 proxyKey |
 | 接入已有 Swiss | 集群已运行 Swiss 和 OpenResty 推理网关 | `--values console-values.yaml`，见[接入已有 Swiss](#接入已有-swiss) | 模型服务页面；Playground 和 `/v1` 调用在那里部署的模型 |
 
 ## 选择版本
@@ -132,6 +133,22 @@ helm upgrade --install console oci://ghcr.io/modelsphere/charts/console \
   --wait --timeout 10m
 ```
 
+## 从 0.2.x 升级到 0.3.x
+
+Helm 仅在首次安装时应用 `crds/`，`helm upgrade` 不会安装或更新 CRD。从 `0.3.0` 起，Console 通过 `ReverseProxy` CR（`iam.theriseunion.io/v1alpha1`）转发 Swiss，并新增了 `Plugin`（`modelsphere.dev/v1alpha1`）与 `RoleTemplate`（`iam.theriseunion.io/v1alpha1`）CRD。
+
+升级已有 `0.2.x` release（特别是启用了 `externalSwiss` 或 `swiss.enabled=true` 的集群）之前，请先应用新版本 Chart 中的 CRD：
+
+```bash
+helm pull oci://ghcr.io/modelsphere/charts/console --version 0.3.1 --untar --untardir /tmp/console-chart
+kubectl apply -f /tmp/console-chart/console/crds/
+rm -rf /tmp/console-chart
+```
+
+（若通过 `modelsphere` Helm 仓库安装，在 `helm repo update` 后将 `oci://ghcr.io/modelsphere/charts/console` 替换为 `modelsphere/console`。）
+
+完成 CRD 应用后再执行常规 `helm upgrade`。跳过此步骤会导致启用了 Swiss 的升级报 `no matches for kind "ReverseProxy"`。
+
 ## 新增模型（可写目录）
 
 只读目录足以部署。**新增模型**、**编辑模型**、**新增变体**和**目录设置**则需要**可写**目录，即提供 schema v2 的 catalog-server；静态 `index.json` 目录保持只读。
@@ -220,6 +237,7 @@ kubectl delete crd users.iam.theriseunion.io iamroles.iam.theriseunion.io \
 | `service.type` | 暴露方式，默认 `NodePort` |
 | `admin.encryptedPassword` | 预先设定管理员密码的 bcrypt 哈希 |
 | `metrics.serviceMonitor.enabled` | 使用 Prometheus Operator 采集指标 |
+| `stackManager.enabled` | 为 Console 集群内栈与插件管理 API 授予集群级 RBAC；默认 `false`（由 `modelsphere install` 自动开启） |
 | `auth.jwtSecret` | 与 Rise Global 共享签名密钥；为空时首次安装自动生成 |
 | `auth.disabled=true` | 关闭登录，所有请求以本地管理员身份执行；见下节 |
 

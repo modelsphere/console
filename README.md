@@ -72,6 +72,32 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 
 Any OpenAI SDK works the same way, with `base_url` set to `http://<console address>/v1`.
 
+## Installing plugins with `modelsphere` CLI
+
+Model management (`model-store` / 模型文件) and fleet serving (`inference-fleets` / 模型服务) are packaged as independent plugins that self-register with Console `>= 0.3.0`. With `modelsphere` CLI installed (`go build ./cmd/modelsphere` or `./install.sh --cli-only`), install or upgrade plugins by short name:
+
+```bash
+# Install from the default modelsphere Helm repository (https://modelsphere.github.io/helm-charts)
+modelsphere plugin install model-store
+modelsphere plugin install inference-fleets
+
+# Pin versions directly from modelsphere/modelsphere environments/default.yaml
+modelsphere plugin install model-store --versions /path/to/modelsphere/environments/default.yaml
+modelsphere plugin install inference-fleets --versions /path/to/modelsphere/environments/default.yaml
+
+# Install from an in-cluster or private ChartMuseum
+modelsphere plugin install inference-fleets --repo http://<chartmuseum>:8080 --version 0.3.0
+
+# List registered plugins
+modelsphere plugin list
+```
+
+To install the full open-source stack with versions aligned to `modelsphere/modelsphere`:
+
+```bash
+modelsphere install --versions /path/to/modelsphere/environments/default.yaml
+```
+
 ## Architecture
 
 ```

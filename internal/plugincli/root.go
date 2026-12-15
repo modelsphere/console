@@ -16,6 +16,7 @@ import (
 
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"github.com/modelsphere/console/internal/pluginpackage"
+	"github.com/modelsphere/console/internal/stack"
 	"github.com/modelsphere/console/internal/version"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -173,12 +174,50 @@ type lifecycleFlags struct {
 	pluginRelease      string
 	pluginNamespace    string
 	platformValuesFile string
+	chartRepo          string
 	chartVersion       string
+	versionsFile       string
 	register           bool
 	skipCompatCheck    bool
 	values             []string
 	wait               bool
 	yes                bool
+}
+
+const defaultPluginChartRepo = "https://modelsphere.github.io/helm-charts"
+
+type pluginShorthand struct {
+	Chart       string
+	VersionsKey string
+}
+
+var knownPluginShorthands = map[string]pluginShorthand{
+	"model-store":              {Chart: "model-store", VersionsKey: "modelStore"},
+	"model-files":              {Chart: "model-store", VersionsKey: "modelStore"},
+	"inference-fleets":         {Chart: "console-inference-fleets", VersionsKey: "consoleInferenceFleets"},
+	"console-inference-fleets": {Chart: "console-inference-fleets", VersionsKey: "consoleInferenceFleets"},
+	"canary":                   {Chart: "canaryd", VersionsKey: "canary"},
+	"canaryd":                  {Chart: "canaryd", VersionsKey: "canary"},
+}
+
+func resolvePluginShorthand(input string) (string, string) {
+	if s, ok := knownPluginShorthands[input]; ok {
+		return s.Chart, s.VersionsKey
+	}
+	return input, input
+}
+
+func isBarePluginName(input string) bool {
+	if input == "" || strings.HasPrefix(input, "oci://") || strings.Contains(input, "://") {
+		return false
+	}
+	if strings.ContainsAny(input, `/\`) || strings.HasSuffix(input, ".tgz") {
+		return false
+	}
+	if _, err := os.Stat(input); err == nil {
+		return false
+	}
+	return true
 }
 
 func (flags *lifecycleFlags) bind(command *cobra.Command, install bool) {
@@ -191,7 +230,9 @@ func (flags *lifecycleFlags) bind(command *cobra.Command, install bool) {
 	}
 	if install {
 		command.Flags().StringArrayVarP(&flags.values, "values", "f", nil, "Values file passed to the plugin Chart")
-		command.Flags().StringVar(&flags.chartVersion, "version", "", "Chart version when installing from an oci:// reference")
+		command.Flags().StringVar(&flags.chartRepo, "repo", "", "Helm chart repository or ChartMuseum URL for installing by plugin name (default: https://modelsphere.github.io/helm-charts)")
+		command.Flags().StringVar(&flags.chartVersion, "version", "", "Chart version when installing by name or oci:// reference")
+		command.Flags().StringVar(&flags.versionsFile, "versions", "", "Component versions YAML (e.g. modelsphere environments/default.yaml) to resolve the plugin version")
 		command.Flags().BoolVar(&flags.register, "register", false, "Automatically apply a Plugin CR after Helm installation if the chart does not register itself")
 		command.Flags().BoolVar(&flags.skipCompatCheck, "skip-compat-check", false, "Skip plugin.yaml compatibility version checks")
 	}
@@ -200,9 +241,15 @@ func (flags *lifecycleFlags) bind(command *cobra.Command, install bool) {
 func installCommand(options *Options) *cobra.Command {
 	flags := &lifecycleFlags{}
 	command := &cobra.Command{
-		Use:   "install <chart-or-package-or-oci>",
-		Short: "Install or upgrade a plugin runtime (local dir, .tgz, or oci://); pass --register to auto-apply the Plugin CR",
-		Args:  cobra.ExactArgs(1),
+		Use:   "install <name|path|oci://>",
+		Short: "Install or upgrade a plugin by short name (e.g. model-store, inference-fleets), local dir/.tgz, or oci://",
+		Example: strings.TrimSpace(`
+  modelsphere plugin install model-store
+  modelsphere plugin install inference-fleets
+  modelsphere plugin install model-store --versions environments/default.yaml
+  modelsphere plugin install inference-fleets --repo http://chartmuseum.local:8080 --version 0.3.0
+  modelsphere plugin install ./my-plugin-0.1.0.tgz --register`),
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInstall(cmd.Context(), cmd.OutOrStdout(), options, flags, args[0])
 		},
@@ -523,21 +570,48 @@ func choosePlugin(input *bufio.Reader, output io.Writer, choices []pluginChoice)
 
 func runInstall(ctx context.Context, output io.Writer, options *Options, flags *lifecycleFlags, input string) error {
 	localInput := input
-	if strings.HasPrefix(input, "oci://") {
+	if strings.HasPrefix(input, "oci://") || isBarePluginName(input) {
 		runner, err := options.runner()
 		if err != nil {
 			return err
 		}
-		pullDir, err := os.MkdirTemp("", "modelsphere-plugin-oci-*")
+		pullDir, err := os.MkdirTemp("", "modelsphere-plugin-pull-*")
 		if err != nil {
-			return fmt.Errorf("create OCI pull directory: %w", err)
+			return fmt.Errorf("create plugin pull directory: %w", err)
 		}
 		defer os.RemoveAll(pullDir)
-		pulled, err := runner.PullOCI(ctx, input, flags.chartVersion, pullDir)
-		if err != nil {
-			return err
+		version := strings.TrimSpace(flags.chartVersion)
+		if strings.HasPrefix(input, "oci://") {
+			pulled, err := runner.PullOCI(ctx, input, version, pullDir)
+			if err != nil {
+				return err
+			}
+			localInput = pulled
+		} else {
+			chartName, versionsKey := resolvePluginShorthand(input)
+			if version == "" && strings.TrimSpace(flags.versionsFile) != "" {
+				versions, err := stack.LoadVersionsFile(flags.versionsFile)
+				if err != nil {
+					return err
+				}
+				version = stack.LookupVersion(stack.Component{Name: input, Chart: chartName, VersionsKey: versionsKey}, versions)
+			}
+			repo := strings.TrimSpace(flags.chartRepo)
+			if repo == "" {
+				repo = strings.TrimSpace(os.Getenv("MODELSPHERE_CHART_REPO"))
+			}
+			if repo == "" {
+				repo = strings.TrimSpace(os.Getenv("MODELSPHERE_CHARTMUSEUM_URL"))
+			}
+			if repo == "" {
+				repo = defaultPluginChartRepo
+			}
+			pulled, err := runner.PullRepoChart(ctx, repo, chartName, version, pullDir)
+			if err != nil {
+				return err
+			}
+			localInput = pulled
 		}
-		localInput = pulled
 	}
 	artifact, resolved, runner, err := prepareInstall(ctx, options, flags, localInput)
 	if err != nil {

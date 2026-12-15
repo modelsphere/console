@@ -59,6 +59,7 @@ type InstallRequest struct {
 	Registry           string            `json:"registry,omitempty"`
 	InferenceNamespace string            `json:"inferenceNamespace,omitempty"`
 	BOMYAML            string            `json:"bomYAML,omitempty"`
+	VersionsYAML       string            `json:"versionsYAML,omitempty"`
 	Site               *stack.SiteConfig `json:"site,omitempty"`
 }
 
@@ -195,6 +196,14 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		return JobStatus{}, false, err
 	}
 
+	var versions map[string]string
+	if strings.TrimSpace(req.VersionsYAML) != "" {
+		versions, err = stack.ParseVersionsYAML([]byte(req.VersionsYAML))
+		if err != nil {
+			return JobStatus{}, false, err
+		}
+	}
+
 	env := m.detectClusterEnv(ctx)
 	infNS := req.InferenceNamespace
 	if infNS == "" {
@@ -204,12 +213,23 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 	if chartRepo == "" {
 		chartRepo = m.cfg.ChartMuseumURL
 	}
+	var chartVersions map[string]string
+	if strings.TrimSpace(req.BOMYAML) == "" && chartRepo != "" && chartRepo == m.cfg.ChartMuseumURL {
+		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		discovered, fetchErr := stack.FetchChartMuseumVersions(fetchCtx, chartRepo, m.httpClient)
+		cancel()
+		if fetchErr == nil {
+			chartVersions = discovered
+		}
+	}
 	plan, err := stack.ResolvePlan(bom, stack.PlanOptions{
 		Mirror:             req.Mirror,
 		ChartRepo:          chartRepo,
 		Registry:           req.Registry,
 		Namespace:          m.cfg.Namespace,
 		InferenceNamespace: infNS,
+		Versions:           versions,
+		ChartVersions:      chartVersions,
 		Cluster:            env,
 		Site:               req.Site,
 	})
@@ -795,7 +815,7 @@ func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, infe
 	}
 	chartRepo := m.cfg.ChartMuseumURL
 	if chartRepo == "" {
-		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc.cluster.local:8080/", m.cfg.ReleaseName, namespace)
+		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc:8080/", m.cfg.ReleaseName, namespace)
 	}
 	if !strings.HasSuffix(chartRepo, "/") {
 		chartRepo += "/"

@@ -71,6 +71,7 @@ type stackInstallFlags struct {
 	namespace         string
 	siteFile          string
 	bomFile           string
+	versionsFile      string
 	nodePort          int
 	skipCheck         bool
 	skipPasswordReset bool
@@ -87,6 +88,7 @@ func (f *stackInstallFlags) bind(cmd *cobra.Command, withApplyFlags bool) {
 	cmd.Flags().StringVarP(&f.namespace, "namespace", "n", "", "Target namespace (default: modelsphere-system)")
 	cmd.Flags().StringVarP(&f.siteFile, "site", "f", "", "External site configuration YAML")
 	cmd.Flags().StringVar(&f.bomFile, "bom", "", "Override Release BOM YAML file")
+	cmd.Flags().StringVar(&f.versionsFile, "versions", "", "Component versions YAML (compatible with modelsphere environments/default.yaml)")
 	if withApplyFlags {
 		cmd.Flags().IntVar(&f.nodePort, "node-port", 30370, "Console NodePort (0 lets Kubernetes pick a port)")
 		cmd.Flags().BoolVar(&f.skipCheck, "skip-check", false, "Skip automatic cluster environment check before installing")
@@ -109,6 +111,19 @@ func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.Instal
 	if err != nil {
 		return nil, nil, "", err
 	}
+	var versions map[string]string
+	if f.versionsFile != "" {
+		versions, err = stack.LoadVersionsFile(f.versionsFile)
+		if err != nil {
+			return nil, nil, "", err
+		}
+	}
+	var chartVersions map[string]string
+	if f.offlineDir != "" {
+		if discovered, discErr := stack.DiscoverOfflineVersions(f.offlineDir); discErr == nil {
+			chartVersions = discovered
+		}
+	}
 	var site *stack.SiteConfig
 	if f.siteFile != "" {
 		site, err = stack.LoadSiteConfig(f.siteFile)
@@ -123,14 +138,16 @@ func resolveStackPlan(f *stackInstallFlags, env stack.ClusterEnv) (*stack.Instal
 		mirror = "cn"
 	}
 	plan, err := stack.ResolvePlan(bom, stack.PlanOptions{
-		Mirror:     mirror,
-		ChartRepo:  f.chartRepo,
-		Registry:   f.registry,
-		SeedImage:  f.seedImage,
-		OfflineDir: f.offlineDir,
-		Namespace:  f.namespace,
-		Cluster:    env,
-		Site:       site,
+		Mirror:        mirror,
+		ChartRepo:     f.chartRepo,
+		Registry:      f.registry,
+		SeedImage:     f.seedImage,
+		OfflineDir:    f.offlineDir,
+		Namespace:     f.namespace,
+		Versions:      versions,
+		ChartVersions: chartVersions,
+		Cluster:       env,
+		Site:          site,
 	})
 	return plan, site, mirror, err
 }
@@ -229,6 +246,14 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				}
 				bomYAML = string(rawBOM)
 			}
+			var versionsYAML string
+			if flags.versionsFile != "" {
+				rawVersions, err := os.ReadFile(flags.versionsFile)
+				if err != nil {
+					return fmt.Errorf("read versions file %s: %w", flags.versionsFile, err)
+				}
+				versionsYAML = string(rawVersions)
+			}
 
 			_, _ = fmt.Fprintf(out, "\nDelegating L2 stack installation to Console API (%s)...\n", plan.Namespace)
 			job, err := api.StartStackInstall(cmd.Context(), stackops.InstallRequest{
@@ -237,6 +262,7 @@ func stackInstallCommand(options *Options) *cobra.Command {
 				Registry:           flags.registry,
 				InferenceNamespace: plan.InferenceNamespace,
 				BOMYAML:            bomYAML,
+				VersionsYAML:       versionsYAML,
 				Site:               site,
 			})
 			if err != nil {

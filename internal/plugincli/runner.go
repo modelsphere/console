@@ -234,16 +234,52 @@ func (r Runner) PullOCI(ctx context.Context, ref, version, destination string) (
 	if _, err := r.helm(ctx, args...); err != nil {
 		return "", fmt.Errorf("pull OCI plugin %s: %w", ref, err)
 	}
+	return findPulledArchive(destination, ref)
+}
+
+// PullRepoChart fetches a chart archive from an HTTP Helm repository or ChartMuseum
+// into destination, running from an isolated directory so local folders never shadow chartName.
+func (r Runner) PullRepoChart(ctx context.Context, repoURL, chartName, version, destination string) (string, error) {
+	if strings.HasPrefix(repoURL, "oci://") {
+		return r.PullOCI(ctx, strings.TrimRight(repoURL, "/")+"/"+chartName, version, destination)
+	}
+	absDest, err := filepath.Abs(destination)
+	if err != nil {
+		return "", fmt.Errorf("resolve pull destination %s: %w", destination, err)
+	}
+	tmpDir, err := os.MkdirTemp("", "modelsphere-helm-pull-*")
+	if err != nil {
+		return "", fmt.Errorf("create isolated helm workdir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	args := []string{"pull", chartName, "--repo", repoURL, "--destination", absDest}
+	if version != "" {
+		args = append(args, "--version", version)
+	}
+	runner := r
+	if runner.Kubeconfig != "" && !filepath.IsAbs(runner.Kubeconfig) {
+		if abs, absErr := filepath.Abs(runner.Kubeconfig); absErr == nil {
+			runner.Kubeconfig = abs
+		}
+	}
+	if _, err := runner.helmInDir(ctx, tmpDir, args...); err != nil {
+		return "", fmt.Errorf("pull plugin %s from %s: %w", chartName, repoURL, err)
+	}
+	return findPulledArchive(absDest, chartName)
+}
+
+func findPulledArchive(destination, label string) (string, error) {
 	entries, err := os.ReadDir(destination)
 	if err != nil {
-		return "", fmt.Errorf("read pulled OCI archive directory: %w", err)
+		return "", fmt.Errorf("read pulled archive directory: %w", err)
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".tgz") {
 			return filepath.Join(destination, entry.Name()), nil
 		}
 	}
-	return "", fmt.Errorf("helm pull %s produced no .tgz archive", ref)
+	return "", fmt.Errorf("helm pull %s produced no .tgz archive", label)
 }
 
 func (r Runner) UpgradePlugin(ctx context.Context, release, chart, namespace string, values []string, wait bool, timeout time.Duration) error {

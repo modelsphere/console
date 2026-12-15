@@ -1,18 +1,114 @@
 {{- include "console.swiss.validate" . -}}
+{{- if .Values.swiss.enabled }}
+{{- $swiss := include "console.swiss" . | fromJson -}}
+{{- $auth := .Values.swiss.auth | default dict -}}
+{{- $rp := .Values.swiss.reverseProxy | default dict -}}
+{{- $rpEnabled := true -}}
+{{- if hasKey $rp "enabled" -}}
+{{- $rpEnabled = $rp.enabled -}}
+{{- end -}}
+{{- $secretName := include "swiss.authSecretName" $swiss -}}
+{{- $live := "" -}}
+{{- if not $auth.disabled -}}
+{{- $live = lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- end -}}
+{{- $livePass := "" -}}
+{{- $liveKey := "" -}}
+{{- $liveProxy := "" -}}
+{{- if $live -}}
+{{- $liveData := $live | toYaml | fromYaml -}}
+{{- $livePass = b64dec (dig "data" "password" "" $liveData) -}}
+{{- $liveKey = b64dec (dig "data" "tokenKey" "" $liveData) -}}
+{{- $liveProxy = b64dec (dig "data" "proxyKey" "" $liveData) -}}
+{{- end -}}
+{{- $renderSecret := and (not $auth.disabled) (not $auth.create) (not $auth.existingSecret) -}}
+{{- $proxyKey := "" -}}
+{{- if and $auth.proxyKey (not $auth.disabled) -}}
+{{- $proxyKey = $liveProxy | default ($rp.proxyKey | default "") -}}
+{{- if and (not $proxyKey) $renderSecret -}}
+{{- $proxyKey = randAlphaNum 48 -}}
+{{- end -}}
+{{- end -}}
+{{- if $renderSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "swiss.name" $swiss }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+stringData:
+  username: {{ $auth.username | default "admin" | quote }}
+  password: {{ $auth.password | default $livePass | default (randAlphaNum 24) | quote }}
+  tokenKey: {{ $liveKey | default (randAlphaNum 48) | quote }}
+  {{- if $auth.proxyKey }}
+  proxyKey: {{ $proxyKey | quote }}
+  {{- end }}
+{{- end }}
+{{- if $rpEnabled }}
+{{- if $renderSecret }}
+---
+{{- end }}
+{{- $svc := .Values.swiss.service | default dict -}}
+apiVersion: iam.theriseunion.io/v1alpha1
+kind: ReverseProxy
+metadata:
+  name: {{ include "console.fullname" . }}-swiss
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.labels" . | nindent 4 }}
+    modelsphere.dev/backend: swiss
+spec:
+  matcher:
+    method: "*"
+    path: /oapis/swiss.modelsphere.dev/v1alpha1/*
+  upstream:
+    scheme: "http"
+    host: {{ printf "%s.%s.svc" (include "swiss.fullname" $swiss) .Release.Namespace | quote }}
+    port: {{ $svc.port | default 80 | int }}
+  directives:
+    authProxy: true
+    rewrite:
+      - from: '^/oapis/swiss\.modelsphere\.dev/v1alpha1(/.*)?$'
+        to: "/api$1"
+    headerUp:
+      {{- if $proxyKey }}
+      - {{ printf "Authorization Bearer %s" $proxyKey | quote }}
+      {{- else }}
+      - "-Authorization"
+      {{- end }}
+{{- end }}
+{{- else }}
 {{- $ext := .Values.externalSwiss -}}
 {{- $rp := $ext.reverseProxy | default dict -}}
 {{- $rpEnabled := true -}}
 {{- if hasKey $rp "enabled" -}}
 {{- $rpEnabled = $rp.enabled -}}
 {{- end -}}
-{{- if and (not .Values.swiss.enabled) $ext.url $rpEnabled }}
+{{- if and $ext.url $rpEnabled }}
 {{- $parsed := urlParse $ext.url -}}
 {{- $scheme := $parsed.scheme | default "http" -}}
-{{- $hostPort := splitList ":" $parsed.host -}}
-{{- $host := index $hostPort 0 -}}
+{{- $rawHost := $parsed.host | default "" -}}
+{{- $host := $rawHost -}}
 {{- $port := ternary 443 80 (eq $scheme "https") -}}
+{{- if hasPrefix "[" $rawHost -}}
+{{- $bracketParts := splitList "]" $rawHost -}}
+{{- $host = printf "%s]" (index $bracketParts 0) -}}
+{{- if and (gt (len $bracketParts) 1) (hasPrefix ":" (index $bracketParts 1)) -}}
+{{- $port = trimPrefix ":" (index $bracketParts 1) | int -}}
+{{- end -}}
+{{- else -}}
+{{- $hostPort := splitList ":" $rawHost -}}
+{{- $host = index $hostPort 0 -}}
 {{- if gt (len $hostPort) 1 -}}
 {{- $port = index $hostPort 1 | int -}}
+{{- end -}}
 {{- end -}}
 {{- $basePath := trimSuffix "/" ($parsed.path | default "") -}}
 {{- $proxyKey := $ext.proxyKey.value | default "" -}}
@@ -50,4 +146,5 @@ spec:
       {{- else }}
       - "-Authorization"
       {{- end }}
+{{- end }}
 {{- end }}

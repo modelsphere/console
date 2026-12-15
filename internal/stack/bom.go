@@ -1,9 +1,15 @@
 package stack
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
@@ -51,6 +57,7 @@ type Component struct {
 	Group         string         `yaml:"group"`
 	Name          string         `yaml:"name"`
 	Chart         string         `yaml:"chart"`
+	VersionsKey   string         `yaml:"versionsKey,omitempty"`
 	Version       string         `yaml:"version"`
 	Repository    string         `yaml:"repository"`
 	Namespace     string         `yaml:"namespace,omitempty"`
@@ -91,6 +98,174 @@ func ParseBOM(data []byte) (*BOM, error) {
 		return nil, err
 	}
 	return &bom, nil
+}
+
+// LoadVersionsFile reads a modelsphere environments/default.yaml (extracting its
+// top-level `versions:` map) or a flat `key: version` YAML file.
+func LoadVersionsFile(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read versions file %s: %w", path, err)
+	}
+	return ParseVersionsYAML(data)
+}
+
+// ParseVersionsYAML extracts component versions from either a modelsphere
+// environments/default.yaml (`versions:` block) or a flat key->version YAML map.
+func ParseVersionsYAML(data []byte) (map[string]string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("parse versions YAML: %w", err)
+	}
+	rawMap := doc
+	if nested, ok := doc["versions"]; ok {
+		m, ok := nested.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("versions field must be a YAML mapping")
+		}
+		rawMap = m
+	}
+	out := make(map[string]string, len(rawMap))
+	for k, v := range rawMap {
+		if s, ok := v.(string); ok {
+			trimmed := strings.TrimSpace(s)
+			if trimmed != "" {
+				out[k] = trimmed
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no version entries found in YAML")
+	}
+	return out, nil
+}
+
+// LookupVersion resolves a version override for comp from a parsed versions map
+// (matching VersionsKey first, then component Name, then Chart name).
+func LookupVersion(comp Component, versions map[string]string) string {
+	if len(versions) == 0 {
+		return ""
+	}
+	for _, key := range []string{comp.VersionsKey, comp.Name, comp.Chart} {
+		if key == "" {
+			continue
+		}
+		if v := strings.TrimSpace(versions[key]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// FetchChartMuseumVersions queries ChartMuseum's /api/charts endpoint and returns
+// the highest stable SemVer version available for each chart name.
+func FetchChartMuseumVersions(ctx context.Context, baseURL string, client *http.Client) (map[string]string, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		return nil, nil
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/charts", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("chartmuseum /api/charts returned HTTP %d", resp.StatusCode)
+	}
+	var catalog map[string][]struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil {
+		return nil, fmt.Errorf("decode chartmuseum catalog: %w", err)
+	}
+	out := make(map[string]string, len(catalog))
+	for chartName, entries := range catalog {
+		if best := pickHighestVersion(entries); best != "" {
+			out[chartName] = best
+		}
+	}
+	return out, nil
+}
+
+func pickHighestVersion(entries []struct {
+	Version string `json:"version"`
+}) string {
+	var bestStable *semver.Version
+	var bestAny *semver.Version
+	for _, e := range entries {
+		v, err := semver.StrictNewVersion(strings.TrimSpace(e.Version))
+		if err != nil {
+			continue
+		}
+		if bestAny == nil || v.GreaterThan(bestAny) {
+			bestAny = v
+		}
+		if v.Prerelease() == "" && (bestStable == nil || v.GreaterThan(bestStable)) {
+			bestStable = v
+		}
+	}
+	if bestStable != nil {
+		return bestStable.Original()
+	}
+	if bestAny != nil {
+		return bestAny.Original()
+	}
+	return ""
+}
+
+// DiscoverOfflineVersions scans <offlineDir>/charts/*.tgz and returns the highest
+// SemVer version present for each chart name.
+func DiscoverOfflineVersions(offlineDir string) (map[string]string, error) {
+	chartsDir := filepath.Join(strings.TrimSpace(offlineDir), "charts")
+	entries, err := os.ReadDir(chartsDir)
+	if err != nil {
+		return nil, fmt.Errorf("read offline charts directory %s: %w", chartsDir, err)
+	}
+	best := map[string]*semver.Version{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".tgz") {
+			continue
+		}
+		base := strings.TrimSuffix(entry.Name(), ".tgz")
+		chartName, verStr, ok := splitChartArchiveName(base)
+		if !ok {
+			continue
+		}
+		v, err := semver.StrictNewVersion(verStr)
+		if err != nil {
+			continue
+		}
+		if cur, exists := best[chartName]; !exists || v.GreaterThan(cur) {
+			best[chartName] = v
+		}
+	}
+	out := make(map[string]string, len(best))
+	for name, v := range best {
+		out[name] = v.Original()
+	}
+	return out, nil
+}
+
+func splitChartArchiveName(base string) (string, string, bool) {
+	// Walk hyphens from left to right and pick the first suffix that parses as strict SemVer
+	// (so names like `console-inference-fleets-0.3.0` split as `console-inference-fleets` + `0.3.0`).
+	for i := 0; i < len(base); i++ {
+		if base[i] != '-' || i == 0 || i+1 >= len(base) {
+			continue
+		}
+		candidate := base[i+1:]
+		if _, err := semver.StrictNewVersion(candidate); err == nil {
+			return base[:i], candidate, true
+		}
+	}
+	return "", "", false
 }
 
 // Validate enforces BOM structural invariants and acyclic component dependencies.
