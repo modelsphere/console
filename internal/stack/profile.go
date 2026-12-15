@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	pluginapi "github.com/modelsphere/console/api/plugin/v1alpha1"
 	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -67,8 +68,15 @@ type PlanOptions struct {
 	OfflineDir         string
 	Namespace          string
 	InferenceNamespace string
-	Cluster            ClusterEnv
-	Site               *SiteConfig
+	// Versions holds explicit overrides parsed from modelsphere's environments/default.yaml (`versions:`).
+	Versions map[string]string
+	// ChartVersions holds versions discovered dynamically from ChartMuseum, Helm repo index.yaml, or an offline bundle.
+	ChartVersions map[string]string
+	// DeferVersionResolution allows empty versions only when an async worker will
+	// wait for in-cluster ChartMuseum and resolve concrete versions before installing.
+	DeferVersionResolution bool
+	Cluster                ClusterEnv
+	Site                   *SiteConfig
 }
 
 // InstallPlan is the deterministic, topologically ordered deployment plan.
@@ -139,7 +147,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	chartRepo := firstNonEmpty(opts.ChartRepo, site.ChartRepo)
 	registry := firstNonEmpty(opts.Registry, site.Registry, mirror.Registry)
 	seedImage := firstNonEmpty(opts.SeedImage, site.SeedImage, mirror.SeedImage)
-	if seedImage == "" && registry != "" {
+	if seedImage == "" && registry != "" && bom.BOMVersion != "" && bom.BOMVersion != "dynamic" {
 		seedImage = strings.TrimRight(registry, "/") + "/modelsphere-charts:" + bom.BOMVersion
 	}
 	if seedImage == "" {
@@ -207,7 +215,19 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	for _, name := range ordered {
 		comp := byName[name]
 		ov := site.Extensions[name]
-		ver := firstNonEmpty(ov.Version, comp.Version)
+		ver := firstNonEmpty(
+			ov.Version,
+			LookupVersion(comp, opts.Versions),
+			comp.Version,
+			opts.ChartVersions[comp.Chart],
+		)
+		if ver == "" {
+			if !opts.DeferVersionResolution {
+				return nil, fmt.Errorf("component %q (%s) has no version: specify --versions <modelsphere/environments/default.yaml>, --chart-repo <chartmuseum>, --offline <dir>, or --bom <file>", comp.Name, comp.Chart)
+			}
+		} else if _, err := semver.StrictNewVersion(ver); err != nil {
+			return nil, fmt.Errorf("component %q version %q is not strict SemVer: %w", comp.Name, ver, err)
+		}
 		ns := firstNonEmpty(ov.Namespace, comp.Namespace, namespace)
 		repo, chartRef, err := resolveChartLocation(comp, ver, mirror, chartRepo, offlineDir)
 		if err != nil {
@@ -258,6 +278,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 	vals := map[string]any{}
 	switch comp.Name {
 	case "console":
+		vals["stackManager"] = map[string]any{"enabled": true}
 		cm := map[string]any{"enabled": true}
 		if seedImage != "" {
 			cm["seedImage"] = seedImage
@@ -278,7 +299,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 		}
 		if hasSwiss {
 			vals["externalSwiss"] = map[string]any{
-				"url":          fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"url":          fmt.Sprintf("http://swissd.%s.svc:80/api", ns),
 				"profile":      fmt.Sprintf("%s/swissd-profile", ns),
 				"reverseProxy": map[string]any{"enabled": true},
 				"proxyKey": map[string]any{
@@ -308,7 +329,7 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 		vals["inferenceFleets"] = map[string]any{"namespace": inferenceNS}
 		if hasSwiss {
 			vals["swiss"] = map[string]any{
-				"endpoint":  fmt.Sprintf("http://swissd.%s.svc.cluster.local:80/api", ns),
+				"endpoint":  fmt.Sprintf("http://swissd.%s.svc:80/api", ns),
 				"apiKeyRef": "swissd-auth",
 				"apiKeyKey": "proxyKey",
 			}

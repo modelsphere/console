@@ -47,6 +47,8 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 	if err := os.WriteFile(chartYAMLPath, rawChartYAML, 0o600); err != nil {
 		t.Fatalf("write Chart.yaml: %v", err)
 	}
+	_ = os.RemoveAll(filepath.Join(chartCopy, "charts"))
+	_ = os.Remove(filepath.Join(chartCopy, "Chart.lock"))
 
 	// 1. Strict Helm lint must pass.
 	if out, err := exec.Command(helmBin, "lint", "--strict", chartCopy).CombinedOutput(); err != nil {
@@ -54,50 +56,58 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 	}
 
 	cases := []struct {
-		name            string
-		setArgs         []string
-		wantDeployments int
-		wantChartmuseum bool
-		wantPVC         bool
-		wantSeedImage   string
-		wantServiceMon  bool
-		wantPDB         bool
+		name             string
+		setArgs          []string
+		wantDeployments  int
+		wantChartmuseum  bool
+		wantPVC          bool
+		wantSeedImage    string
+		wantServiceMon   bool
+		wantPDB          bool
+		wantStackManager bool
 	}{
 		{
-			name:            "default-ha-with-chartmuseum-and-servicemonitor",
-			setArgs:         []string{"--set", "replicaCount=2", "--set", "metrics.serviceMonitor.enabled=true"},
-			wantDeployments: 2,
-			wantChartmuseum: true,
-			wantServiceMon:  true,
-			wantPDB:         true,
+			name:             "default-ha-with-chartmuseum-and-servicemonitor",
+			setArgs:          []string{"--set", "replicaCount=2", "--set", "metrics.serviceMonitor.enabled=true"},
+			wantDeployments:  2,
+			wantChartmuseum:  true,
+			wantServiceMon:   true,
+			wantPDB:          true,
+			wantStackManager: false,
 		},
 		{
-			name: "chartmuseum-persistence-and-seed-image",
+			name: "chartmuseum-persistence-seed-and-stack-manager-enabled",
 			setArgs: []string{
 				"--set", "replicaCount=1",
 				"--set", "chartmuseum.persistence.enabled=true",
 				"--set", "chartmuseum.seedImage=ghcr.io/modelsphere/charts:v1.0.0",
+				"--set", "stackManager.enabled=true",
 			},
-			wantDeployments: 2,
-			wantChartmuseum: true,
-			wantPVC:         true,
-			wantSeedImage:   "ghcr.io/modelsphere/charts:v1.0.0",
+			wantDeployments:  2,
+			wantChartmuseum:  true,
+			wantPVC:          true,
+			wantSeedImage:    "ghcr.io/modelsphere/charts:v1.0.0",
+			wantStackManager: true,
 		},
 		{
-			name:            "chartmuseum-disabled-and-stack-manager-disabled",
-			setArgs:         []string{"--set", "chartmuseum.enabled=false", "--set", "stackManager.enabled=false"},
-			wantDeployments: 1,
-			wantChartmuseum: false,
-			wantPDB:         true,
+			name:             "chartmuseum-disabled-and-stack-manager-disabled",
+			setArgs:          []string{"--set", "chartmuseum.enabled=false", "--set", "stackManager.enabled=false"},
+			wantDeployments:  1,
+			wantChartmuseum:  false,
+			wantPDB:          true,
+			wantStackManager: false,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"template", "console", chartCopy, "--namespace", "modelsphere-system"}, tc.setArgs...)
-			out, err := exec.Command(helmBin, args...).CombinedOutput()
+			cmd := exec.Command(helmBin, args...)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
 			if err != nil {
-				t.Fatalf("helm template failed: %v\n%s", err, out)
+				t.Fatalf("helm template failed: %v\n%s", err, stderr.String())
 			}
 
 			docs := parseRenderedYAML(t, out)
@@ -207,13 +217,21 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 				}
 			}
 
-			// Invariant 5: stackManager.enabled=false must omit stack-manager ClusterRole/Binding.
-			if strings.Contains(tc.name, "stack-manager-disabled") {
-				for _, d := range docs {
-					if strings.HasSuffix(d.Metadata.Name, "-stack-manager") {
-						t.Fatalf("stackManager.enabled=false must not render %s %s", d.Kind, d.Metadata.Name)
-					}
+			// Invariant 5: stackManager.enabled defaults to false; only renders *-stack-manager RBAC when explicitly enabled.
+			var stackManagerDocs int
+			for _, d := range docs {
+				if strings.HasSuffix(d.Metadata.Name, "-stack-manager") {
+					stackManagerDocs++
 				}
+			}
+			if tc.wantStackManager && stackManagerDocs != 2 {
+				t.Fatalf("stackManager.enabled=true expected 2 stack-manager RBAC objects (ClusterRole+Binding), got %d", stackManagerDocs)
+			}
+			if !tc.wantStackManager && stackManagerDocs != 0 {
+				t.Fatalf("stackManager.enabled=false/default must not render stack-manager RBAC, got %d objects", stackManagerDocs)
+			}
+			if tc.wantChartmuseum && strings.Contains(string(out), ".svc.cluster.local:") {
+				t.Fatalf("rendered chartMuseumURL must not hardcode .cluster.local")
 			}
 
 			// Invariant 6: ChartMuseum metadata isolation + explicit args (no DISABLE_API) + optional seed-charts initContainer.

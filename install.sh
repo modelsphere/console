@@ -20,6 +20,7 @@ REGISTRY="${MODELSPHERE_REGISTRY:-}"
 OFFLINE_DIR="${MODELSPHERE_OFFLINE_DIR:-}"
 SITE_FILE="${MODELSPHERE_SITE_FILE:-}"
 BOM_FILE="${MODELSPHERE_BOM_FILE:-}"
+VERSIONS_FILE="${MODELSPHERE_VERSIONS_FILE:-}"
 CONSOLE_VERSION="${MODELSPHERE_VERSION:-}"
 DRY_RUN=0
 CLI_ONLY=0
@@ -41,6 +42,7 @@ Options:
       --offline DIR        Install from a local air-gapped bundle directory
   -f, --site FILE          External site configuration YAML
       --bom FILE           Custom Release BOM YAML
+      --versions FILE      Component versions YAML (e.g. modelsphere environments/default.yaml)
       --version VER        Pin Console chart version (fallback helm mode)
       --dry-run            Print the resolved plan without mutating the cluster
       --cli-only           Only ensure the modelsphere CLI binary is available
@@ -71,6 +73,7 @@ while [ $# -gt 0 ]; do
     --offline)        OFFLINE_DIR="$2"; shift ;;
     -f|--site)        SITE_FILE="$2"; shift ;;
     --bom)            BOM_FILE="$2"; shift ;;
+    --versions)       VERSIONS_FILE="$2"; shift ;;
     --version)        CONSOLE_VERSION="$2"; shift ;;
     --dry-run)        DRY_RUN=1 ;;
     --cli-only)       CLI_ONLY=1 ;;
@@ -156,6 +159,7 @@ if [ -n "$CLI_BIN" ]; then
   [ -n "$OFFLINE_DIR" ] && ARGS+=(--offline "$OFFLINE_DIR")
   [ -n "$SITE_FILE" ]   && ARGS+=(-f "$SITE_FILE")
   [ -n "$BOM_FILE" ]    && ARGS+=(--bom "$BOM_FILE")
+  [ -n "$VERSIONS_FILE" ] && ARGS+=(--versions "$VERSIONS_FILE")
   [ "$DRY_RUN" -eq 1 ]  && ARGS+=(--dry-run)
   [ "$WAIT" -eq 0 ]     && ARGS+=(--wait=false)
   [ "$SKIP_CHECK" -eq 1 ] && ARGS+=(--skip-check)

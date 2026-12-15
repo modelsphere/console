@@ -491,3 +491,20 @@ func TestReverseProxyWatchRetriesAfterTransientListFailure(t *testing.T) {
 	<-done
 	t.Fatal("ReverseProxy watch did not recover after transient list failure")
 }
+
+func TestHelmReaderQueriesOnlyDeployedSecrets(t *testing.T) {
+	client := k8sfake.NewSimpleClientset()
+	var selector string
+	client.PrependReactor("list", "secrets", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if listAction, ok := action.(k8stesting.ListAction); ok {
+			selector = listAction.GetListRestrictions().Labels.String()
+		}
+		return false, nil, nil
+	})
+	_, _ = HelmReader(client)(context.Background(), "console-system", "inference-fleets")
+	for _, want := range []string{"name=inference-fleets", "owner=helm", "status=deployed"} {
+		if !strings.Contains(selector, want) {
+			t.Fatalf("HelmReader secret list selector %q missing %q", selector, want)
+		}
+	}
+}

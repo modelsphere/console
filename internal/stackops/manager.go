@@ -59,6 +59,7 @@ type InstallRequest struct {
 	Registry           string            `json:"registry,omitempty"`
 	InferenceNamespace string            `json:"inferenceNamespace,omitempty"`
 	BOMYAML            string            `json:"bomYAML,omitempty"`
+	VersionsYAML       string            `json:"versionsYAML,omitempty"`
 	Site               *stack.SiteConfig `json:"site,omitempty"`
 }
 
@@ -195,44 +196,69 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		return JobStatus{}, false, err
 	}
 
+	var versions map[string]string
+	if strings.TrimSpace(req.VersionsYAML) != "" {
+		versions, err = stack.ParseVersionsYAML([]byte(req.VersionsYAML))
+		if err != nil {
+			return JobStatus{}, false, err
+		}
+	}
+
 	env := m.detectClusterEnv(ctx)
 	infNS := req.InferenceNamespace
 	if infNS == "" {
 		infNS = m.cfg.InferenceNamespace
 	}
 	chartRepo := strings.TrimSpace(req.ChartRepo)
-	if chartRepo == "" {
-		chartRepo = m.cfg.ChartMuseumURL
+	if chartRepo == "" && req.Site != nil {
+		chartRepo = strings.TrimSpace(req.Site.Spec.ChartRepo)
 	}
-	plan, err := stack.ResolvePlan(bom, stack.PlanOptions{
+	planOpts := stack.PlanOptions{
 		Mirror:             req.Mirror,
 		ChartRepo:          chartRepo,
 		Registry:           req.Registry,
 		Namespace:          m.cfg.Namespace,
 		InferenceNamespace: infNS,
+		Versions:           versions,
 		Cluster:            env,
 		Site:               req.Site,
-	})
+	}
+
+	// Determine whether any selected component still lacks an explicit version
+	// (for example, default BOM without versions or partial --versions overrides).
+	probeOpts := planOpts
+	probeOpts.DeferVersionResolution = true
+	probePlan, err := stack.ResolvePlan(bom, probeOpts)
+	if err != nil {
+		return JobStatus{}, false, err
+	}
+	missingVersions := false
+	for _, s := range probePlan.Steps {
+		if strings.TrimSpace(s.Version) == "" {
+			missingVersions = true
+			break
+		}
+	}
+
+	hasSeedImage := req.Site != nil && strings.TrimSpace(req.Site.Spec.SeedImage) != ""
+	if chartRepo == "" && m.cfg.ChartMuseumURL != "" && (missingVersions || hasSeedImage) {
+		chartRepo = m.cfg.ChartMuseumURL
+		planOpts.ChartRepo = chartRepo
+	}
+
+	// Defer version resolution into runInstallJob when any selected component
+	// still needs discovery from an HTTP chart repository / ChartMuseum.
+	deferDiscovery := missingVersions && chartRepo != "" && !strings.HasPrefix(chartRepo, "oci://")
+	if deferDiscovery {
+		planOpts.DeferVersionResolution = true
+	}
+	plan, err := stack.ResolvePlan(bom, planOpts)
 	if err != nil {
 		return JobStatus{}, false, err
 	}
 
 	// Console itself is already running; filter it out so only L2 stack components execute.
-	var l2Steps []stack.InstallStep
-	var stepStatuses []StepStatus
-	for _, s := range plan.Steps {
-		if s.Component.Name == "console" {
-			continue
-		}
-		l2Steps = append(l2Steps, s)
-		stepStatuses = append(stepStatuses, StepStatus{
-			Component: s.Component.Name,
-			Chart:     s.Component.Chart,
-			Version:   s.Version,
-			Namespace: s.Namespace,
-			Phase:     "pending",
-		})
-	}
+	l2Steps, stepStatuses := splitL2Steps(plan.Steps)
 	plan.Steps = l2Steps
 
 	now := time.Now().UTC()
@@ -255,11 +281,30 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		return claimed, false, nil
 	}
 
-	go m.runInstallJob(plan, chartRepo)
+	go m.runInstallJob(bom, planOpts, plan, chartRepo, deferDiscovery)
 	return claimed, true, nil
 }
 
-func (m *Manager) runInstallJob(plan *stack.InstallPlan, chartRepo string) {
+func splitL2Steps(steps []stack.InstallStep) ([]stack.InstallStep, []StepStatus) {
+	var l2Steps []stack.InstallStep
+	var stepStatuses []StepStatus
+	for _, s := range steps {
+		if s.Component.Name == "console" {
+			continue
+		}
+		l2Steps = append(l2Steps, s)
+		stepStatuses = append(stepStatuses, StepStatus{
+			Component: s.Component.Name,
+			Chart:     s.Component.Chart,
+			Version:   s.Version,
+			Namespace: s.Namespace,
+			Phase:     "pending",
+		})
+	}
+	return l2Steps, stepStatuses
+}
+
+func (m *Manager) runInstallJob(bom *stack.BOM, planOpts stack.PlanOptions, plan *stack.InstallPlan, chartRepo string, deferDiscovery bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
@@ -309,6 +354,34 @@ func (m *Manager) runInstallJob(plan *stack.InstallPlan, chartRepo string) {
 		if err := m.waitForChartMuseum(ctx, chartRepo, 60*time.Second); err != nil {
 			finish("failed", err.Error())
 			return
+		}
+	}
+
+	if deferDiscovery {
+		discovered, err := stack.FetchRepoChartVersions(ctx, chartRepo, m.httpClient)
+		if err != nil {
+			finish("failed", fmt.Sprintf("discover chart versions from %s: %v", chartRepo, err))
+			return
+		}
+		planOpts.ChartVersions = discovered
+		planOpts.DeferVersionResolution = false
+		resolved, err := stack.ResolvePlan(bom, planOpts)
+		if err != nil {
+			finish("failed", err.Error())
+			return
+		}
+		l2Steps, stepStatuses := splitL2Steps(resolved.Steps)
+		resolved.Steps = l2Steps
+		plan = resolved
+		m.mu.Lock()
+		if m.job != nil {
+			m.job.Steps = stepStatuses
+			m.job.UpdatedAt = time.Now().UTC()
+			snap := cloneJob(*m.job)
+			m.mu.Unlock()
+			m.persistJob(ctx, snap)
+		} else {
+			m.mu.Unlock()
 		}
 	}
 
@@ -795,7 +868,7 @@ func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, infe
 	}
 	chartRepo := m.cfg.ChartMuseumURL
 	if chartRepo == "" {
-		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc.cluster.local:8080/", m.cfg.ReleaseName, namespace)
+		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc:8080/", m.cfg.ReleaseName, namespace)
 	}
 	if !strings.HasSuffix(chartRepo, "/") {
 		chartRepo += "/"

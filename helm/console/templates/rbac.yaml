@@ -79,7 +79,7 @@ subjects:
     name: {{ include "console.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- $sm := .Values.stackManager | default dict -}}
-{{- $smEnabled := true -}}
+{{- $smEnabled := false -}}
 {{- if hasKey $sm "enabled" -}}
 {{- $smEnabled = $sm.enabled -}}
 {{- end -}}

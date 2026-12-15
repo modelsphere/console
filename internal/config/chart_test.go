@@ -197,6 +197,73 @@ func TestHelmSwissSubchartIsWiredIn(t *testing.T) {
 	if bytes.Contains(out, []byte("disabled: true")) || !bytes.Contains(out, []byte("dir: /etc/swiss-auth")) {
 		t.Fatalf("swissd's login must stay on behind console:\n%s", out)
 	}
+	if strings.Contains(c.Platform.ChartMuseumURL, ".cluster.local") {
+		t.Fatalf("chartMuseumURL must not hardcode .cluster.local: %q", c.Platform.ChartMuseumURL)
+	}
+
+	// Bundled Swiss must render both the shared auth Secret (with no subchart
+	// duplicate) and the ReverseProxy CR carrying the exact same proxyKey.
+	full, err := helmTemplate(t, on...)
+	if err != nil {
+		t.Fatalf("helm template full bundled swiss: %v\n%s", err, full)
+	}
+	if strings.Count(full, "name: console-swiss-auth") != 1 {
+		t.Fatalf("expected exactly one console-swiss-auth Secret, got %d", strings.Count(full, "name: console-swiss-auth"))
+	}
+	rp, err := helmTemplate(t, append(on, "--show-only", "templates/swiss-reverseproxy.yaml")...)
+	if err != nil {
+		t.Fatalf("helm template bundled swiss reverseproxy: %v\n%s", err, rp)
+	}
+	for _, want := range []string{
+		"kind: Secret",
+		"name: console-swiss-auth",
+		"kind: ReverseProxy",
+		"modelsphere.dev/backend: swiss",
+		"path: /oapis/swiss.modelsphere.dev/v1alpha1/*",
+		`host: "console-swiss.modelsphere.svc"`,
+		"port: 80",
+		"authProxy: true",
+		`to: "/api$1"`,
+	} {
+		if !strings.Contains(rp, want) {
+			t.Fatalf("bundled swiss template missing %q:\n%s", want, rp)
+		}
+	}
+	if strings.Contains(rp, "<nil>") {
+		t.Fatalf("bundled swiss Secret/ReverseProxy contains nil template interpolation:\n%s", rp)
+	}
+	// Verify Secret proxyKey and ReverseProxy Authorization Bearer header match byte-for-byte.
+	var secretKey, rpBearer string
+	for _, line := range strings.Split(rp, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, `proxyKey: "`) {
+			secretKey = strings.TrimSuffix(strings.TrimPrefix(trimmed, `proxyKey: "`), `"`)
+		}
+		if strings.HasPrefix(trimmed, `- "Authorization Bearer `) {
+			rpBearer = strings.TrimSuffix(strings.TrimPrefix(trimmed, `- "Authorization Bearer `), `"`)
+		}
+	}
+	if secretKey == "" || secretKey != rpBearer {
+		t.Fatalf("bundled swiss proxyKey mismatch: secret=%q reverseProxy=%q\n%s", secretKey, rpBearer, rp)
+	}
+
+	// Disabling swiss.reverseProxy omits ReverseProxy while keeping the auth Secret.
+	rpDisabled, err := helmTemplate(t, append(on, "--set", "swiss.reverseProxy.enabled=false", "--show-only", "templates/swiss-reverseproxy.yaml")...)
+	if err != nil {
+		t.Fatalf("helm template bundled swiss reverseProxy disabled: %v\n%s", err, rpDisabled)
+	}
+	if strings.Contains(rpDisabled, "kind: ReverseProxy") {
+		t.Fatalf("swiss.reverseProxy.enabled=false must not emit ReverseProxy:\n%s", rpDisabled)
+	}
+	if !strings.Contains(rpDisabled, "name: console-swiss-auth") {
+		t.Fatalf("swiss.reverseProxy.enabled=false must still render console-swiss-auth Secret:\n%s", rpDisabled)
+	}
+
+	// swiss.auth.create=true on a fresh install (no live Secret and no explicit proxyKey) must fail clearly.
+	outCreate, err := helmTemplate(t, append(on, "--set", "swiss.auth.create=true")...)
+	if err == nil || !strings.Contains(outCreate, "swiss.auth.create=true cannot share a newly generated proxyKey") {
+		t.Fatalf("expected clear refusal for swiss.auth.create=true without shared key, got err=%v\n%s", err, outCreate)
+	}
 }
 
 func helmTemplate(t *testing.T, args ...string) (string, error) {
@@ -252,6 +319,44 @@ func TestHelmExternalSwissIsWiredIn(t *testing.T) {
 	}
 	if strings.Contains(disabled, "kind: ReverseProxy") {
 		t.Fatalf("externalSwiss.reverseProxy.enabled=false must not emit ReverseProxy:\n%s", disabled)
+	}
+}
+
+func TestHelmExternalSwissIPv6HostAndPort(t *testing.T) {
+	cases := []struct {
+		name     string
+		url      string
+		wantHost string
+		wantPort string
+		wantSch  string
+	}{
+		{
+			name:     "ipv6-with-explicit-port",
+			url:      "http://[2001:db8::1]:8080/api",
+			wantHost: `host: "[2001:db8::1]"`,
+			wantPort: "port: 8080",
+			wantSch:  `scheme: "http"`,
+		},
+		{
+			name:     "ipv6-default-https-port",
+			url:      "https://[2001:db8::1]/api",
+			wantHost: `host: "[2001:db8::1]"`,
+			wantPort: "port: 443",
+			wantSch:  `scheme: "https"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rp, err := helmTemplate(t, "--set", "externalSwiss.url="+tc.url, "--show-only", "templates/swiss-reverseproxy.yaml")
+			if err != nil {
+				t.Fatalf("helm template %s: %v\n%s", tc.url, err, rp)
+			}
+			for _, want := range []string{tc.wantSch, tc.wantHost, tc.wantPort} {
+				if !strings.Contains(rp, want) {
+					t.Fatalf("IPv6 ReverseProxy missing %q:\n%s", want, rp)
+				}
+			}
+		})
 	}
 }
 

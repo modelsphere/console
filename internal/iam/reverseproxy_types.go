@@ -18,6 +18,9 @@ package iam
 
 import (
 	"fmt"
+	"net"
+	"strconv"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -54,7 +57,8 @@ type ReverseProxyUpstream struct {
 
 // RawURL returns the full upstream URL
 func (u *ReverseProxyUpstream) RawURL() string {
-	return fmt.Sprintf("%s://%s:%d", u.Scheme, u.Host, u.Port)
+	host := strings.TrimSuffix(strings.TrimPrefix(u.Host, "["), "]")
+	return fmt.Sprintf("%s://%s", u.Scheme, net.JoinHostPort(host, strconv.Itoa(int(u.Port))))
 }
 
 // ReverseProxyDirectives defines proxy behavior and transformation rules

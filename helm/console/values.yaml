@@ -99,9 +99,17 @@ backends: []
 swiss:
   enabled: false
   auth:
+    # Console renders the bundled Swiss auth Secret so the generated proxyKey is
+    # shared atomically with the Swiss ReverseProxy CR on fresh installs (and
+    # reused via lookup on upgrades). Set create: true only if you want the
+    # swiss subchart to own the Secret instead.
+    create: false
     proxyKey: true
   reverseProxy:
     enabled: true
+    # Optional explicit proxyKey override for offline rendering (helm template)
+    # when swiss.auth.existingSecret is used.
+    proxyKey: ""
 
 # A swissd installed elsewhere, with swiss.enabled off.
 #
@@ -219,9 +227,10 @@ rbac:
   create: true
 
 # In-cluster stack & plugin lifecycle execution (Helm releases and Plugin CRs
-# managed through Console's admin API). Disable in read-only / GitOps-only setups.
+# managed through Console's admin API). Disabled by default so ordinary Helm
+# installs keep minimal RBAC; `modelsphere install` enables it automatically.
 stackManager:
-  enabled: true
+  enabled: false
 
 # Built-in ChartMuseum for hosting open-source ModelSphere charts and uploaded
 # enterprise plugins (e.g. NorthStar / Canary) inside the cluster.
