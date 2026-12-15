@@ -214,10 +214,29 @@ func isBarePluginName(input string) bool {
 	if strings.ContainsAny(input, `/\`) || strings.HasSuffix(input, ".tgz") {
 		return false
 	}
-	if _, err := os.Stat(input); err == nil {
-		return false
+	info, err := os.Stat(input)
+	if err == nil {
+		if !info.IsDir() {
+			return false
+		}
+		// Only treat a bare name matching a local directory as a local chart path
+		// when it actually looks like a Helm chart or plugin directory; otherwise
+		// an unrelated checkout directory (e.g. ./model-store in a monorepo parent)
+		// would shadow the short name.
+		if hasLocalPluginMarker(input) {
+			return false
+		}
 	}
 	return true
+}
+
+func hasLocalPluginMarker(dir string) bool {
+	for _, marker := range []string{"Chart.yaml", "plugin.yaml"} {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (flags *lifecycleFlags) bind(command *cobra.Command, install bool) {
@@ -381,7 +400,25 @@ func isConsoleRelease(release HelmRelease) bool {
 type consoleValues struct {
 	ImagePullSecrets []imagePullSecret   `yaml:"imagePullSecrets,omitempty"`
 	ExternalSwiss    externalSwissValues `yaml:"externalSwiss,omitempty"`
+	Swiss            bundledSwissValues  `yaml:"swiss,omitempty"`
 	Platform         platformValues      `yaml:"platform,omitempty"`
+}
+
+type bundledSwissValues struct {
+	Enabled          bool                  `yaml:"enabled,omitempty"`
+	NameOverride     string                `yaml:"nameOverride,omitempty"`
+	FullnameOverride string                `yaml:"fullnameOverride,omitempty"`
+	Service          bundledSwissService   `yaml:"service,omitempty"`
+	Auth             bundledSwissAuthValue `yaml:"auth,omitempty"`
+}
+
+type bundledSwissService struct {
+	Port int `yaml:"port,omitempty"`
+}
+
+type bundledSwissAuthValue struct {
+	Disabled       bool   `yaml:"disabled,omitempty"`
+	ExistingSecret string `yaml:"existingSecret,omitempty"`
 }
 
 type externalSwissValues struct {
@@ -714,7 +751,7 @@ func prepareInstall(ctx context.Context, options *Options, flags *lifecycleFlags
 	if err != nil {
 		return artifact, resolved, runner, err
 	}
-	consumed, err := installConsumedCapabilities(ctx, runner, artifact.Manifest, values, resolved.consoleNamespace, resolved.pluginNamespace)
+	consumed, err := installConsumedCapabilities(ctx, runner, artifact.Manifest, values, resolved.consoleRelease, resolved.consoleNamespace, resolved.pluginNamespace)
 	if err != nil {
 		return artifact, resolved, runner, err
 	}

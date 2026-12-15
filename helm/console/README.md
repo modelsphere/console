@@ -37,7 +37,7 @@ Without `--version` the latest release is installed; running the command again u
 | Mode | For | Extra values | What you get |
 |---|---|---|---|
 | Console only | trying the UI, managing users | none | login, users and roles; no models, so Playground and `/v1` are unavailable |
-| Bundled Swiss | fresh install with Swiss managed inside the same release | `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'` | Console + Swiss wired via a `ReverseProxy` CR (`<release>-swiss-auth` proxyKey shared automatically) |
+| Bundled Swiss | fresh install with Swiss managed inside the same release | create target namespace first (`kubectl create namespace models`), then `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'` (add `--set swiss.persistence.enabled=false` if the cluster has no default StorageClass) | Console + Swiss wired via a `ReverseProxy` CR (`<release>-swiss-auth` proxyKey shared automatically) |
 | Existing Swiss | a cluster already running Swiss and the OpenResty gateway | `--values console-values.yaml`, see [Connecting to an existing Swiss](#connecting-to-an-existing-swiss) | the Model Serving pages; the Playground and `/v1` call the models deployed there |
 
 ## Choosing a version
@@ -57,6 +57,7 @@ Builds from `main` need the full version. **Do not use `--devel` to get the "lat
 | Helm runs with cluster-admin rights | all | the chart creates IAM CRDs and a ClusterRole/ClusterRoleBinding (the platform-admin role has `*`, and Kubernetes only lets a user who already holds those rights create it); with Swiss it also creates Roles in other namespaces | `kubectl auth can-i '*' '*' --all-namespaces` prints `yes` |
 | linux/amd64 nodes | all | the image is amd64 only | `kubectl get nodes -L kubernetes.io/arch` |
 | nodes can reach `ghcr.io` | all | the Console image is on GHCR | — |
+| target namespaces in `swiss.rbac.namespaces` exist; default StorageClass (10Gi PVC) or `--set swiss.persistence.enabled=false` | bundled Swiss | Helm creates a Role/RoleBinding in each namespace listed in `swiss.rbac.namespaces` (it does not create the namespace), and bundled Swiss requests a 10Gi PVC by default | `kubectl get ns models` and `kubectl get sc` |
 | Swiss chart 0.7.0 or later with `auth.proxyKey` on, or Swiss running with `auth.disabled=true` | existing Swiss | Console calls Swiss on behalf of the signed-in user with the proxyKey; 0.7.0 is also the first chart with catalog schema v2 and the site profile's `schemaVersion`/`writable` | see [Find Swiss and the gateway](#1-find-swiss-and-the-gateway) |
 | a Swiss site profile exists and `cluster.profile.key` is `profile.yaml` (the default) | existing Swiss | Console reads the gateway entrypoint from the profile, and only from the `profile.yaml` key; Swiss creates the profile the first time settings are saved in its UI | same as above |
 
@@ -167,11 +168,15 @@ kubectl -n modelsphere create secret generic console-catalog-tokens --from-file=
 rm tokens.yaml
 printf 'Write token: %s\n' "$TOKEN"
 
+kubectl create namespace models --dry-run=client -o yaml | kubectl apply -f -
+
 helm upgrade --install console oci://ghcr.io/modelsphere/charts/console \
-  --namespace modelsphere \
+  --namespace modelsphere --create-namespace \
   --set swiss.enabled=true --set 'swiss.rbac.namespaces={models}' \
   --set swiss.catalogServer.enabled=true \
   --set swiss.catalogServer.tokens.existingSecret=console-catalog-tokens
+# On dev/single-node clusters without a default StorageClass, also add:
+#   --set swiss.persistence.enabled=false
 ```
 
 That runs catalog-server in the release's namespace and serves the catalog at `http://<release>-catalog-server.<namespace>.svc`. Its repository is a PVC, kept across `helm upgrade` and `helm uninstall`; storage, tokens and an optional ingress are the swiss chart's values (`helm show values oci://ghcr.io/modelsphere/charts/swiss --version 0.7.0`).

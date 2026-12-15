@@ -61,11 +61,11 @@ type consumedValues map[string]map[string]any
 
 // installConsumedCapabilities resolves the package's bindings against the
 // installed providers and returns the values its Chart must receive.
-func installConsumedCapabilities(ctx context.Context, runner Runner, manifest pluginpackage.Manifest, console consoleValues, consoleNamespace, pluginNamespace string) (consumedValues, error) {
+func installConsumedCapabilities(ctx context.Context, runner Runner, manifest pluginpackage.Manifest, console consoleValues, consoleRelease, consoleNamespace, pluginNamespace string) (consumedValues, error) {
 	if len(manifest.Consumes) == 0 {
 		return nil, nil
 	}
-	providers, err := capabilityProviders(ctx, runner, manifest.Consumes, console, consoleNamespace)
+	providers, err := capabilityProviders(ctx, runner, manifest.Consumes, console, consoleRelease, consoleNamespace)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func installConsumedCapabilities(ctx context.Context, runner Runner, manifest pl
 
 // capabilityProviders collects the platform built-ins plus every registered
 // plugin that declares a capability this package binds to.
-func capabilityProviders(ctx context.Context, runner Runner, bindings []pluginapi.PluginCapabilityBinding, console consoleValues, consoleNamespace string) ([]capabilityProvider, error) {
+func capabilityProviders(ctx context.Context, runner Runner, bindings []pluginapi.PluginCapabilityBinding, console consoleValues, consoleRelease, consoleNamespace string) ([]capabilityProvider, error) {
 	providers := []capabilityProvider{platformCapabilityProvider(console, consoleNamespace)}
 	registrations, err := runner.Registrations(ctx)
 	if err != nil {
@@ -91,9 +91,9 @@ func capabilityProviders(ctx context.Context, runner Runner, bindings []pluginap
 	}
 	// Built-in swiss is validated only when no installed plugin answers the
 	// binding: externalSwiss.url may be unset on a Console whose gateway comes
-	// from a plugin.
+	// from a plugin or bundled swiss subchart.
 	if needsSwissBuiltin(bindings, providers) {
-		provider, err := swissCapabilityProvider(console)
+		provider, err := swissCapabilityProvider(console, consoleRelease, consoleNamespace)
 		if err != nil {
 			return nil, err
 		}
@@ -166,25 +166,53 @@ func platformCapabilityProvider(console consoleValues, namespace string) capabil
 }
 
 // swissCapabilityProvider stands in for the swiss plugin until one is
-// installed. It reads the Console's external swiss configuration, so the
-// endpoint a consumer receives is already in the shape the gateway accepts.
-func swissCapabilityProvider(console consoleValues) (capabilityProvider, error) {
-	endpoint, err := baseSwissURL(console.ExternalSwiss.URL)
-	if err != nil {
-		return capabilityProvider{}, fmt.Errorf("capability %s needs Console externalSwiss.url: %w", capabilitySwissGateway, err)
-	}
-	apiKeyKey := console.ExternalSwiss.ProxyKey.Key
-	if apiKeyKey == "" {
-		apiKeyKey = "proxyKey"
+// installed. It reads Console's externalSwiss configuration or, when the
+// bundled swiss subchart is enabled, derives the in-cluster service URL and
+// auth Secret created alongside the Console release.
+func swissCapabilityProvider(console consoleValues, consoleRelease, consoleNamespace string) (capabilityProvider, error) {
+	var endpoint, apiKeyRef, apiKeyKey string
+	switch {
+	case strings.TrimSpace(console.ExternalSwiss.URL) != "":
+		var err error
+		endpoint, err = baseSwissURL(console.ExternalSwiss.URL)
+		if err != nil {
+			return capabilityProvider{}, fmt.Errorf("capability %s needs Console externalSwiss.url: %w", capabilitySwissGateway, err)
+		}
+		apiKeyRef = console.ExternalSwiss.ProxyKey.SecretName
+		apiKeyKey = console.ExternalSwiss.ProxyKey.Key
+		if apiKeyKey == "" {
+			apiKeyKey = "proxyKey"
+		}
+	case console.Swiss.Enabled:
+		ns := strings.TrimSpace(consoleNamespace)
+		if ns == "" {
+			return capabilityProvider{}, fmt.Errorf("capability %s needs Console namespace when swiss.enabled=true", capabilitySwissGateway)
+		}
+		fullname := bundledSwissFullname(consoleRelease, console.Swiss)
+		port := console.Swiss.Service.Port
+		if port <= 0 {
+			port = 80
+		}
+		endpoint = fmt.Sprintf("http://%s.%s.svc:%d", fullname, ns, port)
+		if !console.Swiss.Auth.Disabled {
+			apiKeyRef = strings.TrimSpace(console.Swiss.Auth.ExistingSecret)
+			if apiKeyRef == "" {
+				apiKeyRef = fullname + "-auth"
+			}
+			apiKeyKey = "proxyKey"
+		}
+	default:
+		_, err := baseSwissURL(console.ExternalSwiss.URL)
+		return capabilityProvider{}, fmt.Errorf("capability %s needs Console externalSwiss.url (or swiss.enabled=true): %w", capabilitySwissGateway, err)
 	}
 	return capabilityProvider{
 		Kind:      platformProviderKind,
 		Group:     platformProviderGroup,
 		Name:      swissProviderName,
-		Namespace: "",
+		Namespace: consoleNamespace,
 		Values: map[string]any{
 			"endpoint":  endpoint,
-			"apiKeyRef": console.ExternalSwiss.ProxyKey.SecretName,
+			"apiKeyRef": apiKeyRef,
 			"apiKeyKey": apiKeyKey,
 		},
 		Declarations: []pluginapi.PluginCapability{{
@@ -197,6 +225,32 @@ func swissCapabilityProvider(console consoleValues) (capabilityProvider, error) 
 			},
 		}},
 	}, nil
+}
+
+// bundledSwissFullname mirrors the swiss chart's `swiss.fullname` template helper.
+func bundledSwissFullname(release string, swiss bundledSwissValues) string {
+	if s := strings.TrimSpace(swiss.FullnameOverride); s != "" {
+		return trimDNSLabel(s)
+	}
+	name := strings.TrimSpace(swiss.NameOverride)
+	if name == "" {
+		name = "swiss"
+	}
+	rel := strings.TrimSpace(release)
+	if rel == "" {
+		return trimDNSLabel(name)
+	}
+	if strings.Contains(rel, name) {
+		return trimDNSLabel(rel)
+	}
+	return trimDNSLabel(rel + "-" + name)
+}
+
+func trimDNSLabel(s string) string {
+	if len(s) > 63 {
+		s = s[:63]
+	}
+	return strings.TrimRight(s, "-")
 }
 
 // pluginCapabilityProvider reads one registration's declarations. Values are

@@ -37,7 +37,7 @@ kubectl -n modelsphere port-forward svc/console-console 8080:8080
 | 装法 | 适用 | 额外 values | 得到什么 |
 |---|---|---|---|
 | 只装 Console | 先看界面、管用户 | 无 | 登录、用户和角色；没有模型，Playground 和 `/v1` 不可用 |
-| 自带 Swiss | 全新安装，在同一 release 中一并管理 Swiss | `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'` | Console + Swiss，自动通过 `ReverseProxy` CR 对接并共享 `<release>-swiss-auth` 中的 proxyKey |
+| 自带 Swiss | 全新安装，在同一 release 中一并管理 Swiss | 先建目标 namespace（`kubectl create namespace models`），再传 `--set swiss.enabled=true --set 'swiss.rbac.namespaces={models}'`（无默认 StorageClass 时加 `--set swiss.persistence.enabled=false`） | Console + Swiss，自动通过 `ReverseProxy` CR 对接并共享 `<release>-swiss-auth` 中的 proxyKey |
 | 接入已有 Swiss | 集群已运行 Swiss 和 OpenResty 推理网关 | `--values console-values.yaml`，见[接入已有 Swiss](#接入已有-swiss) | 模型服务页面；Playground 和 `/v1` 调用在那里部署的模型 |
 
 ## 选择版本
@@ -57,6 +57,7 @@ kubectl -n modelsphere port-forward svc/console-console 8080:8080
 | Helm 使用 cluster-admin 级权限 | 全部 | Chart 创建 IAM CRD、ClusterRole/ClusterRoleBinding（platform-admin 角色含 `*` 权限，Kubernetes 只允许已持有这些权限的用户创建），接入 Swiss 时还要在其他 namespace 创建 Role | `kubectl auth can-i '*' '*' --all-namespaces` 输出 `yes` |
 | linux/amd64 节点 | 全部 | 镜像只有 amd64 | `kubectl get nodes -L kubernetes.io/arch` |
 | 节点能访问 `ghcr.io` | 全部 | Console 镜像在 GHCR | — |
+| `swiss.rbac.namespaces` 中列出的 namespace 已提前创建；集群有默认 StorageClass（10Gi PVC）或传 `--set swiss.persistence.enabled=false` | 自带 Swiss | Helm 会在每个目标 namespace 中创建 Role/RoleBinding（不会自动创建 namespace），且内置 Swiss 默认申请 10Gi PVC | `kubectl get ns models`、`kubectl get sc` |
 | Swiss Chart 0.7.0 及以上且开启 `auth.proxyKey`，或 Swiss 以 `auth.disabled=true` 运行 | 接入 Swiss | Console 用 proxyKey 代表登录用户访问 Swiss；目录 schema v2 和 site profile 的 `schemaVersion`/`writable` 也从 0.7.0 开始支持 | 见[找到 Swiss 和网关](#1-找到-swiss-和网关) |
 | Swiss site profile 已存在，且 `cluster.profile.key` 为 `profile.yaml`（默认值） | 接入 Swiss | Console 从 profile 读取网关入口，且只读 `profile.yaml` 这个 key；profile 在 Swiss 网页首次保存设置时才创建 | 同上 |
 
@@ -166,11 +167,15 @@ kubectl -n modelsphere create secret generic console-catalog-tokens --from-file=
 rm tokens.yaml
 printf 'Write token: %s\n' "$TOKEN"
 
+kubectl create namespace models --dry-run=client -o yaml | kubectl apply -f -
+
 helm upgrade --install console oci://ghcr.io/modelsphere/charts/console \
-  --namespace modelsphere \
+  --namespace modelsphere --create-namespace \
   --set swiss.enabled=true --set 'swiss.rbac.namespaces={models}' \
   --set swiss.catalogServer.enabled=true \
   --set swiss.catalogServer.tokens.existingSecret=console-catalog-tokens
+# 无默认 StorageClass 的开发/单节点集群请追加：
+#   --set swiss.persistence.enabled=false
 ```
 
 这会在 release 所在 namespace 运行 catalog-server，目录地址为 `http://<release>-catalog-server.<namespace>.svc`。目录仓库放在 PVC 上，`helm upgrade` 和 `helm uninstall` 都会保留；存储、token、可选 ingress 都是 swiss chart 的 values（`helm show values oci://ghcr.io/modelsphere/charts/swiss --version 0.7.0`）。

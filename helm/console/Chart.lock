@@ -1,6 +1,6 @@
 dependencies:
 - name: swiss
   repository: oci://ghcr.io/modelsphere/charts
-  version: 0.7.0
-digest: sha256:6d03b121a65a1a38f0422d09b50679a7d671b1b32a14885309da7b8531180c1c
-generated: "2026-10-22T03:37:03.797449782-07:00"
+  version: 0.7.5
+digest: sha256:2c7ef9657507f80d2bcd82b34b59d6e6049594eae765bc0f750bd9e4ddd3031a
+generated: "2026-12-15T09:37:31.555457609-08:00"
