@@ -273,6 +273,87 @@ func TestStartInstallWithVersionsYAMLUsesUpstreamRepoWhenChartMuseumUnseeded(t *
 	t.Fatal("timed out waiting for versions-only install job to route to upstream helm repo")
 }
 
+func TestStartInstallWithPartialVersionsDiscoversMissingFromChartRepo(t *testing.T) {
+	typed := k8sfake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		pluginGVR: "PluginList",
+	})
+	kube := cluster.NewKubeFrom(dyn).WithTyped(typed)
+
+	repoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/charts" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"console": [{"version":"0.3.1"}],
+			"swiss": [{"version":"0.7.4"}],
+			"openresty": [{"version":"0.1.28"}],
+			"autoconfig": [{"version":"0.5.2"}],
+			"llmscaleoperator": [{"version":"0.5.1"}],
+			"llm-slo-decision-gen": [{"version":"0.3.1"}],
+			"model-store": [{"version":"0.3.0"}],
+			"console-inference-fleets": [{"version":"0.3.1"}]
+		}`))
+	}))
+	defer repoSrv.Close()
+
+	argsLog := filepath.Join(t.TempDir(), "helm-calls.log")
+	fakeHelm := filepath.Join(t.TempDir(), "helm")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + argsLog + "\necho '[]'\n"
+	if err := os.WriteFile(fakeHelm, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := New(kube, config.Platform{
+		Namespace:   "modelsphere-system",
+		ReleaseName: "console",
+		HelmPath:    fakeHelm,
+	}, "0.3.1", slog.Default())
+
+	// Partial override: only pin modelStore and swiss; the rest must be discovered from repoSrv.
+	partialVersions := `versions:
+  swiss: "0.7.9"
+  modelStore: "0.3.8"
+`
+	job, started, err := mgr.StartInstall(InstallRequest{
+		ChartRepo:    repoSrv.URL,
+		VersionsYAML: partialVersions,
+	})
+	if err != nil || !started {
+		t.Fatalf("StartInstall() = (%+v, %v, %v), want started job", job, started, err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		st, err := mgr.Status(context.Background())
+		if err == nil && st.Job != nil {
+			if st.Job.Phase == "failed" {
+				t.Fatalf("install job failed: %s", st.Job.Error)
+			}
+			allDone := len(st.Job.Steps) > 0
+			got := map[string]string{}
+			for _, s := range st.Job.Steps {
+				got[s.Component] = s.Version
+				if s.Phase != "succeeded" {
+					allDone = false
+				}
+			}
+			if allDone {
+				if got["swiss"] != "0.7.9" || got["model-store"] != "0.3.8" {
+					t.Fatalf("expected pinned overrides swiss=0.7.9 & model-store=0.3.8, got %+v", got)
+				}
+				if got["inference-fleets"] != "0.3.1" || got["autoconfig"] != "0.5.2" {
+					t.Fatalf("expected repo-discovered versions for unpinned components, got %+v", got)
+				}
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for partial-versions install job to succeed")
+}
+
 func makePluginArchive(t *testing.T, chartName, chartVer, group, pluginName, pluginVer string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

@@ -213,11 +213,6 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 	if chartRepo == "" && req.Site != nil {
 		chartRepo = strings.TrimSpace(req.Site.Spec.ChartRepo)
 	}
-	hasExplicitVersions := strings.TrimSpace(req.BOMYAML) != "" || strings.TrimSpace(req.VersionsYAML) != ""
-	hasSeedImage := req.Site != nil && strings.TrimSpace(req.Site.Spec.SeedImage) != ""
-	if chartRepo == "" && m.cfg.ChartMuseumURL != "" && (!hasExplicitVersions || hasSeedImage) {
-		chartRepo = m.cfg.ChartMuseumURL
-	}
 	planOpts := stack.PlanOptions{
 		Mirror:             req.Mirror,
 		ChartRepo:          chartRepo,
@@ -229,9 +224,31 @@ func (m *Manager) StartInstall(req InstallRequest) (JobStatus, bool, error) {
 		Site:               req.Site,
 	}
 
-	// Defer version resolution into runInstallJob when relying on an HTTP chart
-	// repository / ChartMuseum so we wait for ChartMuseum seeding before freezing versions.
-	deferDiscovery := chartRepo != "" && !strings.HasPrefix(chartRepo, "oci://") && !hasExplicitVersions
+	// Determine whether any selected component still lacks an explicit version
+	// (for example, default BOM without versions or partial --versions overrides).
+	probeOpts := planOpts
+	probeOpts.DeferVersionResolution = true
+	probePlan, err := stack.ResolvePlan(bom, probeOpts)
+	if err != nil {
+		return JobStatus{}, false, err
+	}
+	missingVersions := false
+	for _, s := range probePlan.Steps {
+		if strings.TrimSpace(s.Version) == "" {
+			missingVersions = true
+			break
+		}
+	}
+
+	hasSeedImage := req.Site != nil && strings.TrimSpace(req.Site.Spec.SeedImage) != ""
+	if chartRepo == "" && m.cfg.ChartMuseumURL != "" && (missingVersions || hasSeedImage) {
+		chartRepo = m.cfg.ChartMuseumURL
+		planOpts.ChartRepo = chartRepo
+	}
+
+	// Defer version resolution into runInstallJob when any selected component
+	// still needs discovery from an HTTP chart repository / ChartMuseum.
+	deferDiscovery := missingVersions && chartRepo != "" && !strings.HasPrefix(chartRepo, "oci://")
 	if deferDiscovery {
 		planOpts.DeferVersionResolution = true
 	}
