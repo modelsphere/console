@@ -18,13 +18,14 @@ import {
   Input,
   Label,
   LoadingBlock,
+  LoadingOverlay,
   PageBanner,
   ResourceTable,
   Textarea,
   type ResourceColumn,
   type ResourceRowAction,
 } from "@modelsphere/ui";
-import { KeyRound, TriangleAlert } from "lucide-react";
+import { KeyRound, LoaderCircle, TriangleAlert } from "lucide-react";
 import { ApiError, CopyButton, formatDateTime, tNodes, useAuth } from "@/shell";
 import { api, type ApiKey, type FleetOption } from "@/modules/router/api";
 import { useT } from "@/modules/router/i18n";
@@ -38,23 +39,16 @@ const EXPIRY_OPTIONS = [
 
 export function ApiKeys() {
   const { me } = useAuth();
-  const [showLegacy, setShowLegacy] = useState(false);
-  const managed = me?.selfAPIKeys === true;
-  const canCleanLegacy = managed && me?.legacyAPIKeyCleanup === true;
-  const cleanup = canCleanLegacy && showLegacy;
-  const self = managed && !cleanup;
+  const self = me?.selfAPIKeys === true;
   const t = useT();
   if (self && !me?.uid) {
     return <p className="p-4">{t("apiKeys.signInAgain")}</p>;
   }
-  const account = managed ? me?.uid : me?.name;
-  return <KeyManagement key={`${account}/${self}`} self={self} account={account} cleanup={cleanup}
-    onSwitch={canCleanLegacy ? () => setShowLegacy(!showLegacy) : undefined} />;
+  const account = self ? me?.uid : me?.name;
+  return <KeyManagement key={`${account}/${self}`} self={self} account={account} />;
 }
 
-function KeyManagement({ self, account, cleanup, onSwitch }: {
-  self: boolean; account?: string; cleanup: boolean; onSwitch?: () => void;
-}) {
+function KeyManagement({ self, account }: { self: boolean; account?: string }) {
   const t = useT();
   const qc = useQueryClient();
   const keysQuery = ["router", "apikeys", self, account] as const;
@@ -120,12 +114,11 @@ function KeyManagement({ self, account, cleanup, onSwitch }: {
     { key: "delete", label: t("common:actions.delete"), danger: true, onClick: setDeleting },
   ];
   if (self) rowActions.splice(1, 0, { key: "edit", label: t("apiKeys.edit"), onClick: setEditor });
-  const createButton = cleanup ? undefined : <Button onClick={() => setEditor("create")}>{t("apiKeys.create")}</Button>;
+  const createButton = <Button onClick={() => setEditor("create")}>{t("apiKeys.create")}</Button>;
 
   return (
     <div className="flex h-full flex-col">
-      <PageBanner title={t(self ? "apiKeys.selfTitle" : cleanup ? "apiKeys.legacyTitle" : "apiKeys.title")} icon={<KeyRound className="size-5" />}
-        actions={onSwitch ? <Button variant="outline" onClick={onSwitch}>{t(self ? "apiKeys.legacyTitle" : "apiKeys.selfTitle")}</Button> : undefined} />
+      <PageBanner title={t(self ? "apiKeys.selfTitle" : "apiKeys.title")} icon={<KeyRound className="size-5" />} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
         <ResourceTable<ApiKey>
           height="fill"
@@ -199,28 +192,30 @@ function ScopeDialog({ apiKey, self, account, onClose }: { apiKey: ApiKey; self:
         <DialogTitle>{t("apiKeys.viewScope")}</DialogTitle>
         <DialogDescription>{apiKey.name} · {apiKey.maskedValue}</DialogDescription>
       </DialogHeader>
-      {self && scope.isFetching ? <LoadingBlock /> : self && scope.isError ? (
-        <div className="space-y-3">
-          <Alert variant="destructive"><AlertDescription>{scope.error.message}</AlertDescription></Alert>
-          <Button variant="outline" onClick={() => void scope.refetch()}>{t("common:actions.refresh")}</Button>
-        </div>
-      ) : current ? <div className="space-y-3">
-        {current.expired && <Alert variant="warning"><AlertDescription>{t("apiKeys.scopeExpired")}</AlertDescription></Alert>}
-        {self ? current.state === "creating" ? <p className="text-sm text-muted-foreground">{t("apiKeys.provisioning")}</p> : current.fleets?.length ? (
-          <ul className="max-h-72 space-y-2 overflow-y-auto">
-            {current.fleets.map((fleet) => <li key={fleet.fleetUID} className="rounded-md border p-3">
-              <div className="min-w-0">
-                <p className="break-all font-mono text-sm">{fleet.defaultName}</p>
-                <p className="break-all text-xs text-muted-foreground">{fleet.namespace}/{fleet.fleetName}</p>
-              </div>
-            </li>)}
-          </ul>
-        ) : <p className="text-sm text-muted-foreground">{t("apiKeys.emptyScope")}</p> : current.models?.length ? (
-          <ul className="max-h-72 space-y-2 overflow-y-auto">
-            {current.models.map((model) => <li key={model} className="break-all rounded-md border p-3 font-mono text-sm">{model}</li>)}
-          </ul>
-        ) : <p className="text-sm">{t("apiKeys.allModels")}</p>}
-      </div> : null}
+      <div className="h-72 max-h-[calc(100dvh-12rem)] overflow-y-auto" aria-busy={self && scope.isFetching}>
+        {self && scope.isFetching ? <LoadingBlock className="bg-transparent" /> : self && scope.isError ? (
+          <div className="space-y-3">
+            <Alert variant="destructive"><AlertDescription>{scope.error.message}</AlertDescription></Alert>
+            <Button variant="outline" onClick={() => void scope.refetch()}>{t("common:actions.refresh")}</Button>
+          </div>
+        ) : current ? <div className="space-y-3">
+          {current.expired && <Alert variant="warning"><AlertDescription>{t("apiKeys.scopeExpired")}</AlertDescription></Alert>}
+          {self ? current.state === "creating" ? <p className="text-sm text-muted-foreground">{t("apiKeys.provisioning")}</p> : current.fleets?.length ? (
+            <ul className="space-y-2">
+              {current.fleets.map((fleet) => <li key={fleet.fleetUID} className="rounded-md border p-3">
+                <div className="min-w-0">
+                  <p className="break-all font-mono text-sm">{fleet.defaultName}</p>
+                  <p className="break-all text-xs text-muted-foreground">{fleet.namespace}/{fleet.fleetName}</p>
+                </div>
+              </li>)}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">{t("apiKeys.emptyScope")}</p> : current.models?.length ? (
+            <ul className="space-y-2">
+              {current.models.map((model) => <li key={model} className="break-all rounded-md border p-3 font-mono text-sm">{model}</li>)}
+            </ul>
+          ) : <p className="text-sm">{t("apiKeys.allModels")}</p>}
+        </div> : null}
+      </div>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>{t("common:actions.close")}</DialogClose>
       </DialogFooter>
@@ -271,6 +266,7 @@ function KeyForm({ self, account, editing: initial, onCreated, onChanged, onClos
   const modelList = options.data ?? [];
   const available = new Set(modelList.map(({ fleetUID }) => fleetUID));
   const unavailable = options.isSuccess ? [...picked].filter((uid) => !available.has(uid)) : [];
+  const selectedCount = picked.size - unavailable.length;
   const save = useMutation({
     mutationFn: async () => {
       const fleetUIDs = [...picked].sort();
@@ -317,6 +313,11 @@ function KeyForm({ self, account, editing: initial, onCreated, onChanged, onClos
     onError: (e) => setErr(e.message),
   });
 
+  const loadingScope = !!editing && (options.isLoading || reload.isPending);
+  const savingScope = !!editing && save.isPending;
+  const cannotSubmit = save.isPending || conflict || reload.isPending ||
+    (!!editing && (editing.revision === undefined || !options.isSuccess));
+
   const toggle = (id: string, checked: boolean) =>
     setPicked((s) => {
       const next = new Set(s);
@@ -326,7 +327,7 @@ function KeyForm({ self, account, editing: initial, onCreated, onChanged, onClos
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (save.isPending || conflict || reload.isPending) return;
+    if (cannotSubmit) return;
     setErr("");
     if (((self || legacySelected) && picked.size && (!options.isSuccess || unavailable.length)) || (!self && legacySelected && !picked.size)) {
       setErr(t(unavailable.length ? "apiKeys.form.removeUnavailable" : "apiKeys.form.pickModel"));
@@ -342,71 +343,89 @@ function KeyForm({ self, account, editing: initial, onCreated, onChanged, onClos
         <DialogTitle>{t(editing ? "apiKeys.edit" : "apiKeys.form.title")}</DialogTitle>
         <DialogDescription>{editing?.name ?? t("apiKeys.form.description")}</DialogDescription>
       </DialogHeader>
-      <div className="space-y-4">
-        {!editing && (
-          <div className="space-y-2">
-            <Label htmlFor="apikey-name">{t("apiKeys.form.name")}</Label>
-            <Input id="apikey-name" value={name} onChange={(e) => setName(e.target.value)} required />
-          </div>
-        )}
-        {!editing && <div className="space-y-2">
-          <Label htmlFor="apikey-description">{t("apiKeys.form.descriptionLabel")}</Label>
-          <Textarea id="apikey-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("apiKeys.form.optional")} />
-        </div>}
-        {!editing && (
-          <div className="space-y-2">
-            <Label htmlFor="apikey-expiry">{t("apiKeys.form.expiry")}</Label>
-            <DataSelect
-              id="apikey-expiry"
-              value={String(expiresInDays)}
-              onValueChange={(v) => setExpiresInDays(Number(v))}
-              options={EXPIRY_OPTIONS.map((o) => ({ value: String(o.days), label: t(o.labelKey) }))}
-            />
-          </div>
-        )}
-        <div className="space-y-2">
-          <Label htmlFor="apikey-scope">{t(self ? "apiKeys.form.fleets" : "apiKeys.form.scope")}</Label>
-          {!self && <DataSelect
-            id="apikey-scope"
-            value={legacySelected ? "selected" : "all"}
-            onValueChange={(v) => setLegacySelected(v === "selected")}
-            options={[
-              { value: "all", label: t("apiKeys.form.scopeAll") },
-              { value: "selected", label: t("apiKeys.form.scopeSome"), disabled: !modelList.length },
-            ]}
-          />}
-          {options.isLoading && <p className="text-xs text-muted-foreground">{t("apiKeys.form.loadingModels")}</p>}
-          {options.isError && <Button type="button" variant="outline" onClick={() => void options.refetch()}>{t("apiKeys.form.modelsFailed")} {t("common:actions.refresh")}</Button>}
-          {options.isSuccess && !modelList.length && <p className="text-xs text-muted-foreground">{t("apiKeys.form.noModels")}</p>}
-          {(self || legacySelected) && options.isSuccess && (modelList.length > 0 || unavailable.length > 0) && (
-            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-1" id={self ? "apikey-scope" : undefined}>
-              {modelList.map((f) => (
-                <label key={f.fleetUID} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent">
-                  <Checkbox checked={picked.has(f.fleetUID)} onCheckedChange={(checked) => toggle(f.fleetUID, checked)} />
-                  <span className="font-mono text-sm">{f.defaultName}</span>
-                  {self && <span className="text-xs text-muted-foreground">{f.namespace}/{f.fleetName}</span>}
-                </label>
-              ))}
-              {unavailable.map((id) => (
-                <label key={id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
-                  <Checkbox checked onCheckedChange={() => toggle(id, false)} />
-                  <span className="font-mono text-sm">{editing?.fleets?.find((f) => f.fleetUID === id)?.defaultName || id}</span>
-                  <Badge variant="outline">{t("apiKeys.form.unavailable")}</Badge>
-                </label>
-              ))}
+      <div className={editing ? "relative h-72 max-h-[calc(100dvh-12rem)]" : "contents"} aria-busy={loadingScope || savingScope}>
+        {loadingScope ? <LoadingBlock className="bg-transparent" /> : (
+          <div inert={savingScope} className={editing ? "flex h-full min-h-0 flex-col gap-3 overflow-y-auto" : "space-y-4"}>
+            {!editing && (
+              <div className="space-y-2">
+                <Label htmlFor="apikey-name">{t("apiKeys.form.name")}</Label>
+                <Input id="apikey-name" value={name} onChange={(e) => setName(e.target.value)} required />
+              </div>
+            )}
+            {!editing && <div className="space-y-2">
+              <Label htmlFor="apikey-description">{t("apiKeys.form.descriptionLabel")}</Label>
+              <Textarea id="apikey-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("apiKeys.form.optional")} />
+            </div>}
+            {!editing && (
+              <div className="space-y-2">
+                <Label htmlFor="apikey-expiry">{t("apiKeys.form.expiry")}</Label>
+                <DataSelect
+                  id="apikey-expiry"
+                  value={String(expiresInDays)}
+                  onValueChange={(v) => setExpiresInDays(Number(v))}
+                  options={EXPIRY_OPTIONS.map((o) => ({ value: String(o.days), label: t(o.labelKey) }))}
+                />
+              </div>
+            )}
+            <div className={editing ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="apikey-scope">{t(self ? "apiKeys.form.fleets" : "apiKeys.form.scope")}</Label>
+                {self && options.isSuccess && available.size > 0 && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={selectedCount === available.size}
+                      indeterminate={selectedCount > 0 && selectedCount < available.size}
+                      onCheckedChange={(checked) => setPicked(new Set(checked ? [...available, ...unavailable] : unavailable))}
+                    />
+                    {t("apiKeys.form.selectAll")}
+                  </label>
+                )}
+              </div>
+              {!self && <DataSelect
+                id="apikey-scope"
+                value={legacySelected ? "selected" : "all"}
+                onValueChange={(v) => setLegacySelected(v === "selected")}
+                options={[
+                  { value: "all", label: t("apiKeys.form.scopeAll") },
+                  { value: "selected", label: t("apiKeys.form.scopeSome"), disabled: !modelList.length },
+                ]}
+              />}
+              {options.isLoading && <p className="text-xs text-muted-foreground">{t("apiKeys.form.loadingModels")}</p>}
+              {options.isError && <Button type="button" variant="outline" onClick={() => void options.refetch()}>{t("apiKeys.form.modelsFailed")} {t("common:actions.refresh")}</Button>}
+              {options.isSuccess && !modelList.length && <p className="text-xs text-muted-foreground">{t("apiKeys.form.noModels")}</p>}
+              {(self || legacySelected) && options.isSuccess && (modelList.length > 0 || unavailable.length > 0) && (
+                <div className={`space-y-1 overflow-y-auto rounded-md border p-1 ${editing ? "min-h-0 flex-1" : "max-h-48"}`} id={self ? "apikey-scope" : undefined}>
+                  {modelList.map((f) => (
+                    <label key={f.fleetUID} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent">
+                      <Checkbox checked={picked.has(f.fleetUID)} onCheckedChange={(checked) => toggle(f.fleetUID, checked)} />
+                      <span className="font-mono text-sm">{f.defaultName}</span>
+                      {self && <span className="text-xs text-muted-foreground">{f.namespace}/{f.fleetName}</span>}
+                    </label>
+                  ))}
+                  {unavailable.map((id) => (
+                    <label key={id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
+                      <Checkbox checked onCheckedChange={() => toggle(id, false)} />
+                      <span className="font-mono text-sm">{editing?.fleets?.find((f) => f.fleetUID === id)?.defaultName || id}</span>
+                      <Badge variant="outline">{t("apiKeys.form.unavailable")}</Badge>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {self && !picked.size && <p className="text-xs text-muted-foreground">{t("apiKeys.emptyScope")}</p>}
             </div>
-          )}
-          {self && !picked.size && <p className="text-xs text-muted-foreground">{t("apiKeys.emptyScope")}</p>}
-        </div>
-        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-        {conflict && <Button type="button" variant="outline" onClick={() => reload.mutate()} disabled={reload.isPending}>
-          {t("apiKeys.form.reloadScope")}
-        </Button>}
+            {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+            {conflict && <Button type="button" variant="outline" onClick={() => reload.mutate()} disabled={reload.isPending}>
+              {t("apiKeys.form.reloadScope")}
+            </Button>}
+          </div>
+        )}
+        <LoadingOverlay loading={savingScope} className="pointer-events-auto top-0 rounded-md bg-background/60" />
       </div>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={save.isPending} />}>{t("common:actions.cancel")}</DialogClose>
-        <Button type="submit" disabled={save.isPending || conflict || reload.isPending || (editing !== undefined && editing.revision === undefined)}>
-          {t(editing ? "common:actions.save" : save.isPending ? "apiKeys.form.submitting" : "apiKeys.form.submit")}
+        <Button type="submit" disabled={cannotSubmit} aria-busy={savingScope}>
+          {savingScope && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
+          {t(editing ? (savingScope ? "common:status.saving" : "common:actions.save") : save.isPending ? "apiKeys.form.submitting" : "apiKeys.form.submit")}
         </Button>
       </DialogFooter>
     </form>

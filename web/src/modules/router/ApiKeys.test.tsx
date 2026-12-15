@@ -59,6 +59,7 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
   setLocale("en-US");
   const plaintext = "ms_example_single_use";
   const active = { fleetUID: "fleet-new", fleetName: "qwen-prod", defaultName: "qwen-chat", namespace: "models" };
+  const second = { ...active, fleetUID: "fleet-second", fleetName: "deepseek", defaultName: "deepseek" };
   const removed = { fleetUID: "fleet-old", fleetName: "old", defaultName: "old-model", namespace: "models" };
   const existing: ApiKey = {
     id: "existing",
@@ -75,7 +76,7 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
   let list = [existing];
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith("/me/apikeys/scope-options")) {
-      return Response.json({ items: [active] });
+      return Response.json({ items: [active, second] });
     }
     if (init.method === "POST") {
       list = [...list, fresh];
@@ -109,6 +110,16 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
   await act(async () => inputValue(name, "New key"));
   const select = (name: string) => [...document.querySelectorAll("label")].find((el) => el.textContent?.includes(name))!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   await waitForView(() => expect(document.body.textContent).toContain("models/qwen-prod"));
+  const all = () => select("Select all");
+  expect(all().checked).toBe(false);
+  await act(async () => select("qwen-chat").click());
+  expect(all().indeterminate).toBe(true);
+  await act(async () => all().click());
+  expect(all().checked).toBe(true);
+  expect(select("deepseek").checked).toBe(true);
+  await act(async () => all().click());
+  expect(select("qwen-chat").checked).toBe(false);
+  expect(select("deepseek").checked).toBe(false);
   await act(async () => select("qwen-chat").click());
   await act(async () => button("Create").click());
   await waitForView(() => expect(document.body.textContent).toContain(plaintext));
@@ -126,8 +137,11 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
   const row = [...host.querySelectorAll("tr")].find((el) => el.textContent?.includes("To edit"))!;
   await rowAction("Modify authorized scope", row);
   await waitForView(() => expect(document.body.textContent).toContain("Unavailable"));
+  await act(async () => all().click());
+  expect(select("old-model").checked).toBe(true);
+  expect(select("qwen-chat").checked).toBe(true);
   await act(async () => select("old-model").click());
-  await act(async () => select("qwen-chat").click());
+  await act(async () => select("deepseek").click());
   await act(async () => button("Save").click());
   await waitForView(() => expect(document.querySelector("#apikey-scope")).toBeNull());
   const patch = fetchMock.mock.calls.find(([, init]) => init.method === "PATCH")?.[1];
@@ -150,23 +164,15 @@ it("creates a key by Fleet UID, replaces its scope, clears it, and deletes only 
   expect(fetchMock.mock.calls.find(([url, init]) => url.endsWith("/apikeys/existing") && init.method === "DELETE")).toBeDefined();
 });
 
-it("keeps the legacy inventory and cleanup separate from owner-scoped keys", async () => {
+it("shows only personal keys even for administrators with legacy cleanup permission", async () => {
   auth.cleanup = true;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   setLocale("en-US");
   const base = "/oapis/router.modelsphere.dev/v1alpha1";
-  const record = { id: "legacy", name: "Before migration", maskedValue: "ms_lega***", createdAt: "2026-11-30T00:00:00Z" };
-  let deleted = false;
-  const fetchMock = vi.fn(async (path: string, init: RequestInit) => {
-    if (path === `${base}/me/apikeys` && init.method === "GET") {
-      return Response.json({ items: [{ ...record, id: "owned", name: "My replacement" }] });
-    }
-    if (path === `${base}/apikeys` && init.method === "GET") {
-      return Response.json({ items: deleted ? [] : [record] });
-    }
-    expect([path, init.method]).toEqual([`${base}/apikeys/legacy`, "DELETE"]);
-    deleted = true;
-    return new Response(null, { status: 204 });
+  const record = { id: "owned", name: "My replacement", maskedValue: "ms_test***", createdAt: "2026-11-30T00:00:00Z" };
+  const fetchMock = vi.fn(async (path: string) => {
+    expect(path).toBe(`${base}/me/apikeys`);
+    return Response.json({ items: [record] });
   });
   vi.stubGlobal("fetch", fetchMock);
   const host = document.body.appendChild(document.createElement("div"));
@@ -179,22 +185,10 @@ it("keeps the legacy inventory and cleanup separate from owner-scoped keys", asy
   };
   await act(async () => root.render(<QueryClientProvider client={client}><ApiKeys /></QueryClientProvider>));
   await waitForView(() => expect(host.textContent).toContain("My replacement"));
-  await act(async () => button("Legacy API Keys").click());
-  await waitForView(() => expect(host.textContent).toContain("Before migration"));
-  expect(host.textContent).not.toContain("My replacement");
-  expect(host.textContent).not.toContain("New API key");
-  await act(async () => button("View authorized scope", host).click());
-  await waitForView(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("All models"));
-  expect(document.querySelector('[role="dialog"] input[type="checkbox"]')).toBeNull();
-  await act(async () => button("Close", document.querySelector('[role="dialog"]')!).click());
-  await act(async () => button("Delete", host).click());
-  const confirmation = document.querySelector('[role="alertdialog"]')!;
-  await act(async () => inputValue(confirmation.querySelector("input")!, record.name));
-  await act(async () => button("Delete", confirmation).click());
-  await waitForView(() => expect(host.textContent).not.toContain("Before migration"));
-  expect(deleted).toBe(true);
-  await act(async () => button("My API Keys").click());
-  await waitForView(() => expect(host.textContent).toContain("My replacement"));
+  expect(host.textContent).toContain("My API Keys");
+  expect(host.textContent).toContain("New API key");
+  expect(host.textContent).not.toContain("Legacy API Keys");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 it("reuses the issuance request ID after a lost response without exposing the key twice", async () => {
@@ -235,6 +229,8 @@ it("uses the returned revision when reopening an edit before list refresh comple
   const f = { fleetUID: "uid-new", fleetName: "new", namespace: "models", defaultName: "chat" };
   const record: ApiKey = { id: "one", name: "Quick edit", maskedValue: "ms_1234***", revision: 1,
     createdAt: "2026-11-30T00:00:00Z", createdBy: "bob", expired: false, fleetUIDs: [], fleets: [] };
+  let finishSave!: () => void;
+  const saving = new Promise<void>((resolve) => { finishSave = resolve; });
   let server = record;
   let listReads = 0;
   const pendingLists: ((response: Response) => void)[] = [];
@@ -247,6 +243,7 @@ it("uses the returned revision when reopening an edit before list refresh comple
       if (etag !== `"${server.revision}"`) return Response.json({ error: "Scope changed" }, { status: 412 });
       const { fleetUIDs } = JSON.parse(String(init.body)) as { fleetUIDs: string[] };
       server = { ...server, revision: server.revision! + 1, fleetUIDs, fleets: fleetUIDs.map(() => f) };
+      await saving;
       return Response.json(server);
     }
     if (listReads++ === 0) return Response.json({ items: [record] });
@@ -271,6 +268,11 @@ it("uses the returned revision when reopening an edit before list refresh comple
   await waitForView(() => expect(pendingLists).toHaveLength(1));
   await act(async () => document.querySelector<HTMLInputElement>('#apikey-scope input[type="checkbox"]')!.click());
   await act(async () => button("Save").click());
+  await waitForView(() => expect(button("Saving…").disabled).toBe(true));
+  expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
+  expect(document.querySelector("#apikey-scope")?.closest("[inert]")).toBeTruthy();
+  expect(document.querySelector<HTMLInputElement>('#apikey-scope input[type="checkbox"]')?.checked).toBe(true);
+  await act(async () => finishSave());
   await waitForView(() => expect(document.querySelector("#apikey-scope")).toBeNull());
   expect(cachedRevision()).toBe(2);
   await waitForView(() => expect(pendingLists).toHaveLength(2));

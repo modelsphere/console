@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button, Card, CardContent, CardHeader, CardTitle, Label, PageBanner } from "@modelsphere/ui";
 import { Eraser, FlaskConical } from "lucide-react";
+import { useManagedAccess } from "./managedAccess";
 import { buildPayload, type InferenceCredential } from "@/modules/playground/api";
 import { AuthKeySelect, ManagedKeySelect } from "@/modules/playground/components/AuthKeySelect";
 import { Composer } from "@/modules/playground/components/Composer";
@@ -27,26 +28,29 @@ function ChatPage({ managed }: { managed: boolean }) {
   const requestedRoute = managed ? "" : searchParams.get("route")?.trim() ?? "";
   const [model, setModel] = useState("");
   const [credential, setCredential] = useState<{ key?: InferenceCredential; revision: number }>({ revision: 0 });
-  const models = useModels(managed, credential.key, credential.revision);
+  const { me } = useAuth();
+  const models = useModels(managed ? "fleets" : false, credential.key, credential.revision);
   const visibleModels = models.isSuccess ? models.data : undefined;
   const [form, setForm] = useState<ParamsForm>(DEFAULT_FORM);
   const appliedQueryRef = useRef<string | null>(null);
   // model is the selected target id; target is that service/deployment while it
   // is still listed and ready.
   const target = credential.key === "" ? undefined : visibleModels?.find((m) => m.id === model && m.ready);
+  const access = useManagedAccess(managed ? me?.uid : undefined, managed ? target : undefined);
+  const activeKey = managed ? access.credential : credential.key;
+  const callable = target && (!managed || activeKey) ? target : undefined;
   const route = managed ? undefined : target?.route;
   const params = useMemo(
-    () => toChatParams(target?.model ?? "", form, route),
-    [target?.model, form, route],
+    () => toChatParams(callable?.model ?? "", form, route),
+    [callable?.model, form, route],
   );
-  const chat = useChat(params, credential.key);
+  const chat = useChat(params, activeKey);
   const changeCredential = (key: InferenceCredential | undefined) => {
     if (key === credential.key) return;
     setCredential((previous) => ({ key, revision: previous.revision + 1 }));
     setModel("");
     appliedQueryRef.current = null;
-    if (managed) chat.clear();
-    else chat.stop();
+    chat.stop();
   };
 
   useEffect(() => {
@@ -86,7 +90,7 @@ function ChatPage({ managed }: { managed: boolean }) {
         icon={<FlaskConical className="size-5" />}
         actions={
           <div className="flex items-center gap-2">
-            <ViewCode payload={payload} disabled={!target} />
+            <ViewCode payload={payload} disabled={!callable} />
             <Button variant="outline" onClick={chat.clear} disabled={!chat.turns.length}>
               <Eraser data-icon="inline-start" />
               {t("chat.newChat")}
@@ -102,17 +106,19 @@ function ChatPage({ managed }: { managed: boolean }) {
               <CardTitle className="text-base">{t("chat.params")}</CardTitle>
             </CardHeader>
             <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4">
-              <div className="space-y-2">
+              {!managed && <div className="space-y-2">
                 <Label htmlFor="pg-auth-key">{t("auth.label")}</Label>
-                {managed ? <ManagedKeySelect id="pg-auth-key" onChange={changeCredential} /> : <AuthKeySelect id="pg-auth-key" onChange={changeCredential} />}
-              </div>
+                <AuthKeySelect id="pg-auth-key" onChange={changeCredential} />
+              </div>}
               <div className="space-y-2">
                 <Label htmlFor="pg-model">{t("chat.model")}</Label>
-                <ModelSelect id="pg-model" value={target?.id ?? ""} onChange={setModel} list={visibleModels ?? []} loading={models.isLoading} />
+                <ModelSelect id="pg-model" value={target?.id ?? ""} onChange={(next) => { if (managed && next !== model) chat.clear(); setModel(next); }} list={visibleModels ?? []} loading={models.isLoading} />
                 {models.error ? (
                   <p className="text-xs text-destructive">{modelsHint(t, models.error)}</p>
                 ) : visibleModels && !visibleModels.some((m) => m.ready) ? (
-                  managed || credential.key !== undefined ? (
+                  managed ? (
+                    <p className="text-xs text-muted-foreground">{t(visibleModels.length ? "modelSelect.noneReady" : "modelSelect.none")}</p>
+                  ) : credential.key !== undefined ? (
                     <p className="text-xs text-muted-foreground">{t("modelSelect.noneForCredential")}</p>
                   ) : (
                     <NoModels list={visibleModels} />
@@ -128,6 +134,10 @@ function ChatPage({ managed }: { managed: boolean }) {
                   </>
                 )}
               </div>
+              {managed && <div className="space-y-2">
+                <Label htmlFor="pg-auth-key">{t("auth.label")}</Label>
+                <ManagedKeySelect id="pg-auth-key" state={access} disabled={!target} onChange={chat.clear} />
+              </div>}
               <ParamsPanel form={form} onChange={setForm} idPrefix="pg" />
               <p className="text-xs text-muted-foreground">{t("chat.sessionHint")}</p>
             </CardContent>
@@ -147,14 +157,14 @@ function ChatPage({ managed }: { managed: boolean }) {
                 <div className="flex h-full flex-col items-center justify-center gap-2 py-16 text-center">
                   <FlaskConical className="h-8 w-8 text-muted-foreground" />
                   <p className="text-sm text-muted-foreground">
-                    {target ? tNodes(t, "chat.emptyWithModel", { model: <span className="font-mono text-foreground">{targetLabel(target)}</span> }) : t("chat.emptyTitle")}
+                    {managed && target && !callable ? t("auth.choose") : target ? tNodes(t, "chat.emptyWithModel", { model: <span className="font-mono text-foreground">{targetLabel(target)}</span> }) : t("chat.emptyTitle")}
                   </p>
                   <p className="max-w-md text-xs text-muted-foreground">{t(managed ? "chat.managedHint" : "chat.emptyHint")}</p>
                 </div>
               }
             />
             <Composer
-              disabled={!target}
+              disabled={!callable}
               streaming={chat.streaming}
               pendingUser={chat.turns.at(-1)?.role === "user"}
               onSend={chat.send}
