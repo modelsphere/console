@@ -126,7 +126,7 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 		"autoconfig-0.5.1.tgz",
 		"llmscaleoperator-0.5.1.tgz",
 		"llm-slo-decision-gen-0.4.0.tgz",
-		"model-store-0.2.0.tgz",
+		"model-store-0.2.1.tgz",
 		"console-inference-fleets-0.2.0.tgz",
 	} {
 		if err := os.WriteFile(filepath.Join(chartsDir, f), []byte("tgz"), 0644); err != nil {
