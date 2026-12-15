@@ -78,4 +78,39 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "console.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- $sm := .Values.stackManager | default dict -}}
+{{- $smEnabled := true -}}
+{{- if hasKey $sm "enabled" -}}
+{{- $smEnabled = $sm.enabled -}}
+{{- end -}}
+{{- if $smEnabled }}
+---
+# In-cluster stack & plugin lifecycle execution (Helm releases, Plugin/ReverseProxy CRs,
+# and L2 components installed via Console's management API).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "console.fullname" . }}-stack-manager
+  labels:
+    {{- include "console.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "console.fullname" . }}-stack-manager
+  labels:
+    {{- include "console.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "console.fullname" . }}-stack-manager
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "console.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- end }}

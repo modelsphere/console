@@ -327,6 +327,17 @@ spec:
                       - name
                       type: object
                     type: array
+                  compatibility:
+                    description: Compatibility declares optional SemVer constraints
+                      checked before installation.
+                    properties:
+                      consoleVersion:
+                        type: string
+                      kubeVersion:
+                        type: string
+                      sdkVersion:
+                        type: string
+                    type: object
                   description:
                     description: Description is a short description of the plugin.
                     type: string
@@ -473,7 +484,6 @@ spec:
                 - apiVersion
                 - description
                 - displayName
-                - frontend
                 - group
                 - name
                 - version

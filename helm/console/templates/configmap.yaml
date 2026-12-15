@@ -20,6 +20,15 @@ data:
         issuer: {{ .Values.auth.issuer | quote }}
         tokenTTL: {{ .Values.auth.tokenTTL | quote }}
         # jwtSecret is injected from the Secret via env, not rendered here.
+    platform:
+      namespace: {{ .Release.Namespace | quote }}
+      releaseName: {{ .Release.Name | quote }}
+      {{- if .Values.chartmuseum.enabled }}
+      chartMuseumURL: {{ printf "http://%s-chartmuseum.%s.svc.cluster.local:%d" (include "console.fullname" .) .Release.Namespace (int (.Values.chartmuseum.service.port | default 8080)) | quote }}
+      {{- end }}
+      {{- if .Values.platform.inferenceNamespaces }}
+      inferenceNamespace: {{ index .Values.platform.inferenceNamespaces 0 | quote }}
+      {{- end }}
     backends:
       {{- range .Values.backends }}
       - name: {{ .name | quote }}

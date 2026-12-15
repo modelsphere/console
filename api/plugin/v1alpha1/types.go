@@ -185,8 +185,13 @@ type PluginMeta struct {
 	// Description is a short description of the plugin.
 	Description string `json:"description"`
 
-	// Frontend holds frontend integration configuration.
-	Frontend FrontendConfig `json:"frontend"`
+	// Frontend holds optional frontend integration configuration.
+	// +optional
+	Frontend *FrontendConfig `json:"frontend,omitempty"`
+
+	// Compatibility declares optional SemVer constraints on platform versions.
+	// +optional
+	Compatibility *PluginCompatibility `json:"compatibility,omitempty" yaml:"compatibility,omitempty"`
 
 	// Provides declares capabilities this package makes available to other
 	// packages. Consumers bind to a declaration by name and version.
@@ -220,6 +225,16 @@ type PluginMeta struct {
 type PluginDependency struct {
 	Name    string `json:"name"`
 	Version string `json:"version,omitempty"`
+}
+
+// PluginCompatibility declares optional SemVer constraints checked before installation.
+type PluginCompatibility struct {
+	// +optional
+	KubeVersion string `json:"kubeVersion,omitempty" yaml:"kubeVersion,omitempty"`
+	// +optional
+	ConsoleVersion string `json:"consoleVersion,omitempty" yaml:"consoleVersion,omitempty"`
+	// +optional
+	SDKVersion string `json:"sdkVersion,omitempty" yaml:"sdkVersion,omitempty"`
 }
 
 // PluginCapability is a capability a package publishes to other packages.

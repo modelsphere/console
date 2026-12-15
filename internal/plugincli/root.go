@@ -19,6 +19,9 @@ import (
 	"github.com/modelsphere/console/internal/version"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	sigyaml "sigs.k8s.io/yaml"
 )
 
 // Options contains process-wide CLI settings and command dependencies.
@@ -26,6 +29,8 @@ type Options struct {
 	ConfigPath  string
 	Kubeconfig  string
 	Context     string
+	ConsoleURL  string
+	Token       string
 	HelmPath    string
 	KubectlPath string
 	LogWriter   io.Writer
@@ -38,6 +43,8 @@ func New() *cobra.Command {
 	options := &Options{
 		Kubeconfig:  os.Getenv("KUBECONFIG"),
 		Context:     os.Getenv("KUBE_CONTEXT"),
+		ConsoleURL:  os.Getenv("MODELSPHERE_CONSOLE_URL"),
+		Token:       os.Getenv("MODELSPHERE_TOKEN"),
 		HelmPath:    "helm",
 		KubectlPath: "kubectl",
 		LogWriter:   os.Stderr,
@@ -47,17 +54,25 @@ func New() *cobra.Command {
 	root.PersistentFlags().StringVar(&options.ConfigPath, "config", "", "ModelSphere config file")
 	root.PersistentFlags().StringVar(&options.Kubeconfig, "kubeconfig", options.Kubeconfig, "Kubernetes config file")
 	root.PersistentFlags().StringVar(&options.Context, "context", options.Context, "Kubernetes context")
+	root.PersistentFlags().StringVar(&options.ConsoleURL, "console-url", options.ConsoleURL, "Console base URL for direct API calls (optional; auto-discovered via kubeconfig)")
+	root.PersistentFlags().StringVar(&options.Token, "token", options.Token, "Console bearer token (optional; auto-minted via kubeconfig)")
 	root.PersistentFlags().StringVar(&options.HelmPath, "helm", options.HelmPath, "Helm executable")
 	root.PersistentFlags().StringVar(&options.KubectlPath, "kubectl", options.KubectlPath, "kubectl executable")
 	root.PersistentFlags().IntVarP(&options.Verbosity, "verbosity", "v", 0, "log verbosity (0-10)")
 	root.PersistentFlags().DurationVar(&options.Timeout, "timeout", options.Timeout, "External command timeout")
-	root.AddCommand(pluginCommand(options))
+	root.AddCommand(
+		checkCommand(options),
+		stackInstallCommand(options),
+		stackStatusCommand(options),
+		exportGitOpsCommand(),
+		pluginCommand(options),
+	)
 	return root
 }
 
 func pluginCommand(options *Options) *cobra.Command {
-	command := &cobra.Command{Use: "plugin", Short: "Validate, package, install and uninstall plugins"}
-	command.AddCommand(validateCommand(), packageCommand(options), listCommand(options), installCommand(options), uninstallCommand(options), registrationCommand(options))
+	command := &cobra.Command{Use: "plugin", Short: "Validate, package, upload, install and uninstall plugins"}
+	command.AddCommand(validateCommand(), packageCommand(options), uploadCommand(options), listCommand(options), installCommand(options), uninstallCommand(options), registrationCommand(options))
 	return command
 }
 
@@ -83,6 +98,9 @@ func validateCommand() *cobra.Command {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Valid: %s %s (Chart %s %s)\n", artifact.Manifest.Name, artifact.Manifest.Version, artifact.Chart.Name, artifact.Chart.Version)
+			if err == nil && artifact.FrontendBytes > pluginpackage.FrontendSizeWarningBytes {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: frontend/ assets total %d KiB (>512 KiB); externalize shared libraries via Console SDK or serve heavy static assets from the plugin image via ReverseProxy to avoid Helm Secret size limits.\n", artifact.FrontendBytes/1024)
+			}
 			return err
 		},
 	}
@@ -151,9 +169,13 @@ func packageCommand(options *Options) *cobra.Command {
 type lifecycleFlags struct {
 	consoleRelease     string
 	consoleNamespace   string
+	consoleChart       string
 	pluginRelease      string
 	pluginNamespace    string
 	platformValuesFile string
+	chartVersion       string
+	register           bool
+	skipCompatCheck    bool
 	values             []string
 	wait               bool
 	yes                bool
@@ -169,14 +191,17 @@ func (flags *lifecycleFlags) bind(command *cobra.Command, install bool) {
 	}
 	if install {
 		command.Flags().StringArrayVarP(&flags.values, "values", "f", nil, "Values file passed to the plugin Chart")
+		command.Flags().StringVar(&flags.chartVersion, "version", "", "Chart version when installing from an oci:// reference")
+		command.Flags().BoolVar(&flags.register, "register", false, "Automatically apply a Plugin CR after Helm installation if the chart does not register itself")
+		command.Flags().BoolVar(&flags.skipCompatCheck, "skip-compat-check", false, "Skip plugin.yaml compatibility version checks")
 	}
 }
 
 func installCommand(options *Options) *cobra.Command {
 	flags := &lifecycleFlags{}
 	command := &cobra.Command{
-		Use:   "install <chart-or-package>",
-		Short: "Install or upgrade a plugin runtime; registration is a separate CR",
+		Use:   "install <chart-or-package-or-oci>",
+		Short: "Install or upgrade a plugin runtime (local dir, .tgz, or oci://); pass --register to auto-apply the Plugin CR",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInstall(cmd.Context(), cmd.OutOrStdout(), options, flags, args[0])
@@ -257,6 +282,9 @@ func resolveLifecycle(ctx context.Context, options *Options, flags *lifecycleFla
 		}
 		if flags.consoleNamespace == "" {
 			flags.consoleNamespace = release.Namespace
+		}
+		if flags.consoleChart == "" {
+			flags.consoleChart = release.Chart
 		}
 	}
 	if flags.pluginNamespace == "" {
@@ -494,20 +522,94 @@ func choosePlugin(input *bufio.Reader, output io.Writer, choices []pluginChoice)
 }
 
 func runInstall(ctx context.Context, output io.Writer, options *Options, flags *lifecycleFlags, input string) error {
-	artifact, resolved, runner, err := prepareInstall(ctx, options, flags, input)
+	localInput := input
+	if strings.HasPrefix(input, "oci://") {
+		runner, err := options.runner()
+		if err != nil {
+			return err
+		}
+		pullDir, err := os.MkdirTemp("", "modelsphere-plugin-oci-*")
+		if err != nil {
+			return fmt.Errorf("create OCI pull directory: %w", err)
+		}
+		defer os.RemoveAll(pullDir)
+		pulled, err := runner.PullOCI(ctx, input, flags.chartVersion, pullDir)
+		if err != nil {
+			return err
+		}
+		localInput = pulled
+	}
+	artifact, resolved, runner, err := prepareInstall(ctx, options, flags, localInput)
 	if err != nil {
 		return err
 	}
 	if resolved.platformValuesFile != "" {
 		defer os.Remove(resolved.platformValuesFile)
 	}
-	if err := runner.UpgradePlugin(ctx, resolved.pluginRelease, input, resolved.pluginNamespace, resolved.values, resolved.wait, options.Timeout); err != nil {
+	if !resolved.skipCompatCheck && artifact.Manifest.Compatibility != nil {
+		kubeVer := ""
+		if cfg, cfgErr := runner.clientConfig(); cfgErr == nil {
+			if client, clientErr := kubernetes.NewForConfig(cfg); clientErr == nil {
+				if sv, svErr := client.Discovery().ServerVersion(); svErr == nil {
+					kubeVer = sv.GitVersion
+				}
+			}
+		}
+		if err := checkCompatibility(artifact.Manifest.Compatibility, kubeVer, resolved.consoleChart); err != nil {
+			return fmt.Errorf("compatibility check failed: %w", err)
+		}
+	}
+	if err := runner.UpgradePlugin(ctx, resolved.pluginRelease, localInput, resolved.pluginNamespace, resolved.values, resolved.wait, options.Timeout); err != nil {
 		return fmt.Errorf("install plugin runtime: %w", err)
 	}
 	registrations, listErr := runner.Registrations(ctx)
 	identity := pluginapi.PluginIdentity{Group: artifact.Manifest.Group, Name: artifact.Manifest.Name}
+	if resolved.register && !isHelmOwnedPlugin(identity, registrations, listErr) {
+		resName, err := identity.ResourceName()
+		if err != nil {
+			return err
+		}
+		pluginCR := pluginapi.Plugin{
+			TypeMeta:   metav1.TypeMeta{APIVersion: pluginapi.GroupVersion.String(), Kind: "Plugin"},
+			ObjectMeta: metav1.ObjectMeta{Name: resName},
+			Spec: pluginapi.PluginSpec{
+				Type:    pluginapi.PluginTypeHelm,
+				Scope:   "platform",
+				Enabled: true,
+				Version: artifact.Chart.Version,
+				Chart: pluginapi.ChartConfig{
+					Name:        artifact.Chart.Name,
+					Namespace:   resolved.pluginNamespace,
+					ReleaseName: resolved.pluginRelease,
+				},
+			},
+		}
+		rawCR, err := sigyaml.Marshal(pluginCR)
+		if err != nil {
+			return fmt.Errorf("encode Plugin CR: %w", err)
+		}
+		if err := runner.ApplyManifest(ctx, rawCR); err != nil {
+			return fmt.Errorf("register Plugin CR %s: %w", resName, err)
+		}
+		registrations, listErr = runner.Registrations(ctx)
+	}
 	_, err = fmt.Fprintf(output, "Installed runtime: %s/%s %s\n%s\n", artifact.Manifest.Group, artifact.Manifest.Name, artifact.Manifest.Version, installOutcome(identity, registrations, listErr))
 	return err
+}
+
+func isHelmOwnedPlugin(identity pluginapi.PluginIdentity, registrations []pluginapi.Plugin, listErr error) bool {
+	if listErr != nil {
+		return false
+	}
+	for _, registration := range registrations {
+		if registration.Labels["app.kubernetes.io/managed-by"] != "Helm" {
+			continue
+		}
+		if registered, ok := pluginapi.ParsePluginResourceName(registration.Name); ok && registered == identity {
+			return true
+		}
+	}
+	return false
 }
 
 // installOutcome reports whether the Chart registered itself. A Chart that ships

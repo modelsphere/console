@@ -71,6 +71,12 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated")
 			return
 		}
+		// Synthetic CLI identity signed with Console's own JWT secret (cluster-admin kubeconfig)
+		// is not backed by a User CRD and is allowed on platform management APIs.
+		if id.Name == "system:modelsphere-cli" && id.IsSystemMaster() && isStackOpsPath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		u, err := s.store.GetUser(r.Context(), id.Name)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthenticated")
@@ -87,6 +93,11 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 func isPasswordResetPath(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == "/oapis/console.modelsphere.dev/v1alpha1/me" ||
 		r.Method == http.MethodPost && r.URL.Path == "/oapis/console.modelsphere.dev/v1alpha1/me/password"
+}
+
+func isStackOpsPath(path string) bool {
+	return strings.HasPrefix(path, "/oapis/console.modelsphere.dev/v1alpha1/stack/") ||
+		strings.HasPrefix(path, "/oapis/console.modelsphere.dev/v1alpha1/plugins/")
 }
 
 // bearerToken reads the token from the Authorization header, falling back to a

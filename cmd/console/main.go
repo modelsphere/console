@@ -23,6 +23,7 @@ import (
 	"github.com/modelsphere/console/internal/pluginregistry"
 	"github.com/modelsphere/console/internal/router"
 	"github.com/modelsphere/console/internal/server"
+	"github.com/modelsphere/console/internal/stackops"
 	"github.com/modelsphere/console/internal/version"
 	"github.com/modelsphere/console/web"
 )
@@ -80,6 +81,7 @@ func run(configPath, addr, logLevel, webDir, writePluginStatus string) error {
 	defer stop()
 
 	srv := server.New(cfg, kube, log, version.Version)
+	srv.SetStackOps(stackops.New(kube, cfg.Platform, version.Version, log))
 	reg := pluginregistry.New(kube.Dynamic(), pluginregistry.HelmReader(kube.Typed()), log)
 	configurePluginStatusWriter(reg, kube, writePluginStatus, log)
 	srv.SetPluginRegistry(reg)
