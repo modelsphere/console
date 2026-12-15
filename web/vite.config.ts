@@ -62,6 +62,7 @@ export default defineConfig(() => ({
   server: {
     proxy: {
       "/api": via(consoleTarget),
+      "/v1": via(consoleTarget),
       "/oauth": via(consoleTarget),
       "/plugins": { ...via(consoleTarget), ws: true },
       "/oapis": { ...via(consoleTarget), ws: true },

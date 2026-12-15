@@ -23,6 +23,9 @@ import { usePermissions, PermissionGuard } from "@/shell/permissions";
 import { i18n, registerI18n, getLocale, getT, setLocale, useLocale, subscribeLocale as subscribeHostLocale, formatNumber, formatDateTime, useT, tNodes, type Locale } from "@/shell/i18n";
 import { useModulePath } from "@/shell/module";
 import { CopyButton } from "@/shell/CopyButton";
+import { evaluateResourceAction } from "@/extensions/registry";
+import { useResourceActions, useResourceExtensionData } from "@/extensions/queries";
+import { ResourceExtensionSurface, useResourcePresentations } from "@/extensions/surface";
 import type { ConsoleRuntime } from "../../../packages/plugin-sdk/src/console";
 import { apiClient } from "./api";
 import { createRegistration } from "./runtime";
@@ -64,6 +67,7 @@ export function createGlobalHost() {
     business: { console: { Router, Query, i18n, CodeMirror, YamlEditor, ...({
       apiFetch, request, ApiError, useAuth, usePermissions, useModulePath, PermissionGuard,
       CopyButton, formatDateTime, registerI18n, useT, getT, useLocale, tNodes, formatNumber,
+      useResourceExtensionData, useResourceActions, evaluateResourceAction, useResourcePresentations, ResourceExtensionSurface,
     } satisfies ConsoleRuntime) } },
     get ScopeContext() { const context = getScope(); return { scope: context.scope, cluster: context.scope === "cluster" ? context.value : "", workspace: "", project: "" }; },
     get scope() { return getScope().scope; },

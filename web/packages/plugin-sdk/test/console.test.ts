@@ -1,7 +1,23 @@
 import * as React from 'react'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createPlugin } from '../src/core'
-import { ApiError, CopyButton, PermissionGuard, apiFetch, getConsoleRuntime, registerTranslations, request, useLocale, useShellLocale, useTranslation } from '../src/console'
+import {
+  ApiError,
+  CopyButton,
+  PermissionGuard,
+  ResourceExtensionSurface,
+  apiFetch,
+  evaluateResourceAction,
+  getConsoleRuntime,
+  registerTranslations,
+  request,
+  useLocale,
+  useResourceActions,
+  useResourceExtensionData,
+  useResourcePresentations,
+  useShellLocale,
+  useTranslation,
+} from '../src/console'
 import type { PlaygroundExternalTarget, PlaygroundTargetProvider, PluginDefinition, PluginOverviewWidget, PluginTopbarItem } from '../src'
 
 const scope = globalThis as typeof globalThis & { __MODELSPHERE_SDK__?: unknown }
@@ -29,13 +45,39 @@ describe('generic console runtime', () => {
   it('renders host components without invoking them as plain functions', () => {
     const guard = vi.fn(() => null)
     const copy = vi.fn(() => null)
-    scope.__MODELSPHERE_SDK__ = { React, business: { console: { PermissionGuard: guard, CopyButton: copy } } }
+    const surface = vi.fn(() => null)
+    scope.__MODELSPHERE_SDK__ = { React, business: { console: { PermissionGuard: guard, CopyButton: copy, ResourceExtensionSurface: surface } } }
     const guarded = PermissionGuard({ permission: 'read', children: 'content' }) as React.ReactElement
     const button = CopyButton({ text: 'copied' }) as React.ReactElement
+    const slot = ResourceExtensionSurface({ resourceType: 'inference-service', resourceKey: 'ns/svc', resource: {}, placement: 'resource.badges' }) as React.ReactElement
     expect(guarded.type).toBe(guard)
     expect(button.type).toBe(copy)
+    expect(slot.type).toBe(surface)
     expect(guard).not.toHaveBeenCalled()
     expect(copy).not.toHaveBeenCalled()
+    expect(surface).not.toHaveBeenCalled()
+  })
+
+  it('delegates resource extension consumers to the host console runtime', () => {
+    const loaded = new Map([['ns/svc', { extensions: [{ plugin: 'canary', id: 'owner' }], values: [{ locked: true }] }]])
+    const evaluator = vi.fn(() => 'managed by canary')
+    const presentations = [{ key: 'canary:tab', content: 'tab-body', tab: { title: 'Canary' } }]
+    const runtime = {
+      useResourceExtensionData: vi.fn(() => loaded),
+      useResourceActions: vi.fn(() => evaluator),
+      evaluateResourceAction: vi.fn(() => 'blocked'),
+      useResourcePresentations: vi.fn(() => presentations),
+    }
+    scope.__MODELSPHERE_SDK__ = { business: { console: runtime } }
+    const resources = [{ resourceKey: 'ns/svc', resource: { name: 'svc' } }]
+    expect(useResourceExtensionData('inference-service', resources)).toBe(loaded)
+    expect(useResourceActions('inference-service', resources)).toBe(evaluator)
+    expect(evaluateResourceAction('inference-service', 'ns/svc', { name: 'svc' }, 'delete', loaded.get('ns/svc'))).toBe('blocked')
+    expect(useResourcePresentations({ resourceType: 'catalog-model', resourceKey: 'm', resource: {} }, 'resource.tabs', true)).toBe(presentations)
+    expect(runtime.useResourceExtensionData).toHaveBeenCalledWith('inference-service', resources)
+    expect(runtime.useResourceActions).toHaveBeenCalledWith('inference-service', resources)
+    expect(runtime.evaluateResourceAction).toHaveBeenCalledWith('inference-service', 'ns/svc', { name: 'svc' }, 'delete', loaded.get('ns/svc'))
+    expect(runtime.useResourcePresentations).toHaveBeenCalledWith({ resourceType: 'catalog-model', resourceKey: 'm', resource: {} }, 'resource.tabs', true)
   })
 
   it('keeps string SDK locale and object shell locale distinct and delegates translations', () => {

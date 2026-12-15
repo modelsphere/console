@@ -33,7 +33,9 @@ describe("Global SDK shared libraries", () => {
     scope.__MODELSPHERE_SDK__ = host;
     const shim = await import("../../../packages/plugin-sdk/src/react-dom-shim");
     expect(shim.default).toBe(ReactDOM);
-    for (const name of Object.keys(ReactDOM).filter(key => key !== "default" && !key.startsWith("__"))) {
+    const publicExports = Object.keys(ReactDOM).filter(key => key !== "default" && key !== "module.exports" && !key.startsWith("__"));
+    expect(publicExports.length).toBeGreaterThanOrEqual(14);
+    for (const name of publicExports) {
       expect((shim as Record<string, unknown>)[name], name).toBe((ReactDOM as Record<string, unknown>)[name]);
     }
   });

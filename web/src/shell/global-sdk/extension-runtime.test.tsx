@@ -12,6 +12,10 @@ import { DEFAULT_LOCALE, getT, i18n, navLabel, setLocale } from "@/shell/i18n";
 import { apiFetch, ApiError, request } from "@/shell/api";
 import { useModulePath } from "@/shell/module";
 import { PermissionGuard } from "@/shell/permissions";
+import { evaluateResourceAction } from "@/extensions/registry";
+import { useResourceActions, useResourceExtensionData } from "@/extensions/queries";
+import { ResourceExtensionSurface, useResourcePresentations } from "@/extensions/surface";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -76,6 +80,70 @@ describe("generic host extensions", () => {
     expect(helpers.ApiError).toBe(ApiError);
     expect(helpers.useModulePath).toBe(useModulePath);
     expect(helpers.PermissionGuard).toBe(PermissionGuard);
+    expect(helpers.useResourceExtensionData).toBe(useResourceExtensionData);
+    expect(helpers.useResourceActions).toBe(useResourceActions);
+    expect(helpers.evaluateResourceAction).toBe(evaluateResourceAction);
+    expect(helpers.useResourcePresentations).toBe(useResourcePresentations);
+    expect(helpers.ResourceExtensionSurface).toBe(ResourceExtensionSurface);
+  });
+
+  it("bridges host resource presentations and action policies to extracted plugins", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const { host, begin, finish, rollback } = createGlobalHost();
+    begin({ id: "canary-ext", entry: "/plugins/canary-ext/index.js" });
+    cleanups.push(rollback);
+    host.registerPluginComponent("canary-ext", "Home", () => null);
+    host.registerPluginComponent("canary-ext", "Badge", ({ resourceKey, data }: { resourceKey: string; data: Record<string, unknown> }) => (
+      <span>{`${resourceKey}:${String((data.policy as { owner?: string } | undefined)?.owner ?? "")}`}</span>
+    ));
+    host.registerPlugin({ name: "canary-ext", version: "1", menus: [{ name: "home", path: "/canary-ext" }] });
+    host.registerDataExtension("canary-ext", {
+      id: "policy",
+      resourceType: "inference-service",
+      load: () => ({ owner: "canary" }),
+    });
+    host.registerPresentationExtension("canary-ext", {
+      id: "badge",
+      component: "Badge",
+      resourceType: "inference-service",
+      placement: "resource.badges",
+      key: "owner-badge",
+    });
+    host.registerActionExtension("canary-ext", {
+      id: "guard-delete",
+      resourceType: "inference-service",
+      action: "delete",
+      evaluate: ({ data }) => ((data.policy as { owner?: string } | undefined)?.owner === "canary" ? "Managed by canary" : false),
+    });
+    finish();
+
+    const helpers = host.business.console;
+    const Surface = helpers.ResourceExtensionSurface;
+    let actionBlocked: false | string = false;
+    function ExtractedConsumer() {
+      const checkAction = helpers.useResourceActions("inference-service", [{ resourceKey: "ns/svc", resource: { name: "svc" } }]);
+      actionBlocked = checkAction("ns/svc", { name: "svc" }, "delete");
+      return <Surface resourceType="inference-service" resourceKey="ns/svc" resource={{ name: "svc" }} placement="resource.badges" />;
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ExtractedConsumer />
+        </QueryClientProvider>,
+      );
+    });
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+      expect(container.textContent).toBe("ns/svc:canary");
+      expect(actionBlocked).toBe("Managed by canary");
+    });
+    await act(() => root.unmount());
+    container.remove();
   });
 
   it("registers both locales in the plugin namespace and resolves explicit navigation keys", () => {
