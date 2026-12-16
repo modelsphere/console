@@ -402,6 +402,27 @@ func TestStandaloneSwissReverseProxyRoutingAndCapabilities(t *testing.T) {
 		t.Fatalf("unexpected swiss upstream payload: %s", body)
 	}
 
+	// Legacy /api/deploy/* compatibility alias routes through the same ReverseProxy and RBAC.
+	if unauth := do(handler, "GET", "/api/deploy/profile", "", ""); unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated legacy /api/deploy request got %d, want 401", unauth.Code)
+	}
+	if forbidden := do(handler, "GET", "/api/deploy/profile", bob, ""); forbidden.Code != http.StatusForbidden {
+		t.Fatalf("bob legacy /api/deploy request got %d, want 403", forbidden.Code)
+	}
+	legacyOK := do(handler, "GET", "/api/deploy/profile?catalogRefs=false", admin, "")
+	if legacyOK.Code != http.StatusOK {
+		t.Fatalf("admin legacy /api/deploy request got %d: %s", legacyOK.Code, legacyOK.Body.String())
+	}
+	if legacyOK.Header().Get("Deprecation") != "true" {
+		t.Fatalf("legacy /api/deploy response missing Deprecation: true header: %+v", legacyOK.Header())
+	}
+	legacyBody := legacyOK.Body.String()
+	if !strings.Contains(legacyBody, `"path":"/api/profile"`) ||
+		!strings.Contains(legacyBody, `"auth":"Bearer test-swiss-proxy-key"`) ||
+		!strings.Contains(legacyBody, `"user":"admin"`) {
+		t.Fatalf("unexpected legacy /api/deploy upstream payload: %s", legacyBody)
+	}
+
 	// Capabilities surface standalone swiss ReverseProxy as configured + readable/writable for admin.
 	capsResp := do(handler, "GET", "/oapis/console.modelsphere.dev/v1alpha1/capabilities", admin, "")
 	if capsResp.Code != http.StatusOK {

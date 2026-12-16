@@ -381,3 +381,64 @@ func TestHelmBundledSwissSupportsEmptyDirPersistence(t *testing.T) {
 		t.Fatalf("expected no PVC when swiss.persistence.enabled=false:\n%s", out)
 	}
 }
+
+func TestHelmChartMuseumSecurityDefaultsAndOptIns(t *testing.T) {
+	cm, err := helmTemplate(t, "--show-only", "templates/chartmuseum.yaml")
+	if err != nil {
+		t.Fatalf("helm template chartmuseum: %v\n%s", err, cm)
+	}
+	if strings.Contains(cm, "--allow-overwrite") {
+		t.Fatalf("chartmuseum must not enable --allow-overwrite by default:\n%s", cm)
+	}
+	for _, want := range []string{
+		"kind: Secret",
+		"name: console-console-chartmuseum-auth",
+		"name: BASIC_AUTH_USER",
+		"name: BASIC_AUTH_PASS",
+		"kind: NetworkPolicy",
+		"name: console-console-chartmuseum",
+		"app.kubernetes.io/name: console",
+		"app.kubernetes.io/instance: console",
+	} {
+		if !strings.Contains(cm, want) {
+			t.Fatalf("chartmuseum template missing %q:\n%s", want, cm)
+		}
+	}
+
+	dep, err := helmTemplate(t, "--show-only", "templates/deployment.yaml")
+	if err != nil {
+		t.Fatalf("helm template deployment: %v\n%s", err, dep)
+	}
+	for _, want := range []string{
+		"name: CONSOLE_CHARTMUSEUM_USER",
+		"name: CONSOLE_CHARTMUSEUM_PASS",
+		`name: "console-console-chartmuseum-auth"`,
+	} {
+		if !strings.Contains(dep, want) {
+			t.Fatalf("console deployment missing ChartMuseum auth env %q:\n%s", want, dep)
+		}
+	}
+
+	// Opt-ins: allowOverwrite=true, existingSecret, networkPolicy.enabled=false.
+	optIn, err := helmTemplate(t,
+		"--set", "chartmuseum.allowOverwrite=true",
+		"--set", "chartmuseum.auth.existingSecret=custom-cm-secret",
+		"--set", "chartmuseum.networkPolicy.enabled=false",
+		"--show-only", "templates/chartmuseum.yaml",
+	)
+	if err != nil {
+		t.Fatalf("helm template chartmuseum opt-ins: %v\n%s", err, optIn)
+	}
+	if !strings.Contains(optIn, "--allow-overwrite") {
+		t.Fatalf("allowOverwrite=true must add --allow-overwrite:\n%s", optIn)
+	}
+	if strings.Contains(optIn, "kind: Secret") {
+		t.Fatalf("existingSecret must suppress generated chartmuseum Secret:\n%s", optIn)
+	}
+	if !strings.Contains(optIn, `name: "custom-cm-secret"`) {
+		t.Fatalf("existingSecret must be referenced by ChartMuseum env:\n%s", optIn)
+	}
+	if strings.Contains(optIn, "kind: NetworkPolicy") {
+		t.Fatalf("networkPolicy.enabled=false must omit NetworkPolicy:\n%s", optIn)
+	}
+}

@@ -1,6 +1,43 @@
 {{- if .Values.chartmuseum.enabled }}
 {{- $name := printf "%s-chartmuseum" (include "console.fullname" .) -}}
 {{- $seedImg := .Values.chartmuseum.seedImage -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- $authEnabled := eq (include "console.chartmuseum.authEnabled" .) "true" -}}
+{{- $authSecretName := include "console.chartmuseum.authSecretName" . -}}
+{{- $np := .Values.chartmuseum.networkPolicy | default dict -}}
+{{- $npEnabled := true -}}
+{{- if hasKey $np "enabled" -}}
+{{- $npEnabled = $np.enabled -}}
+{{- end -}}
+{{- if and $authEnabled (not $auth.existingSecret) }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $authSecretName -}}
+{{- $existingUser := "" -}}
+{{- $existingPass := "" -}}
+{{- if and $existing $existing.data -}}
+{{-   if index $existing.data "username" -}}
+{{-     $existingUser = index $existing.data "username" | b64dec -}}
+{{-   end -}}
+{{-   if index $existing.data "password" -}}
+{{-     $existingPass = index $existing.data "password" | b64dec -}}
+{{-   end -}}
+{{- end -}}
+{{- $cmUser := $auth.username | default $existingUser | default "console" -}}
+{{- $cmPass := $auth.password | default $existingPass | default (randAlphaNum 32) -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+stringData:
+  username: {{ $cmUser | quote }}
+  password: {{ $cmPass | quote }}
+---
+{{- end }}
 {{- if .Values.chartmuseum.persistence.enabled }}
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -81,7 +118,22 @@ spec:
             - --storage-local-rootdir=/charts
             - --port=8080
             - --depth=0
+            {{- if .Values.chartmuseum.allowOverwrite }}
             - --allow-overwrite
+            {{- end }}
+          {{- if $authEnabled }}
+          env:
+            - name: BASIC_AUTH_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecretName | quote }}
+                  key: username
+            - name: BASIC_AUTH_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecretName | quote }}
+                  key: password
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -128,4 +180,28 @@ spec:
     - name: http
       port: {{ .Values.chartmuseum.service.port | default 8080 }}
       targetPort: http
+{{- if $npEnabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.chartmuseum.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "console.chartmuseum.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "console.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: http
+{{- end }}
 {{- end }}

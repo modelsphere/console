@@ -260,13 +260,25 @@ func TestConsoleChartSelectorAndWorkloadInvariants(t *testing.T) {
 				}
 				cmContainer := asStringMap(containers[0])
 				argsStr := strings.Join(asStringSlice(cmContainer["args"]), " ")
-				if !strings.Contains(argsStr, "--storage=local") || !strings.Contains(argsStr, "--allow-overwrite") {
-					t.Fatalf("ChartMuseum args %q missing required --storage=local / --allow-overwrite", argsStr)
+				if !strings.Contains(argsStr, "--storage=local") {
+					t.Fatalf("ChartMuseum args %q missing required --storage=local", argsStr)
 				}
+				if strings.Contains(argsStr, "--allow-overwrite") {
+					t.Fatalf("ChartMuseum args %q must not enable --allow-overwrite by default", argsStr)
+				}
+				var hasAuthUser, hasAuthPass bool
 				for _, envItem := range nestedSlice(cmContainer, "env") {
-					if name, _ := asStringMap(envItem)["name"].(string); name == "DISABLE_API" {
+					switch name, _ := asStringMap(envItem)["name"].(string); name {
+					case "DISABLE_API":
 						t.Fatal("ChartMuseum must not set DISABLE_API env var (can disable /api/charts)")
+					case "BASIC_AUTH_USER":
+						hasAuthUser = true
+					case "BASIC_AUTH_PASS":
+						hasAuthPass = true
 					}
+				}
+				if !hasAuthUser || !hasAuthPass {
+					t.Fatalf("ChartMuseum container must set BASIC_AUTH_USER and BASIC_AUTH_PASS by default (user=%v pass=%v)", hasAuthUser, hasAuthPass)
 				}
 				inits := nestedSlice(podSpec, "initContainers")
 				if tc.wantSeedImage != "" {

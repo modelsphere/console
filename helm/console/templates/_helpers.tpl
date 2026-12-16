@@ -38,6 +38,24 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
+{{- define "console.chartmuseum.authEnabled" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- $enabled := true -}}
+{{- if hasKey $auth "enabled" -}}
+{{- $enabled = $auth.enabled -}}
+{{- end -}}
+{{- if and .Values.chartmuseum.enabled $enabled -}}true{{- end -}}
+{{- end -}}
+
+{{- define "console.chartmuseum.authSecretName" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- if $auth.existingSecret -}}
+{{- $auth.existingSecret -}}
+{{- else -}}
+{{- printf "%s-chartmuseum-auth" (include "console.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "console.serviceAccountName" -}}
 {{ include "console.fullname" . }}
 {{- end -}}

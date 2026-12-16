@@ -5,6 +5,26 @@ import (
 	"strings"
 )
 
+const (
+	legacySwissDeployPrefix = "/api/deploy"
+	swissReverseProxyPrefix = "/oapis/swiss.modelsphere.dev/v1alpha1"
+)
+
+// legacySwissRequest maps the 0.2.x /api/deploy/* compatibility path onto the
+// registered /oapis/swiss.modelsphere.dev/v1alpha1/* ReverseProxy for 0.3.x.
+// Requests only match when a live Swiss ReverseProxy CR is present and pass
+// through the same authentication, password-reset, and backends/swiss RBAC
+// checks as the new path.
+func legacySwissRequest(request *http.Request) (*http.Request, bool) {
+	if !strings.HasPrefix(request.URL.Path, legacySwissDeployPrefix+"/") {
+		return request, false
+	}
+	mapped := request.Clone(request.Context())
+	mapped.URL.Path = swissReverseProxyPrefix + strings.TrimPrefix(request.URL.Path, legacySwissDeployPrefix)
+	mapped.URL.RawPath = ""
+	return mapped, true
+}
+
 // Global cluster prefixes are aliases in Console, never remote target selectors.
 func localPluginRequest(request *http.Request) *http.Request {
 	if !strings.HasPrefix(request.URL.Path, "/clusters/") {

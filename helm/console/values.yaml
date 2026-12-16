@@ -119,7 +119,7 @@ swiss:
 #             externalSwiss.url. Set false if the external swiss release already
 #             manages its own ReverseProxy CR.
 #   proxyKey  a Secret in THIS release's namespace holding the swissd's front-proxy
-#             key (swiss chart auth.proxyKey, 0.6.0+). A Secret cannot be read
+#             key (swiss chart auth.proxyKey, 0.7.0+). A Secret cannot be read
 #             across namespaces, so copy it from swissd's auth Secret:
 #               kubectl -n <swiss-ns> get secret <swiss-release>-auth \
 #                 -o jsonpath='{.data.proxyKey}' | base64 -d > proxyKey
@@ -236,6 +236,21 @@ stackManager:
 # enterprise plugins (e.g. NorthStar / Canary) inside the cluster.
 chartmuseum:
   enabled: true
+  # Refuse overwriting existing chart versions by default so in-cluster chart
+  # archives remain immutable unless explicitly opted in.
+  allowOverwrite: false
+  # HTTP Basic Auth credentials shared between ChartMuseum and Console via a
+  # Secret. When password is empty and existingSecret is unset, a random
+  # password is generated once and preserved across helm upgrades via lookup.
+  auth:
+    enabled: true
+    existingSecret: ""
+    username: console
+    password: ""
+  # Restrict ingress to ChartMuseum's HTTP port to Console pods in this
+  # release's namespace.
+  networkPolicy:
+    enabled: true
   image:
     repository: ghcr.io/helm/chartmuseum
     tag: v0.16.2

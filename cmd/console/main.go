@@ -63,10 +63,16 @@ func run(configPath, addr, logLevel, webDir, writePluginStatus string) error {
 	if addr != "" {
 		cfg.Server.Addr = addr
 	}
-	// The signing key comes from a Secret via env in a cluster, keeping it out
-	// of the ConfigMap-rendered config.
+	// The signing key and in-cluster ChartMuseum credentials come from Secrets
+	// via env in a cluster, keeping them out of the ConfigMap-rendered config.
 	if v := os.Getenv("CONSOLE_JWT_SECRET"); v != "" {
 		cfg.Server.Auth.JWTSecret = v
+	}
+	if v := os.Getenv("CONSOLE_CHARTMUSEUM_USER"); v != "" {
+		cfg.Platform.ChartMuseumUsername = v
+	}
+	if v := os.Getenv("CONSOLE_CHARTMUSEUM_PASS"); v != "" {
+		cfg.Platform.ChartMuseumPassword = v
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
