@@ -51,7 +51,7 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- $auth := .Values.chartmuseum.auth | default dict -}}
 {{- if and (hasKey $auth "anonymousGet") (not (kindIs "invalid" $auth.anonymousGet)) -}}
 {{-   if $auth.anonymousGet -}}true{{- end -}}
-{{- else if or (and .Values.stackManager .Values.stackManager.enabled) (and .Values.swiss .Values.swiss.enabled) -}}
+{{- else if and .Values.stackManager .Values.stackManager.enabled .Values.chartmuseum.seedImage -}}
 true
 {{- end -}}
 {{- end -}}

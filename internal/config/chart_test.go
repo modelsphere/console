@@ -569,29 +569,54 @@ func TestHelmChartMuseumSwissReadAndAuthChecksum(t *testing.T) {
 		t.Fatalf("initial-password-sha256 = %v, want sha256 of generated password", got)
 	}
 
-	// stackManager.enabled enables anonymous GET (writes stay Basic-Auth protected) and admits the stackops swiss release.
-	smRaw, err := helmTemplate(t, "--set", "stackManager.enabled=true", "--show-only", "templates/chartmuseum.yaml")
-	if err != nil {
-		t.Fatalf("stackManager chartmuseum template: %v\n%s", err, smRaw)
-	}
-	for _, want := range []string{"--auth-anonymous-get", "BASIC_AUTH_USER", "BASIC_AUTH_PASS"} {
-		if !strings.Contains(smRaw, want) {
-			t.Fatalf("stackManager chartmuseum missing %q:\n%s", want, smRaw)
+	// Online stackManager (no seedImage) and online bundled swiss both keep GET authenticated and admit only Console.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "online stackManager", args: []string{"--set", "stackManager.enabled=true"}},
+		{name: "online bundled swiss", args: []string{"--set", "swiss.enabled=true", "--set", "swiss.rbac.namespaces={models}"}},
+	} {
+		raw, err := helmTemplate(t, append(tc.args, "--show-only", "templates/chartmuseum.yaml")...)
+		if err != nil {
+			t.Fatalf("%s chartmuseum template: %v\n%s", tc.name, err, raw)
+		}
+		if strings.Contains(raw, "--auth-anonymous-get") {
+			t.Fatalf("%s must not enable --auth-anonymous-get:\n%s", tc.name, raw)
+		}
+		if peers := networkPolicyFrom(t, raw); len(peers) != 1 || !hasPodPeer(peers, map[string]string{"app.kubernetes.io/name": "console", "app.kubernetes.io/instance": "console"}) {
+			t.Fatalf("%s NetworkPolicy peers = %#v, want console only", tc.name, peers)
 		}
 	}
-	smPeers := networkPolicyFrom(t, smRaw)
-	if len(smPeers) != 2 || !hasPodPeer(smPeers, map[string]string{"app.kubernetes.io/name": "swiss", "app.kubernetes.io/instance": "swiss"}) {
-		t.Fatalf("stackManager NetworkPolicy peers = %#v, want console + swiss", smPeers)
+
+	// Seeded offline stackManager auto-enables anonymous GET (writes stay Basic-Auth protected) and admits the stackops swiss release.
+	seededRaw, err := helmTemplate(t,
+		"--set", "stackManager.enabled=true",
+		"--set", "chartmuseum.seedImage=4pdosc/modelsphere-charts:0.3.2",
+		"--show-only", "templates/chartmuseum.yaml",
+	)
+	if err != nil {
+		t.Fatalf("seeded stackManager chartmuseum template: %v\n%s", err, seededRaw)
+	}
+	for _, want := range []string{"--auth-anonymous-get", "BASIC_AUTH_USER", "BASIC_AUTH_PASS"} {
+		if !strings.Contains(seededRaw, want) {
+			t.Fatalf("seeded stackManager chartmuseum missing %q:\n%s", want, seededRaw)
+		}
+	}
+	seededPeers := networkPolicyFrom(t, seededRaw)
+	if len(seededPeers) != 2 || !hasPodPeer(seededPeers, map[string]string{"app.kubernetes.io/name": "swiss", "app.kubernetes.io/instance": "swiss"}) {
+		t.Fatalf("seeded stackManager NetworkPolicy peers = %#v, want console + swiss", seededPeers)
 	}
 
-	// Explicit anonymousGet=false overrides stackManager auto-enable and drops the auto-added swiss peer.
+	// Explicit anonymousGet=false overrides seeded stackManager auto-enable and drops the auto-added swiss peer.
 	smStrict, err := helmTemplate(t,
 		"--set", "stackManager.enabled=true",
+		"--set", "chartmuseum.seedImage=4pdosc/modelsphere-charts:0.3.2",
 		"--set", "chartmuseum.auth.anonymousGet=false",
 		"--show-only", "templates/chartmuseum.yaml",
 	)
 	if err != nil {
-		t.Fatalf("stackManager strict chartmuseum template: %v\n%s", err, smStrict)
+		t.Fatalf("seeded stackManager strict chartmuseum template: %v\n%s", err, smStrict)
 	}
 	if strings.Contains(smStrict, "--auth-anonymous-get") {
 		t.Fatalf("explicit anonymousGet=false must omit --auth-anonymous-get:\n%s", smStrict)
@@ -600,29 +625,31 @@ func TestHelmChartMuseumSwissReadAndAuthChecksum(t *testing.T) {
 		t.Fatalf("explicit anonymousGet=false NetworkPolicy peers = %#v, want console only", strictPeers)
 	}
 
-	// Bundled swiss subchart enables anonymous GET and admits swiss.selectorLabels (honoring nameOverride).
+	// Bundled swiss admits swiss.selectorLabels (honoring nameOverride) only when anonymousGet=true is explicitly opted in.
 	bundledRaw, err := helmTemplate(t,
 		"--set", "swiss.enabled=true",
 		"--set", "swiss.rbac.namespaces={models}",
 		"--set", "swiss.nameOverride=my-swiss",
+		"--set", "chartmuseum.auth.anonymousGet=true",
 		"--show-only", "templates/chartmuseum.yaml",
 	)
 	if err != nil {
 		t.Fatalf("bundled swiss chartmuseum template: %v\n%s", err, bundledRaw)
 	}
 	if !strings.Contains(bundledRaw, "--auth-anonymous-get") {
-		t.Fatalf("bundled swiss must enable --auth-anonymous-get:\n%s", bundledRaw)
+		t.Fatalf("bundled swiss with anonymousGet=true must enable --auth-anonymous-get:\n%s", bundledRaw)
 	}
 	bundledPeers := networkPolicyFrom(t, bundledRaw)
 	if len(bundledPeers) != 2 || !hasPodPeer(bundledPeers, map[string]string{"app.kubernetes.io/name": "my-swiss", "app.kubernetes.io/instance": "console"}) {
 		t.Fatalf("bundled swiss NetworkPolicy peers = %#v, want console + my-swiss", bundledPeers)
 	}
 
-	// Both bundled swiss and stackManager enabled admits both distinct instances without duplicating console.
+	// Both bundled swiss and stackManager with anonymousGet=true admits both distinct instances without duplicating console.
 	bothRaw, err := helmTemplate(t,
 		"--set", "stackManager.enabled=true",
 		"--set", "swiss.enabled=true",
 		"--set", "swiss.rbac.namespaces={models}",
+		"--set", "chartmuseum.auth.anonymousGet=true",
 		"--show-only", "templates/chartmuseum.yaml",
 	)
 	if err != nil {
@@ -654,22 +681,34 @@ func TestHelmChartMuseumSwissReadAndAuthChecksum(t *testing.T) {
 		t.Fatalf("additionalFrom peer rendered unexpectedly: %#v", extPeers[1])
 	}
 
-	// auth.enabled=false with stackManager.enabled=true omits Basic Auth and --auth-anonymous-get, keeping swiss ingress.
-	noAuthRaw, err := helmTemplate(t,
+	// auth.enabled=false admits swiss only when seeded (or anonymousGet=true), keeping online installs console-only.
+	noAuthOnline, err := helmTemplate(t,
 		"--set", "chartmuseum.auth.enabled=false",
 		"--set", "stackManager.enabled=true",
 		"--show-only", "templates/chartmuseum.yaml",
 	)
 	if err != nil {
-		t.Fatalf("auth disabled chartmuseum template: %v\n%s", err, noAuthRaw)
+		t.Fatalf("auth disabled online chartmuseum template: %v\n%s", err, noAuthOnline)
 	}
 	for _, forbidden := range []string{"kind: Secret", "BASIC_AUTH_USER", "--auth-anonymous-get"} {
-		if strings.Contains(noAuthRaw, forbidden) {
-			t.Fatalf("auth.enabled=false must omit %q:\n%s", forbidden, noAuthRaw)
+		if strings.Contains(noAuthOnline, forbidden) {
+			t.Fatalf("auth.enabled=false must omit %q:\n%s", forbidden, noAuthOnline)
 		}
 	}
-	if len(networkPolicyFrom(t, noAuthRaw)) != 2 {
-		t.Fatalf("auth.enabled=false with stackManager must still admit swiss")
+	if len(networkPolicyFrom(t, noAuthOnline)) != 1 {
+		t.Fatalf("auth.enabled=false on online stackManager must admit console only")
+	}
+	noAuthSeeded, err := helmTemplate(t,
+		"--set", "chartmuseum.auth.enabled=false",
+		"--set", "stackManager.enabled=true",
+		"--set", "chartmuseum.seedImage=4pdosc/modelsphere-charts:0.3.2",
+		"--show-only", "templates/chartmuseum.yaml",
+	)
+	if err != nil {
+		t.Fatalf("auth disabled seeded chartmuseum template: %v\n%s", err, noAuthSeeded)
+	}
+	if len(networkPolicyFrom(t, noAuthSeeded)) != 2 {
+		t.Fatalf("auth.enabled=false on seeded stackManager must admit swiss")
 	}
 
 	// Both Deployments share a deterministic checksum that rolls together on username/password changes.

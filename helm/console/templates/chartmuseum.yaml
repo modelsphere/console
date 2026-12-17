@@ -211,7 +211,7 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "console.selectorLabels" . | nindent 14 }}
-        {{- $allowSwissRead := or (not $authEnabled) $anonymousGet -}}
+        {{- $allowSwissRead := or $anonymousGet (and (not $authEnabled) (not (empty .Values.chartmuseum.seedImage))) -}}
         {{- $swissCtx := "" -}}
         {{- $swissName := "" -}}
         {{- if and $swissEnabled $allowSwissRead }}

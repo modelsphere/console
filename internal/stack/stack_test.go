@@ -151,6 +151,9 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 		if _, hasImg := cm["image"]; hasImg {
 			t.Fatalf("third-party chartmuseum image must not be rewritten into 4pdosc mirror: %#v", cm["image"])
 		}
+		if _, hasAuth := cm["auth"]; hasAuth {
+			t.Fatalf("online install must not enable anonymousGet on built-in ChartMuseum: %#v", cm["auth"])
+		}
 	}
 
 	// Offline bundle resolves local .tgz files via auto-discovered versions.
@@ -183,6 +186,20 @@ func TestResolvePlanMirrorAndOfflineBundle(t *testing.T) {
 	}
 	if !strings.HasSuffix(offPlan.Steps[0].ChartRef, "console-0.3.1.tgz") || offPlan.Steps[0].Repository != "" {
 		t.Fatalf("unexpected offline chart ref: repo=%q ref=%q", offPlan.Steps[0].Repository, offPlan.Steps[0].ChartRef)
+	}
+	if cm, ok := offPlan.Steps[0].Values["chartmuseum"].(map[string]any); !ok {
+		t.Fatalf("offline plan missing console chartmuseum values: %#v", offPlan.Steps[0].Values)
+	} else if auth, ok := cm["auth"].(map[string]any); !ok || auth["anonymousGet"] != true {
+		t.Fatalf("offline bundle install without external chartRepo must set chartmuseum.auth.anonymousGet=true, got %#v", cm)
+	}
+	offExtPlan, err := ResolvePlan(bom, PlanOptions{OfflineDir: bundle, ChartRepo: "https://ext.example/charts", ChartVersions: discovered})
+	if err != nil {
+		t.Fatalf("offline+external chartRepo plan error = %v", err)
+	}
+	if cm, ok := offExtPlan.Steps[0].Values["chartmuseum"].(map[string]any); ok {
+		if _, hasAuth := cm["auth"]; hasAuth {
+			t.Fatalf("offline bundle with external chartRepo must not enable anonymousGet on built-in ChartMuseum: %#v", cm["auth"])
+		}
 	}
 
 	// Unified ChartMuseum HTTP repository overrides all upstream sources.

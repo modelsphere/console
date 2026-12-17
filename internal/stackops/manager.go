@@ -465,7 +465,11 @@ func (m *Manager) runInstallJob(bom *stack.BOM, planOpts stack.PlanOptions, plan
 		}
 
 		if step.Component.Name == "swiss" {
-			if err := m.ensureDefaultSwissProfile(ctx, step.Namespace, plan.InferenceNamespace); err != nil {
+			swissChartRepo := strings.TrimSpace(chartRepo)
+			if swissChartRepo == "" {
+				swissChartRepo = strings.TrimSpace(step.Repository)
+			}
+			if err := m.ensureDefaultSwissProfile(ctx, step.Namespace, plan.InferenceNamespace, swissChartRepo); err != nil {
 				m.setStepStatus(idx, "failed", err.Error())
 				finish("failed", fmt.Sprintf("initialize swissd-profile: %v", err))
 				return
@@ -913,7 +917,9 @@ func (m *Manager) ensureNamespace(ctx context.Context, name string) error {
 	return nil
 }
 
-func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, inferenceNS string) error {
+const defaultSwissChartRepo = "https://modelsphere.github.io/helm-charts"
+
+func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, inferenceNS, chartRepo string) error {
 	const cmName = "swissd-profile"
 	_, err := m.kube.Typed().CoreV1().ConfigMaps(namespace).Get(ctx, cmName, metav1.GetOptions{})
 	if err == nil {
@@ -926,11 +932,13 @@ func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, infe
 	if nodes, err := m.kube.Typed().CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil && len(nodes.Items) > 0 {
 		clusterName = nodes.Items[0].Name
 	}
-	chartRepo := m.cfg.ChartMuseumURL
+	chartRepo = strings.TrimSpace(chartRepo)
 	if chartRepo == "" {
-		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc:8080/", m.cfg.ReleaseName, namespace)
+		chartRepo = defaultSwissChartRepo
 	}
-	if !strings.HasSuffix(chartRepo, "/") {
+	if strings.HasPrefix(chartRepo, "oci://") {
+		chartRepo = strings.TrimRight(chartRepo, "/")
+	} else if !strings.HasSuffix(chartRepo, "/") {
 		chartRepo += "/"
 	}
 	profileYAML := fmt.Sprintf(`name: %s

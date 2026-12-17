@@ -245,19 +245,21 @@ chartmuseum:
   auth:
     enabled: true
     # Allow unauthenticated GET/HEAD (index.yaml and chart downloads) while
-    # keeping POST/DELETE protected by Basic Auth. Required when swissd reads
-    # this repository, because swissd does not send Basic Auth credentials.
-    # Leave null to auto-enable when stackManager.enabled or swiss.enabled is
-    # true; set true or false explicitly to override.
+    # keeping POST/DELETE protected by Basic Auth. Online installs keep reads
+    # authenticated because swissd uses its upstream/external chartRepo instead
+    # of this ChartMuseum. Leave null to auto-enable only for seeded offline
+    # stack installs (stackManager.enabled with chartmuseum.seedImage);
+    # `modelsphere install --offline` sets true automatically when uploading
+    # charts for swissd. Set true or false explicitly to override.
     anonymousGet: null
     existingSecret: ""
     username: console
     password: ""
   # Restrict ingress to ChartMuseum's HTTP port to Console pods in this
-  # release's namespace, plus same-namespace Swiss pods when reads are open to
-  # them under stackManager.enabled or swiss.enabled. Add extra
-  # NetworkPolicyPeer entries under additionalFrom for external readers (for
-  # example, a swissd release in another namespace).
+  # release's namespace. Same-namespace Swiss pods are admitted only when reads
+  # are enabled for them (anonymousGet=true, or auth.enabled=false with
+  # seedImage set). Add extra NetworkPolicyPeer entries under additionalFrom
+  # for external readers (for example, a swissd release in another namespace).
   networkPolicy:
     enabled: true
     additionalFrom: []

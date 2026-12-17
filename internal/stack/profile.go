@@ -235,7 +235,8 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 		}
 
 		// Layer values: BOM defaults -> adaptive runtime defaults -> registry mappings -> explicit site overrides.
-		adaptive := adaptiveComponentValues(comp, ns, inferenceNS, seedImage, hasSwiss, nodePort, opts.Cluster)
+		offlineSwissChartMuseum := hasSwiss && offlineDir != "" && chartRepo == "" && seedImage == ""
+		adaptive := adaptiveComponentValues(comp, ns, inferenceNS, seedImage, hasSwiss, offlineSwissChartMuseum, nodePort, opts.Cluster)
 		regVals := registryValues(comp, registry)
 		mergedVals := mergeValues(comp.DefaultValues, adaptive)
 		mergedVals = mergeValues(mergedVals, regVals)
@@ -274,7 +275,7 @@ func ResolvePlan(bom *BOM, opts PlanOptions) (*InstallPlan, error) {
 	}, nil
 }
 
-func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, hasSwiss bool, nodePort int, env ClusterEnv) map[string]any {
+func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, hasSwiss, offlineSwissChartMuseum bool, nodePort int, env ClusterEnv) map[string]any {
 	vals := map[string]any{}
 	switch comp.Name {
 	case "console":
@@ -282,6 +283,11 @@ func adaptiveComponentValues(comp Component, ns, inferenceNS, seedImage string, 
 		cm := map[string]any{"enabled": true}
 		if seedImage != "" {
 			cm["seedImage"] = seedImage
+		}
+		// Offline bundle installs without seedImage upload charts into built-in
+		// ChartMuseum after bootstrap, where swissd reads them anonymously.
+		if offlineSwissChartMuseum {
+			cm["auth"] = map[string]any{"anonymousGet": true}
 		}
 		if env.Detected && !env.HasStorageClass {
 			cm["persistence"] = map[string]any{"enabled": false}

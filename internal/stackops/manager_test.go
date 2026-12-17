@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -194,6 +195,13 @@ func TestStartInstallWaitsForChartMuseumBeforeResolvingVersions(t *testing.T) {
 						t.Fatalf("helm invocations missing %q:\n%s", want, callsText)
 					}
 				}
+				profileCM, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+				if err != nil {
+					t.Fatalf("get swissd-profile: %v", err)
+				}
+				if want := "chartRepo: " + cmSrv.URL + "/"; !strings.Contains(profileCM.Data["profile.yaml"], want) {
+					t.Fatalf("seeded swissd-profile missing %q:\n%s", want, profileCM.Data["profile.yaml"])
+				}
 				return
 			}
 		}
@@ -264,6 +272,14 @@ func TestStartInstallWithVersionsYAMLUsesUpstreamRepoWhenChartMuseumUnseeded(t *
 				}
 				if !bytes.Contains(rawCalls, []byte("--repo https://modelsphere.github.io/helm-charts")) {
 					t.Fatalf("expected upstream helm-charts repo when ChartMuseum is unseeded:\n%s", string(rawCalls))
+				}
+				profileCM, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+				if err != nil {
+					t.Fatalf("get swissd-profile: %v", err)
+				}
+				profile := profileCM.Data["profile.yaml"]
+				if !strings.Contains(profile, "chartRepo: https://modelsphere.github.io/helm-charts/") || strings.Contains(profile, emptyCM.URL) {
+					t.Fatalf("online swissd-profile must use upstream chartRepo instead of built-in ChartMuseum:\n%s", profile)
 				}
 				return
 			}
@@ -445,6 +461,36 @@ func TestChartMuseumBasicAuthScopedToInClusterRepo(t *testing.T) {
 	}
 	if bytes.Contains(lines[1], []byte("--username")) || bytes.Contains(lines[1], []byte(wantPass)) {
 		t.Fatalf("external repo helm invocation must not receive ChartMuseum credentials: %s", string(lines[1]))
+	}
+}
+
+func TestEnsureDefaultSwissProfileChartRepoNormalization(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty defaults to upstream", input: "", want: "chartRepo: https://modelsphere.github.io/helm-charts/"},
+		{name: "oci omits trailing slash", input: "oci://ghcr.io/modelsphere/charts/", want: "chartRepo: oci://ghcr.io/modelsphere/charts\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			typed := k8sfake.NewSimpleClientset()
+			mgr := New(cluster.NewKubeFrom(nil).WithTyped(typed), config.Platform{
+				Namespace:      "modelsphere-system",
+				ReleaseName:    "console",
+				ChartMuseumURL: "http://console-console-chartmuseum.modelsphere-system.svc:8080",
+			}, "0.3.2", slog.Default())
+			if err := mgr.ensureDefaultSwissProfile(context.Background(), "modelsphere-system", "llm-route", tc.input); err != nil {
+				t.Fatalf("ensureDefaultSwissProfile(%q): %v", tc.input, err)
+			}
+			cm, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+			if err != nil {
+				t.Fatalf("get swissd-profile: %v", err)
+			}
+			if !strings.Contains(cm.Data["profile.yaml"], tc.want) {
+				t.Fatalf("profile.yaml missing %q:\n%s", tc.want, cm.Data["profile.yaml"])
+			}
+		})
 	}
 }
 
