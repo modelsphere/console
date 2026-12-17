@@ -20,6 +20,7 @@ import { YamlEditor } from "@/components/YamlEditor";
 import { apiFetch, request, ApiError, type Me } from "@/shell/api";
 import { useAuth } from "@/shell/auth";
 import { usePermissions, PermissionGuard } from "@/shell/permissions";
+import { useCapabilities as useShellCapabilities } from "@/shell/capabilities";
 import { i18n, registerI18n, getLocale, getT, setLocale, useLocale, subscribeLocale as subscribeHostLocale, formatNumber, formatDateTime, useT, tNodes, type Locale } from "@/shell/i18n";
 import { useModulePath } from "@/shell/module";
 import { CopyButton } from "@/shell/CopyButton";
@@ -31,6 +32,11 @@ import { apiClient } from "./api";
 import { createRegistration } from "./runtime";
 
 let currentUser: Me | null = null;
+
+function useSDKCapabilities() {
+  const state = useShellCapabilities();
+  return { ...state, stale: Boolean(state.stale) };
+}
 
 function useSDKPermissions(scope: { scope: string; value: string }) {
   const { has } = usePermissions();
@@ -65,7 +71,7 @@ export function createGlobalHost() {
   const host = {
     VERSION: "1.0.1", React, ReactDOM, ReactJSXRuntime, ReactJSXDevRuntime, ...registration.sdk, apiClient, navigate, ui, Recharts, YAML, TailwindMerge, Clsx,
     business: { console: { Router, Query, i18n, CodeMirror, YamlEditor, ...({
-      apiFetch, request, ApiError, useAuth, usePermissions, useModulePath, PermissionGuard,
+      apiFetch, request, ApiError, useAuth, usePermissions, useCapabilities: useSDKCapabilities, useModulePath, PermissionGuard,
       CopyButton, formatDateTime, registerI18n, useT, getT, useLocale, tNodes, formatNumber,
       useResourceExtensionData, useResourceActions, evaluateResourceAction, useResourcePresentations, ResourceExtensionSurface,
     } satisfies ConsoleRuntime) } },

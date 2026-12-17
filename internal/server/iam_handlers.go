@@ -54,7 +54,7 @@ type userInput struct {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r.Context())
 	if id == nil {
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		writeUnauthenticated(w)
 		return
 	}
 	// The anonymous administrator is not a User CRD, so there is nothing to
@@ -72,12 +72,12 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.store.GetUser(r.Context(), id.Name)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		s.writeActiveUserError(w, id.Name, err)
 		return
 	}
 	permissions, err := s.authz.PermissionsFor(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeCapabilitiesError(w, err)
 		return
 	}
 	view := map[string]any{
@@ -233,7 +233,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r.Context())
 	if id == nil {
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		writeUnauthenticated(w)
 		return
 	}
 	var in struct {
@@ -250,7 +250,7 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 	}
 	u, err := s.store.GetUser(r.Context(), id.Name)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		s.writeActiveUserError(w, id.Name, err)
 		return
 	}
 	if !iam.VerifyPassword(in.OldPassword, u.Spec.EncryptedPassword) {

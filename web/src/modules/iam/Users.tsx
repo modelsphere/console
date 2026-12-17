@@ -40,7 +40,10 @@ export function Users() {
 
   const del = useMutation({
     mutationFn: (name: string) => api.deleteUser(name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["users"] });
+      void qc.invalidateQueries({ queryKey: ["capabilities"] });
+    },
   });
 
   const query = search.trim().toLowerCase();
@@ -130,7 +133,8 @@ function CreateUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const create = useMutation({
     mutationFn: (u: UserInput) => api.createUser(u),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users"] });
+      void qc.invalidateQueries({ queryKey: ["users"] });
+      void qc.invalidateQueries({ queryKey: ["capabilities"] });
       onOpenChange(false);
       setForm({ name: "", password: "" });
     },
