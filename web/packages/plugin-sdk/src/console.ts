@@ -23,6 +23,20 @@ export interface ConsolePermissionsState {
   has: (permission: string) => boolean
   username?: string
 }
+export interface BackendCapability {
+  configured: boolean
+  canRead: boolean
+  canWrite: boolean
+}
+export type Capabilities = Record<string, BackendCapability>
+export interface ConsoleCapabilityState {
+  data?: Capabilities
+  loading: boolean
+  failed: boolean
+  stale: boolean
+  error?: unknown
+  retry: () => void
+}
 export interface ExtensionResource {
   resourceKey: string
   resource: unknown
@@ -52,6 +66,7 @@ export interface ConsoleRuntime {
   ApiError: new (status: number, message: string) => Error & { status: number }
   useAuth: () => ConsoleAuthState
   usePermissions: () => ConsolePermissionsState
+  useCapabilities: () => ConsoleCapabilityState
   useModulePath: () => (path: string) => string
   PermissionGuard: ComponentType<{ permission: string; children: ReactNode; fallback?: ReactNode }>
   CopyButton: ComponentType<{ text: string | (() => string); label?: string; className?: string }>
@@ -79,6 +94,7 @@ export function apiFetch(input: string, init?: RequestInit): Promise<Response> {
 export function request<T>(method: string, path: string, body?: unknown): Promise<T> { return getConsoleRuntime().request<T>(method, path, body) }
 export function useAuth(): ConsoleAuthState { return getConsoleRuntime().useAuth() }
 export function useConsolePermissions(): ConsolePermissionsState { return getConsoleRuntime().usePermissions() }
+export function useCapabilities(): ConsoleCapabilityState { return getConsoleRuntime().useCapabilities() }
 export function useModulePath(): (path: string) => string { return getConsoleRuntime().useModulePath() }
 export function PermissionGuard(props: { permission: string; children: ReactNode; fallback?: ReactNode }): ReactNode {
   return (getHostSDK().React as typeof import('react')).createElement(getConsoleRuntime().PermissionGuard, props)

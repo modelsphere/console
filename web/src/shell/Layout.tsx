@@ -35,7 +35,7 @@ import "./layout.css";
 // mixed-nav: a full-width header sits above the bordered sidebar and page.
 // classic: a full-width header sits above an inset, rounded sidebar and the page.
 // Two-column layouts add a navigation rail for applications or groups.
-export function Layout({ modules, children }: { modules: ConsoleModule[]; children: ReactNode }) {
+export function Layout({ modules, banner, children }: { modules: ConsoleModule[]; banner?: ReactNode; children: ReactNode }) {
   const { has } = usePermissions();
   const t = useT("shell");
   const layout = useLayout();
@@ -129,13 +129,14 @@ export function Layout({ modules, children }: { modules: ConsoleModule[]; childr
   const shell = board ? (
     <div className="flex h-screen bg-[var(--shell-canvas)] [background-image:var(--shell-canvas-image)]">
       {side}
-      <div className="m-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-sm">{top}{page}</div>
+      <div className="m-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-sm">{top}{banner}{page}</div>
     </div>
   ) : (
     <div className={`flex h-screen ${layout === "classic" ? "bg-[var(--shell-classic-canvas)]" : "bg-background"}`}>
       {outerRail && <>{rail}{side}</>}
       <div className="flex min-w-0 flex-1 flex-col">
         {top}
+        {banner}
         <div className="flex min-h-0 flex-1">{!outerRail && <>{rail}{side}</>}{page}</div>
       </div>
     </div>

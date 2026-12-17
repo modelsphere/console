@@ -23,13 +23,13 @@ func localPluginRequest(request *http.Request) *http.Request {
 func (s *Server) allowPluginRequest(writer http.ResponseWriter, request *http.Request, name string) bool {
 	identity := identityFrom(request.Context())
 	if identity == nil {
-		writeError(writer, http.StatusUnauthorized, "unauthenticated")
+		writeUnauthenticated(writer)
 		return false
 	}
 	if strings.HasPrefix(request.URL.Path, "/oapis/") && !s.cfg.Server.Auth.Disabled {
 		user, err := s.store.GetUser(request.Context(), identity.Name)
 		if err != nil {
-			writeError(writer, http.StatusUnauthorized, "unauthenticated")
+			s.writeActiveUserError(writer, identity.Name, err)
 			return false
 		}
 		if user.RequiresPasswordReset() {

@@ -394,6 +394,7 @@ func (rt *Router) newProxy() *httputil.ReverseProxy {
 					resp.Header.Del("Set-Cookie")
 				}
 			}
+			resp.Header.Del("X-Console-Auth-Error")
 			resp.Header.Set("Cache-Control", "no-store")
 			return nil
 		},

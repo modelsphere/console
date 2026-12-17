@@ -62,7 +62,10 @@ export function Roles() {
 
   const del = useMutation({
     mutationFn: (name: string) => api.deleteRole(name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["roles"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["roles"] });
+      void qc.invalidateQueries({ queryKey: ["capabilities"] });
+    },
   });
 
   const query = search.trim().toLowerCase();
@@ -154,7 +157,8 @@ function CreateRoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
       return api.createRole({ name, rules });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["roles"] });
+      void qc.invalidateQueries({ queryKey: ["roles"] });
+      void qc.invalidateQueries({ queryKey: ["capabilities"] });
       onOpenChange(false);
       setName("");
       setMatrix({});
@@ -255,7 +259,10 @@ function MembersDialog({ role, onClose }: { role: Role | null; onClose: () => vo
         await api.deleteBinding(bindingName(user));
       }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bindings"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["bindings"] });
+      void qc.invalidateQueries({ queryKey: ["capabilities"] });
+    },
   });
 
   return (

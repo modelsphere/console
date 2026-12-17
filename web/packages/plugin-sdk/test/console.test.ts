@@ -11,6 +11,7 @@ import {
   getConsoleRuntime,
   registerTranslations,
   request,
+  useCapabilities,
   useLocale,
   useResourceActions,
   useResourceExtensionData,
@@ -78,6 +79,14 @@ describe('generic console runtime', () => {
     expect(runtime.useResourceActions).toHaveBeenCalledWith('inference-service', resources)
     expect(runtime.evaluateResourceAction).toHaveBeenCalledWith('inference-service', 'ns/svc', { name: 'svc' }, 'delete', loaded.get('ns/svc'))
     expect(runtime.useResourcePresentations).toHaveBeenCalledWith({ resourceType: 'catalog-model', resourceKey: 'm', resource: {} }, 'resource.tabs', true)
+  })
+
+  it('delegates useCapabilities to the host console runtime', () => {
+    const state = { data: { swiss: { configured: true, canRead: true, canWrite: true } }, loading: false, failed: false, stale: false, retry: vi.fn() }
+    const runtime = { useCapabilities: vi.fn(() => state) }
+    scope.__MODELSPHERE_SDK__ = { business: { console: runtime } }
+    expect(useCapabilities()).toBe(state)
+    expect(runtime.useCapabilities).toHaveBeenCalledOnce()
   })
 
   it('keeps string SDK locale and object shell locale distinct and delegates translations', () => {

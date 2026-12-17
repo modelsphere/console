@@ -6,6 +6,38 @@
 import { getT } from "@/shell/i18n";
 
 const TOKEN_COOKIE = "token";
+export const CONSOLE_AUTH_ERROR_HEADER = "X-Console-Auth-Error";
+const CONSOLE_API = "/oapis/console.modelsphere.dev/v1alpha1";
+
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+export function subscribeSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function sameOriginPathname(input: string): string | null {
+  if (input.startsWith("/") && !input.startsWith("//") && !input.startsWith("/\\")) return input.split(/[?#]/, 1)[0];
+  try {
+    const base = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const parsed = new URL(input, base);
+    return parsed.origin === base ? parsed.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
+function isConsoleSessionUnauthorized(input: string, res: Response): boolean {
+  if (res.status !== 401) return false;
+  const pathname = sameOriginPathname(input);
+  if (pathname === null) return false;
+  if (res.headers.get(CONSOLE_AUTH_ERROR_HEADER) === "unauthenticated") return true;
+  // Backwards-compatible fallback for older Console servers without X-Console-Auth-Error.
+  return pathname === `${CONSOLE_API}/me` || pathname === `${CONSOLE_API}/capabilities`;
+}
 
 export function getToken(): string {
   const m = document.cookie.match(/(?:^|;\s*)token=([^;]+)/);
@@ -28,16 +60,29 @@ export class ApiError extends Error {
   }
 }
 
-// apiFetch is `fetch` with the session attached. Modules whose client was written
-// against plain fetch swap it in and change nothing else.
-export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(input, { ...init, headers, credentials: "include" });
+export function isRetryableError(error: unknown): boolean {
+  if ((error instanceof Error || error instanceof DOMException) && error.name === "AbortError") return false;
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  return true;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown, requestHeaders?: HeadersInit): Promise<T> {
+// apiFetch is `fetch` with the session attached. Modules whose client was written
+// against plain fetch swap it in and change nothing else.
+export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const hasCustomAuth = headers.has("Authorization");
+  const token = getToken();
+  if (token && !hasCustomAuth) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(input, { ...init, headers, credentials: "include" });
+  if (!hasCustomAuth && token === getToken() && isConsoleSessionUnauthorized(input, res)) {
+    for (const listener of sessionExpiredListeners) listener();
+  }
+  return res;
+}
+
+export async function request<T>(method: string, path: string, body?: unknown, requestHeaders?: HeadersInit, signal?: AbortSignal): Promise<T> {
   const headers = new Headers(requestHeaders);
   headers.set("Accept", "application/json");
   if (body !== undefined) headers.set("Content-Type", "application/json");
@@ -46,6 +91,7 @@ export async function request<T>(method: string, path: string, body?: unknown, r
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -114,11 +160,9 @@ export async function login(username: string, password: string): Promise<void> {
   setToken(body.access_token);
 }
 
-const CONSOLE_API = "/oapis/console.modelsphere.dev/v1alpha1";
-
 export const api = {
-  capabilities: () => request<Capabilities>("GET", `${CONSOLE_API}/capabilities`),
-  me: () => request<Me>("GET", `${CONSOLE_API}/me`),
+  capabilities: (signal?: AbortSignal) => request<Capabilities>("GET", `${CONSOLE_API}/capabilities`, undefined, undefined, signal),
+  me: (signal?: AbortSignal) => request<Me>("GET", `${CONSOLE_API}/me`, undefined, undefined, signal),
   changePassword: (passwords: ChangePasswordInput) =>
     request<{ status: string }>("POST", `${CONSOLE_API}/me/password`, passwords),
 };

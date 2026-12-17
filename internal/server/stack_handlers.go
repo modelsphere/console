@@ -36,7 +36,7 @@ func (s *Server) mountStackOps(mux *http.ServeMux) {
 func (s *Server) requireStackAdmin(w http.ResponseWriter, r *http.Request) bool {
 	id := identityFrom(r.Context())
 	if id == nil {
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		writeUnauthenticated(w)
 		return false
 	}
 	if !id.IsSystemMaster() {

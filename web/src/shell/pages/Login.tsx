@@ -29,6 +29,7 @@ export function Login() {
   const navigate = useNavigate();
   const t = useT("shell");
   const redirectTo = resolveLoginRedirect(location.search, location.state);
+  const expired = new URLSearchParams(location.search).get("reason") === "expired";
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -62,6 +63,7 @@ export function Login() {
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">
+            {expired && !error && <p role="status" className="text-sm text-warning">{t("login.sessionExpired")}</p>}
             <div className="space-y-2">
               <Label htmlFor="username">{t("login.username")}</Label>
               <Input

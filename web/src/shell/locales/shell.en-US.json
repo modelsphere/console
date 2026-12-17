@@ -25,6 +25,9 @@
   "capability": {
     "loading": "Checking module access…",
     "failed": "Module access could not be checked.",
+    "stale": "Could not refresh module access. Showing the last verified state.",
+    "staleDetail": "Could not refresh module access ({detail}). Showing the last verified state.",
+    "networkError": "Network error",
     "unconfigured": "This module is not configured.",
     "forbidden": "You do not have access to this module.",
     "retry": "Retry"
@@ -63,6 +66,7 @@
     "submitting": "Signing in…",
     "failed": "Sign-in failed",
     "badCredentials": "Incorrect username or password",
+    "sessionExpired": "Your session has expired. Please sign in again.",
     "serviceUnavailable": "The sign-in service is unavailable. Check your network or VPN connection and try again, or contact your administrator."
   },
   "password": {

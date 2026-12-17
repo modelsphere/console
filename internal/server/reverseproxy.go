@@ -220,6 +220,8 @@ func (s *Server) servePluginRoute(w http.ResponseWriter, r *http.Request, name s
 			for _, headerDirective := range directives.HeaderDown {
 				applyHeaderDirective(resp.Header, headerDirective)
 			}
+			// Never allow an upstream backend or HeaderDown rule to spoof a Console session 401.
+			resp.Header.Del(consoleAuthErrorHeader)
 			if !hasReplace || !shouldRewriteBody(resp.Header.Get("Content-Type")) {
 				return nil
 			}

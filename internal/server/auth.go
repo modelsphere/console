@@ -2,11 +2,53 @@ package server
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/modelsphere/console/internal/iam"
 )
+
+const (
+	consoleAuthErrorHeader          = "X-Console-Auth-Error"
+	consoleAuthErrorUnauthenticated = "unauthenticated"
+)
+
+// writeUnauthenticated marks Console-originated 401 responses so the web shell
+// distinguishes session expiry from business 401s (such as API keys or old-password checks).
+func writeUnauthenticated(w http.ResponseWriter) {
+	w.Header().Set(consoleAuthErrorHeader, consoleAuthErrorUnauthenticated)
+	writeError(w, http.StatusUnauthorized, "unauthenticated")
+}
+
+func (s *Server) writeActiveUserError(w http.ResponseWriter, user string, err error) {
+	if apierrors.IsNotFound(err) {
+		writeUnauthenticated(w)
+		return
+	}
+	if s.log != nil {
+		s.log.Warn("failed to load active user during authentication", "user", user, "err", err)
+	}
+	writeError(w, http.StatusServiceUnavailable, "authentication service temporarily unavailable")
+}
+
+func isTransientBackendError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) ||
+		apierrors.IsTimeout(err) ||
+		apierrors.IsServerTimeout(err) ||
+		apierrors.IsServiceUnavailable(err) ||
+		apierrors.IsTooManyRequests(err) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
 
 type ctxKey int
 
@@ -55,7 +97,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		writeUnauthenticated(w)
 	})
 }
 
@@ -68,7 +110,7 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 		}
 		id := identityFrom(r.Context())
 		if id == nil || s.store == nil {
-			writeError(w, http.StatusUnauthorized, "unauthenticated")
+			writeUnauthenticated(w)
 			return
 		}
 		// Synthetic CLI identity signed with Console's own JWT secret (cluster-admin kubeconfig)
@@ -79,7 +121,7 @@ func (s *Server) requirePasswordReset(next http.Handler) http.Handler {
 		}
 		u, err := s.store.GetUser(r.Context(), id.Name)
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "unauthenticated")
+			s.writeActiveUserError(w, id.Name, err)
 			return
 		}
 		if u.RequiresPasswordReset() {
