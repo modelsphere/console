@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -194,6 +195,13 @@ func TestStartInstallWaitsForChartMuseumBeforeResolvingVersions(t *testing.T) {
 						t.Fatalf("helm invocations missing %q:\n%s", want, callsText)
 					}
 				}
+				profileCM, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+				if err != nil {
+					t.Fatalf("get swissd-profile: %v", err)
+				}
+				if want := "chartRepo: " + cmSrv.URL + "/"; !strings.Contains(profileCM.Data["profile.yaml"], want) {
+					t.Fatalf("seeded swissd-profile missing %q:\n%s", want, profileCM.Data["profile.yaml"])
+				}
 				return
 			}
 		}
@@ -264,6 +272,14 @@ func TestStartInstallWithVersionsYAMLUsesUpstreamRepoWhenChartMuseumUnseeded(t *
 				}
 				if !bytes.Contains(rawCalls, []byte("--repo https://modelsphere.github.io/helm-charts")) {
 					t.Fatalf("expected upstream helm-charts repo when ChartMuseum is unseeded:\n%s", string(rawCalls))
+				}
+				profileCM, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+				if err != nil {
+					t.Fatalf("get swissd-profile: %v", err)
+				}
+				profile := profileCM.Data["profile.yaml"]
+				if !strings.Contains(profile, "chartRepo: https://modelsphere.github.io/helm-charts/") || strings.Contains(profile, emptyCM.URL) {
+					t.Fatalf("online swissd-profile must use upstream chartRepo instead of built-in ChartMuseum:\n%s", profile)
 				}
 				return
 			}
@@ -352,6 +368,130 @@ func TestStartInstallWithPartialVersionsDiscoversMissingFromChartRepo(t *testing
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("timed out waiting for partial-versions install job to succeed")
+}
+
+func TestChartMuseumBasicAuthScopedToInClusterRepo(t *testing.T) {
+	const wantUser, wantPass = "console", "super-secret-pass"
+	var gotListAuth, gotUploadAuth atomic.Bool
+
+	cmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != wantUser || pass != wantPass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/charts":
+			gotListAuth.Store(true)
+			_, _ = w.Write([]byte(`{"demo":[{"version":"1.0.0"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/charts":
+			gotUploadAuth.Store(true)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"saved":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer cmSrv.Close()
+
+	var externalSawAuth atomic.Bool
+	externalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			externalSawAuth.Store(true)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer externalSrv.Close()
+
+	argsLog := filepath.Join(t.TempDir(), "helm-args.log")
+	fakeHelm := filepath.Join(t.TempDir(), "helm")
+	script := "#!/bin/sh\necho \"$@\" >> " + argsLog + "\nexit 0\n"
+	if err := os.WriteFile(fakeHelm, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	typed := k8sfake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		pluginGVR: "PluginList",
+	})
+	mgr := New(cluster.NewKubeFrom(dyn).WithTyped(typed), config.Platform{
+		Namespace:           "modelsphere-system",
+		ReleaseName:         "console",
+		ChartMuseumURL:      cmSrv.URL,
+		ChartMuseumUsername: wantUser,
+		ChartMuseumPassword: wantPass,
+		HelmPath:            fakeHelm,
+	}, "0.3.2", slog.Default())
+
+	charts, err := mgr.listChartMuseumCharts(context.Background(), cmSrv.URL)
+	if err != nil || len(charts) != 1 || charts[0] != "demo" || !gotListAuth.Load() {
+		t.Fatalf("listChartMuseumCharts = (%v, %v), gotListAuth=%v", charts, err, gotListAuth.Load())
+	}
+
+	tgz := makePluginArchive(t, "demo", "1.0.0", "modelsphere.dev", "demo", "1.0.0")
+	if _, err := mgr.UploadChart(context.Background(), tgz, false); err != nil || !gotUploadAuth.Load() {
+		t.Fatalf("UploadChart err=%v, gotUploadAuth=%v", err, gotUploadAuth.Load())
+	}
+
+	// Requests to an external repository must never receive ChartMuseum credentials.
+	if _, err := mgr.listChartMuseumCharts(context.Background(), externalSrv.URL); err != nil {
+		t.Fatalf("external listChartMuseumCharts err=%v", err)
+	}
+	if externalSawAuth.Load() {
+		t.Fatal("ChartMuseum Basic Auth credentials leaked to external repository")
+	}
+
+	if err := mgr.helmUpgradeInstall(context.Background(), "demo-cm", "demo", cmSrv.URL, "1.0.0", "modelsphere-system", nil, time.Minute); err != nil {
+		t.Fatalf("helmUpgradeInstall chartmuseum err=%v", err)
+	}
+	if err := mgr.helmUpgradeInstall(context.Background(), "demo-ext", "demo", externalSrv.URL, "1.0.0", "modelsphere-system", nil, time.Minute); err != nil {
+		t.Fatalf("helmUpgradeInstall external err=%v", err)
+	}
+
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 helm invocations, got %d:\n%s", len(lines), string(raw))
+	}
+	if !bytes.Contains(lines[0], []byte("--username "+wantUser+" --password "+wantPass)) {
+		t.Fatalf("in-cluster ChartMuseum helm invocation missing Basic Auth flags: %s", string(lines[0]))
+	}
+	if bytes.Contains(lines[1], []byte("--username")) || bytes.Contains(lines[1], []byte(wantPass)) {
+		t.Fatalf("external repo helm invocation must not receive ChartMuseum credentials: %s", string(lines[1]))
+	}
+}
+
+func TestEnsureDefaultSwissProfileChartRepoNormalization(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty defaults to upstream", input: "", want: "chartRepo: https://modelsphere.github.io/helm-charts/"},
+		{name: "oci omits trailing slash", input: "oci://ghcr.io/modelsphere/charts/", want: "chartRepo: oci://ghcr.io/modelsphere/charts\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			typed := k8sfake.NewSimpleClientset()
+			mgr := New(cluster.NewKubeFrom(nil).WithTyped(typed), config.Platform{
+				Namespace:      "modelsphere-system",
+				ReleaseName:    "console",
+				ChartMuseumURL: "http://console-console-chartmuseum.modelsphere-system.svc:8080",
+			}, "0.3.2", slog.Default())
+			if err := mgr.ensureDefaultSwissProfile(context.Background(), "modelsphere-system", "llm-route", tc.input); err != nil {
+				t.Fatalf("ensureDefaultSwissProfile(%q): %v", tc.input, err)
+			}
+			cm, err := typed.CoreV1().ConfigMaps("modelsphere-system").Get(context.Background(), "swissd-profile", metav1.GetOptions{})
+			if err != nil {
+				t.Fatalf("get swissd-profile: %v", err)
+			}
+			if !strings.Contains(cm.Data["profile.yaml"], tc.want) {
+				t.Fatalf("profile.yaml missing %q:\n%s", tc.want, cm.Data["profile.yaml"])
+			}
+		})
+	}
 }
 
 func makePluginArchive(t *testing.T, chartName, chartVer, group, pluginName, pluginVer string) []byte {

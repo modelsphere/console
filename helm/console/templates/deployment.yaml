@@ -18,6 +18,9 @@ spec:
                started with, so a values change that only alters console.yaml
                (backends, swiss) never reaches a running install. */}}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with (include "console.chartmuseum.authChecksum" .) }}
+        checksum/chartmuseum-auth: {{ . | quote }}
+        {{- end }}
         prometheus.io/scrape: "true"
         prometheus.io/port: {{ .Values.metrics.port | quote }}
         prometheus.io/path: /metrics
@@ -55,6 +58,18 @@ spec:
                 secretKeyRef:
                   name: {{ include "console.fullname" . }}
                   key: jwtSecret
+            {{- if eq (include "console.chartmuseum.authEnabled" .) "true" }}
+            - name: CONSOLE_CHARTMUSEUM_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "console.chartmuseum.authSecretName" . | quote }}
+                  key: username
+            - name: CONSOLE_CHARTMUSEUM_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "console.chartmuseum.authSecretName" . | quote }}
+                  key: password
+            {{- end }}
             {{- /* Backend credentials, keyed by the env var a backend's apiKeyEnv
                    names. An existing Secret, not one this chart writes. */}}
             {{- range $env, $ref := .Values.backendSecrets }}

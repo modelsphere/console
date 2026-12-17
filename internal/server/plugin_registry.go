@@ -81,6 +81,11 @@ func (s *Server) pluginBackends(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.plugins != nil && !s.nativeInferencePath(r.URL.Path) {
 			request := localPluginRequest(r)
+			deprecated := false
+			if mapped, ok := legacySwissRequest(request); ok {
+				request = mapped
+				deprecated = true
+			}
 			if s.nativeInferencePath(request.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
@@ -91,6 +96,9 @@ func (s *Server) pluginBackends(next http.Handler) http.Handler {
 				}
 				if !s.allowPluginRequest(w, request, name) {
 					return
+				}
+				if deprecated {
+					w.Header().Set("Deprecation", "true")
 				}
 				s.servePluginRoute(w, request, name, route)
 				return

@@ -34,11 +34,13 @@ type Config struct {
 
 // Platform configures in-cluster stack and plugin management executed by Console.
 type Platform struct {
-	Namespace          string `yaml:"namespace,omitempty"`
-	ReleaseName        string `yaml:"releaseName,omitempty"`
-	ChartMuseumURL     string `yaml:"chartMuseumURL,omitempty"`
-	InferenceNamespace string `yaml:"inferenceNamespace,omitempty"`
-	HelmPath           string `yaml:"helmPath,omitempty"`
+	Namespace           string `yaml:"namespace,omitempty"`
+	ReleaseName         string `yaml:"releaseName,omitempty"`
+	ChartMuseumURL      string `yaml:"chartMuseumURL,omitempty"`
+	ChartMuseumUsername string `yaml:"-"`
+	ChartMuseumPassword string `yaml:"-"`
+	InferenceNamespace  string `yaml:"inferenceNamespace,omitempty"`
+	HelmPath            string `yaml:"helmPath,omitempty"`
 }
 
 // ConfiguredBackends returns the declared backends as a copy, so callers can

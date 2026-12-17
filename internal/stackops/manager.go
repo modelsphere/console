@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,13 +167,70 @@ func New(kube *cluster.Kube, cfg config.Platform, consoleVersion string, log *sl
 	if cfg.HelmPath == "" {
 		cfg.HelmPath = "helm"
 	}
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	if cfg.ChartMuseumURL != "" && (cfg.ChartMuseumUsername != "" || cfg.ChartMuseumPassword != "") {
+		if target, err := url.Parse(strings.TrimRight(cfg.ChartMuseumURL, "/")); err == nil && target.Scheme != "" && target.Host != "" {
+			httpClient.Transport = &chartMuseumAuthTransport{
+				base:     http.DefaultTransport,
+				target:   target,
+				username: cfg.ChartMuseumUsername,
+				password: cfg.ChartMuseumPassword,
+			}
+		}
+	}
 	return &Manager{
 		kube:           kube,
 		cfg:            cfg,
 		consoleVersion: consoleVersion,
 		log:            log,
-		httpClient:     &http.Client{Timeout: 30 * time.Second},
+		httpClient:     httpClient,
 	}
+}
+
+type chartMuseumAuthTransport struct {
+	base     http.RoundTripper
+	target   *url.URL
+	username string
+	password string
+}
+
+func (t *chartMuseumAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if sameChartMuseumURL(req.URL, t.target) && req.Header.Get("Authorization") == "" {
+		clone := req.Clone(req.Context())
+		clone.SetBasicAuth(t.username, t.password)
+		return base.RoundTrip(clone)
+	}
+	return base.RoundTrip(req)
+}
+
+func sameChartMuseumURL(reqURL, target *url.URL) bool {
+	if reqURL == nil || target == nil {
+		return false
+	}
+	if !strings.EqualFold(reqURL.Scheme, target.Scheme) || !strings.EqualFold(reqURL.Host, target.Host) {
+		return false
+	}
+	basePath := strings.TrimRight(target.Path, "/")
+	if basePath == "" {
+		return true
+	}
+	return reqURL.Path == basePath || strings.HasPrefix(reqURL.Path, basePath+"/")
+}
+
+func (m *Manager) helmRepoAuthArgs(repo string) []string {
+	if repo == "" || m.cfg.ChartMuseumURL == "" || (m.cfg.ChartMuseumUsername == "" && m.cfg.ChartMuseumPassword == "") {
+		return nil
+	}
+	reqURL, err1 := url.Parse(strings.TrimRight(repo, "/"))
+	targetURL, err2 := url.Parse(strings.TrimRight(m.cfg.ChartMuseumURL, "/"))
+	if err1 != nil || err2 != nil || !sameChartMuseumURL(reqURL, targetURL) {
+		return nil
+	}
+	return []string{"--username", m.cfg.ChartMuseumUsername, "--password", m.cfg.ChartMuseumPassword}
 }
 
 const jobStaleAfter = 2 * time.Minute
@@ -407,7 +465,11 @@ func (m *Manager) runInstallJob(bom *stack.BOM, planOpts stack.PlanOptions, plan
 		}
 
 		if step.Component.Name == "swiss" {
-			if err := m.ensureDefaultSwissProfile(ctx, step.Namespace, plan.InferenceNamespace); err != nil {
+			swissChartRepo := strings.TrimSpace(chartRepo)
+			if swissChartRepo == "" {
+				swissChartRepo = strings.TrimSpace(step.Repository)
+			}
+			if err := m.ensureDefaultSwissProfile(ctx, step.Namespace, plan.InferenceNamespace, swissChartRepo); err != nil {
 				m.setStepStatus(idx, "failed", err.Error())
 				finish("failed", fmt.Sprintf("initialize swissd-profile: %v", err))
 				return
@@ -646,6 +708,7 @@ func (m *Manager) pullChartArchive(ctx context.Context, chartRef, repo, version 
 	args := []string{"pull", chartRef, "--destination", tmpDir}
 	if repo != "" && !strings.HasPrefix(repo, "oci://") && !strings.HasPrefix(chartRef, "oci://") {
 		args = append(args, "--repo", strings.TrimRight(repo, "/"))
+		args = append(args, m.helmRepoAuthArgs(repo)...)
 	}
 	if version != "" {
 		args = append(args, "--version", version)
@@ -688,6 +751,7 @@ func (m *Manager) helmUpgradeInstall(ctx context.Context, release, chartRef, rep
 	isolatedDir := ""
 	if repo != "" && !strings.HasPrefix(repo, "oci://") {
 		args = append(args, "--repo", repo)
+		args = append(args, m.helmRepoAuthArgs(repo)...)
 		tmpDir, err := os.MkdirTemp("", "modelsphere-helm-work-*")
 		if err != nil {
 			return err
@@ -853,7 +917,9 @@ func (m *Manager) ensureNamespace(ctx context.Context, name string) error {
 	return nil
 }
 
-func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, inferenceNS string) error {
+const defaultSwissChartRepo = "https://modelsphere.github.io/helm-charts"
+
+func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, inferenceNS, chartRepo string) error {
 	const cmName = "swissd-profile"
 	_, err := m.kube.Typed().CoreV1().ConfigMaps(namespace).Get(ctx, cmName, metav1.GetOptions{})
 	if err == nil {
@@ -866,11 +932,13 @@ func (m *Manager) ensureDefaultSwissProfile(ctx context.Context, namespace, infe
 	if nodes, err := m.kube.Typed().CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil && len(nodes.Items) > 0 {
 		clusterName = nodes.Items[0].Name
 	}
-	chartRepo := m.cfg.ChartMuseumURL
+	chartRepo = strings.TrimSpace(chartRepo)
 	if chartRepo == "" {
-		chartRepo = fmt.Sprintf("http://%s-console-chartmuseum.%s.svc:8080/", m.cfg.ReleaseName, namespace)
+		chartRepo = defaultSwissChartRepo
 	}
-	if !strings.HasSuffix(chartRepo, "/") {
+	if strings.HasPrefix(chartRepo, "oci://") {
+		chartRepo = strings.TrimRight(chartRepo, "/")
+	} else if !strings.HasSuffix(chartRepo, "/") {
 		chartRepo += "/"
 	}
 	profileYAML := fmt.Sprintf(`name: %s

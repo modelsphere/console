@@ -38,6 +38,82 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
+{{- define "console.chartmuseum.authEnabled" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- $enabled := true -}}
+{{- if hasKey $auth "enabled" -}}
+{{- $enabled = $auth.enabled -}}
+{{- end -}}
+{{- if and .Values.chartmuseum.enabled $enabled -}}true{{- end -}}
+{{- end -}}
+
+{{- define "console.chartmuseum.anonymousGet" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- if and (hasKey $auth "anonymousGet") (not (kindIs "invalid" $auth.anonymousGet)) -}}
+{{-   if $auth.anonymousGet -}}true{{- end -}}
+{{- else if and .Values.stackManager .Values.stackManager.enabled .Values.chartmuseum.seedImage -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "console.chartmuseum.authSecretName" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- if $auth.existingSecret -}}
+{{- $auth.existingSecret -}}
+{{- else -}}
+{{- printf "%s-chartmuseum-auth" (include "console.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Resolve chart-managed ChartMuseum credentials without generating randomness
+       so both Deployments compute identical checksums across a single render. */ -}}
+{{- define "console.chartmuseum.authState" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- $secretName := include "console.chartmuseum.authSecretName" . -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $existingUser := "" -}}
+{{- $existingPass := "" -}}
+{{- $existingInitHash := "" -}}
+{{- if $existing -}}
+{{-   $existingMap := $existing | toYaml | fromYaml -}}
+{{-   $data := $existingMap.data | default dict -}}
+{{-   if index $data "username" -}}
+{{-     $existingUser = index $data "username" | b64dec -}}
+{{-   end -}}
+{{-   if index $data "password" -}}
+{{-     $existingPass = index $data "password" | b64dec -}}
+{{-   end -}}
+{{-   $annotations := (dig "metadata" "annotations" (dict) $existingMap) | default dict -}}
+{{-   if index $annotations "console.modelsphere.dev/initial-password-sha256" -}}
+{{-     $existingInitHash = index $annotations "console.modelsphere.dev/initial-password-sha256" | toString -}}
+{{-   end -}}
+{{- end -}}
+{{- $rawUser := "" -}}
+{{- if and (hasKey $auth "username") (not (kindIs "invalid" $auth.username)) -}}
+{{-   $rawUser = toString $auth.username -}}
+{{- end -}}
+{{- $rawPass := "" -}}
+{{- if and (hasKey $auth "password") (not (kindIs "invalid" $auth.password)) -}}
+{{-   $rawPass = toString $auth.password -}}
+{{- end -}}
+{{- $username := $rawUser | default $existingUser | default "console" -}}
+{{- $password := $rawPass | default $existingPass -}}
+{{- dict "username" $username "password" $password "initialHash" $existingInitHash | toJson -}}
+{{- end -}}
+
+{{- define "console.chartmuseum.authChecksum" -}}
+{{- $auth := .Values.chartmuseum.auth | default dict -}}
+{{- if and (eq (include "console.chartmuseum.authEnabled" .) "true") (not $auth.existingSecret) -}}
+{{-   $state := include "console.chartmuseum.authState" . | fromJson -}}
+{{-   $isInitial := or (not $state.password) (and $state.initialHash (eq (sha256sum $state.password) $state.initialHash)) -}}
+{{-   if $isInitial -}}
+{{-     list $state.username "initial" | toJson | sha256sum -}}
+{{-   else -}}
+{{-     list $state.username "explicit" $state.password | toJson | sha256sum -}}
+{{-   end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "console.serviceAccountName" -}}
 {{ include "console.fullname" . }}
 {{- end -}}
