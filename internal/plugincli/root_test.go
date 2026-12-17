@@ -255,7 +255,7 @@ func TestSwissCapabilityProviderPublishesGatewayBinding(t *testing.T) {
 		},
 		Platform: platformValues{InferenceNamespaces: []string{"swiss-deploy"}},
 	}
-	provider, err := swissCapabilityProvider(console)
+	provider, err := swissCapabilityProvider(console, "console", "console-system")
 	if err != nil {
 		t.Fatalf("swissCapabilityProvider() error = %v", err)
 	}
@@ -283,10 +283,93 @@ func TestSwissCapabilityProviderPublishesGatewayBinding(t *testing.T) {
 	}
 }
 
+func TestSwissCapabilityProviderSupportsBundledSwiss(t *testing.T) {
+	t.Run("default bundled swiss", func(t *testing.T) {
+		provider, err := swissCapabilityProvider(consoleValues{
+			Swiss: bundledSwissValues{Enabled: true},
+		}, "console", "modelsphere")
+		if err != nil {
+			t.Fatalf("swissCapabilityProvider() error = %v", err)
+		}
+		if provider.Values["endpoint"] != "http://console-swiss.modelsphere.svc:80" {
+			t.Fatalf("endpoint = %v, want http://console-swiss.modelsphere.svc:80", provider.Values["endpoint"])
+		}
+		if provider.Values["apiKeyRef"] != "console-swiss-auth" || provider.Values["apiKeyKey"] != "proxyKey" {
+			t.Fatalf("auth values = %v / %v", provider.Values["apiKeyRef"], provider.Values["apiKeyKey"])
+		}
+	})
+
+	t.Run("custom fullname, port, and existing secret", func(t *testing.T) {
+		provider, err := swissCapabilityProvider(consoleValues{
+			Swiss: bundledSwissValues{
+				Enabled:          true,
+				FullnameOverride: "swissd",
+				Service:          bundledSwissService{Port: 8080},
+				Auth:             bundledSwissAuthValue{ExistingSecret: "custom-swiss-auth"},
+			},
+		}, "console", "modelsphere")
+		if err != nil {
+			t.Fatalf("swissCapabilityProvider() error = %v", err)
+		}
+		if provider.Values["endpoint"] != "http://swissd.modelsphere.svc:8080" {
+			t.Fatalf("endpoint = %v", provider.Values["endpoint"])
+		}
+		if provider.Values["apiKeyRef"] != "custom-swiss-auth" {
+			t.Fatalf("apiKeyRef = %v", provider.Values["apiKeyRef"])
+		}
+	})
+
+	t.Run("auth disabled leaves apiKeyRef empty", func(t *testing.T) {
+		provider, err := swissCapabilityProvider(consoleValues{
+			Swiss: bundledSwissValues{
+				Enabled: true,
+				Auth:    bundledSwissAuthValue{Disabled: true},
+			},
+		}, "console", "modelsphere")
+		if err != nil {
+			t.Fatalf("swissCapabilityProvider() error = %v", err)
+		}
+		if provider.Values["apiKeyRef"] != "" || provider.Values["apiKeyKey"] != "" {
+			t.Fatalf("expected empty apiKeyRef/apiKeyKey when auth disabled, got %#v", provider.Values)
+		}
+	})
+}
+
 func TestSwissCapabilityProviderRejectsMissingConsoleConfiguration(t *testing.T) {
-	_, err := swissCapabilityProvider(consoleValues{})
-	if err == nil || !strings.Contains(err.Error(), "externalSwiss.url") {
+	_, err := swissCapabilityProvider(consoleValues{}, "console", "modelsphere")
+	if err == nil || !strings.Contains(err.Error(), "externalSwiss.url") || !strings.Contains(err.Error(), "swiss.enabled=true") {
 		t.Fatalf("swissCapabilityProvider() error = %v", err)
+	}
+}
+
+func TestIsBarePluginNameIgnoresNonChartDirectory(t *testing.T) {
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
+
+	// An unrelated source checkout named "model-store" must not shadow the short name.
+	if err := os.MkdirAll(filepath.Join(tmp, "model-store", "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !isBarePluginName("model-store") {
+		t.Fatalf("expected bare name with unrelated local directory to stay a bare plugin name")
+	}
+	// Explicit relative path always stays a local path.
+	if isBarePluginName("./model-store") {
+		t.Fatalf("expected explicit relative path ./model-store to be treated as local path")
+	}
+	// Once the directory holds a Chart.yaml, treat it as a local chart directory.
+	if err := os.WriteFile(filepath.Join(tmp, "model-store", "Chart.yaml"), []byte("apiVersion: v2\nname: model-store\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if isBarePluginName("model-store") {
+		t.Fatalf("expected directory with Chart.yaml to be treated as local chart path")
 	}
 }
 

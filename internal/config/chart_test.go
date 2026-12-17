@@ -367,3 +367,17 @@ func TestHelmSwissTwiceIsRefused(t *testing.T) {
 		t.Fatalf("want a refusal naming both, got err=%v\n%s", err, out)
 	}
 }
+
+func TestHelmBundledSwissSupportsEmptyDirPersistence(t *testing.T) {
+	out, err := helmTemplate(t,
+		"--set", "swiss.enabled=true",
+		"--set", "swiss.rbac.namespaces={models}",
+		"--set", "swiss.persistence.enabled=false",
+	)
+	if err != nil {
+		t.Fatalf("helm template with swiss.persistence.enabled=false failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "kind: PersistentVolumeClaim") {
+		t.Fatalf("expected no PVC when swiss.persistence.enabled=false:\n%s", out)
+	}
+}
