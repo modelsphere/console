@@ -244,13 +244,23 @@ chartmuseum:
   # password is generated once and preserved across helm upgrades via lookup.
   auth:
     enabled: true
+    # Allow unauthenticated GET/HEAD (index.yaml and chart downloads) while
+    # keeping POST/DELETE protected by Basic Auth. Required when swissd reads
+    # this repository, because swissd does not send Basic Auth credentials.
+    # Leave null to auto-enable when stackManager.enabled or swiss.enabled is
+    # true; set true or false explicitly to override.
+    anonymousGet: null
     existingSecret: ""
     username: console
     password: ""
   # Restrict ingress to ChartMuseum's HTTP port to Console pods in this
-  # release's namespace.
+  # release's namespace, plus same-namespace Swiss pods when reads are open to
+  # them under stackManager.enabled or swiss.enabled. Add extra
+  # NetworkPolicyPeer entries under additionalFrom for external readers (for
+  # example, a swissd release in another namespace).
   networkPolicy:
     enabled: true
+    additionalFrom: []
   image:
     repository: ghcr.io/helm/chartmuseum
     tag: v0.16.2

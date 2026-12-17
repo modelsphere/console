@@ -3,26 +3,27 @@
 {{- $seedImg := .Values.chartmuseum.seedImage -}}
 {{- $auth := .Values.chartmuseum.auth | default dict -}}
 {{- $authEnabled := eq (include "console.chartmuseum.authEnabled" .) "true" -}}
+{{- $anonymousGet := eq (include "console.chartmuseum.anonymousGet" .) "true" -}}
 {{- $authSecretName := include "console.chartmuseum.authSecretName" . -}}
+{{- $authChecksum := include "console.chartmuseum.authChecksum" . -}}
+{{- $swissEnabled := and .Values.swiss .Values.swiss.enabled -}}
+{{- $stackManagerEnabled := and .Values.stackManager .Values.stackManager.enabled -}}
 {{- $np := .Values.chartmuseum.networkPolicy | default dict -}}
 {{- $npEnabled := true -}}
 {{- if hasKey $np "enabled" -}}
 {{- $npEnabled = $np.enabled -}}
 {{- end -}}
 {{- if and $authEnabled (not $auth.existingSecret) }}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace $authSecretName -}}
-{{- $existingUser := "" -}}
-{{- $existingPass := "" -}}
-{{- if and $existing $existing.data -}}
-{{-   if index $existing.data "username" -}}
-{{-     $existingUser = index $existing.data "username" | b64dec -}}
-{{-   end -}}
-{{-   if index $existing.data "password" -}}
-{{-     $existingPass = index $existing.data "password" | b64dec -}}
-{{-   end -}}
+{{- $state := include "console.chartmuseum.authState" . | fromJson -}}
+{{- $cmUser := $state.username -}}
+{{- $cmPass := $state.password -}}
+{{- $initHash := "" -}}
+{{- if not $cmPass -}}
+{{-   $cmPass = randAlphaNum 32 -}}
+{{-   $initHash = sha256sum $cmPass -}}
+{{- else if and $state.initialHash (eq (sha256sum $cmPass) $state.initialHash) -}}
+{{-   $initHash = $state.initialHash -}}
 {{- end -}}
-{{- $cmUser := $auth.username | default $existingUser | default "console" -}}
-{{- $cmPass := $auth.password | default $existingPass | default (randAlphaNum 32) -}}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -32,6 +33,9 @@ metadata:
     {{- include "console.chartmuseum.labels" . | nindent 4 }}
   annotations:
     helm.sh/resource-policy: keep
+    {{- if $initHash }}
+    console.modelsphere.dev/initial-password-sha256: {{ $initHash | quote }}
+    {{- end }}
 type: Opaque
 stringData:
   username: {{ $cmUser | quote }}
@@ -75,6 +79,10 @@ spec:
     metadata:
       labels:
         {{- include "console.chartmuseum.selectorLabels" . | nindent 8 }}
+      {{- if $authChecksum }}
+      annotations:
+        checksum/chartmuseum-auth: {{ $authChecksum | quote }}
+      {{- end }}
     spec:
       securityContext:
         fsGroup: 1000
@@ -120,6 +128,9 @@ spec:
             - --depth=0
             {{- if .Values.chartmuseum.allowOverwrite }}
             - --allow-overwrite
+            {{- end }}
+            {{- if and $authEnabled $anonymousGet }}
+            - --auth-anonymous-get
             {{- end }}
           {{- if $authEnabled }}
           env:
@@ -200,6 +211,25 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "console.selectorLabels" . | nindent 14 }}
+        {{- $allowSwissRead := or (not $authEnabled) $anonymousGet -}}
+        {{- $swissCtx := "" -}}
+        {{- $swissName := "" -}}
+        {{- if and $swissEnabled $allowSwissRead }}
+        {{- $swissCtx = include "console.swiss" . | fromJson -}}
+        {{- $swissName = include "swiss.name" $swissCtx }}
+        - podSelector:
+            matchLabels:
+              {{- include "swiss.selectorLabels" $swissCtx | nindent 14 }}
+        {{- end }}
+        {{- if and $stackManagerEnabled $allowSwissRead (not (and $swissEnabled (eq $swissName "swiss") (eq .Release.Name "swiss"))) }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: swiss
+              app.kubernetes.io/instance: swiss
+        {{- end }}
+        {{- with $np.additionalFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: http
